@@ -2,6 +2,7 @@ package com.cdp.codpattern.event.client;
 
 import com.cdp.codpattern.CodPatternConstants;
 import com.cdp.codpattern.client.ClientTdmState;
+import com.cdp.codpattern.client.DamageDirectionClient;
 import com.cdp.codpattern.client.TdmCombatMarkerTracker;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.TickEvent;
@@ -19,6 +20,7 @@ public class ClientTickHandler {
         }
         if (event.phase == TickEvent.Phase.END) {
             ClientTdmState.clientTick();
+            DamageDirectionClient.clientTick();
             TdmCombatMarkerTracker.INSTANCE.clientTick();
         }
     }

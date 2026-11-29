@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="direction_test"
+version="1"
+displayName="CDP Damage Direction Test Fixture"
+
+[[dependencies.direction_test]]
+modId="codpattern"
+mandatory=true
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

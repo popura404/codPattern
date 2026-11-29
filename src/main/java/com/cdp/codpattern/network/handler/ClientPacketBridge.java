@@ -110,6 +110,10 @@ public final class ClientPacketBridge {
         handler.deathCam(killerName, deathCamTicks, respawnDelayTicks, lockedYaw, lockedPitch);
     }
 
+    public static void damageDirection(RoomId roomId, float worldYaw) {
+        handler.damageDirection(roomId, worldYaw);
+    }
+
     public static void killFeed(String killerName, String victimName, ItemStack weaponStack, boolean blunder) {
         handler.killFeed(killerName, victimName, weaponStack, blunder);
     }
@@ -208,6 +212,9 @@ public final class ClientPacketBridge {
         }
 
         default void deathCam(String killerName, int deathCamTicks, int respawnDelayTicks, float lockedYaw, float lockedPitch) {
+        }
+
+        default void damageDirection(RoomId roomId, float worldYaw) {
         }
 
         default void killFeed(String killerName, String victimName, ItemStack weaponStack, boolean blunder) {

@@ -1,6 +1,7 @@
 package com.cdp.codpattern.app.match;
 
 import com.cdp.codpattern.app.match.editor.ModeMapEditorSchema;
+import com.cdp.codpattern.app.match.extension.DamageDirectionResolver;
 import com.cdp.codpattern.app.match.extension.ModeAreaProtectionContributor;
 import com.cdp.codpattern.app.match.extension.ModeDebugSnapshotContributor;
 import com.cdp.codpattern.app.match.extension.ModeEntityReconciliationContributor;
@@ -43,6 +44,7 @@ public final class ModeCatalog {
     private final List<ModeAreaProtectionContributor> areaProtectionContributors;
     private final List<ModeDebugSnapshotContributor> debugSnapshotContributors;
     private final List<ModeHeldToolPreviewContributor> heldToolPreviewContributors;
+    private final List<DamageDirectionResolver> damageDirectionResolvers;
 
     private ModeCatalog(
             List<ModeModule> modules,
@@ -56,7 +58,8 @@ public final class ModeCatalog {
             List<ModeObjectInteractionBypassContributor> objectInteractionBypassContributors,
             List<ModeAreaProtectionContributor> areaProtectionContributors,
             List<ModeDebugSnapshotContributor> debugSnapshotContributors,
-            List<ModeHeldToolPreviewContributor> heldToolPreviewContributors
+            List<ModeHeldToolPreviewContributor> heldToolPreviewContributors,
+            List<DamageDirectionResolver> damageDirectionResolvers
     ) {
         this.modules = modules;
         this.definitions = definitions;
@@ -70,6 +73,7 @@ public final class ModeCatalog {
         this.areaProtectionContributors = areaProtectionContributors;
         this.debugSnapshotContributors = debugSnapshotContributors;
         this.heldToolPreviewContributors = heldToolPreviewContributors;
+        this.damageDirectionResolvers = damageDirectionResolvers;
     }
 
     public static ModeCatalog create(Iterable<? extends ModeModule> contributedModules) {
@@ -158,11 +162,17 @@ public final class ModeCatalog {
                         ModeDebugSnapshotContributor::id, ModeDebugSnapshotContributor::order, "debug-snapshot"),
                 collectExtensions(modules, ModeModule::heldToolPreviewContributors,
                         ModeHeldToolPreviewContributor::id, ModeHeldToolPreviewContributor::order,
-                        "held-tool-preview"));
+                        "held-tool-preview"),
+                collectExtensions(modules, ModeModule::damageDirectionResolvers,
+                        DamageDirectionResolver::id, DamageDirectionResolver::order, "damage-direction"));
     }
 
     public List<ModeModule> modules() {
         return modules;
+    }
+
+    public List<DamageDirectionResolver> damageDirectionResolvers() {
+        return damageDirectionResolvers;
     }
 
     public List<GameModeDefinition> definitions() {

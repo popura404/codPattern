@@ -28,6 +28,8 @@ group = mod_group_id
 // never discovers or includes addon sources.
 def hasZombiesAddon = false
 ext.hasZombiesAddon = false
+def withDirectionFixture = providers.gradleProperty('withDamageDirectionFixture').map { it.toBoolean() }.getOrElse(false)
+def gameTestDirectory = project.file(findProperty('gameTestRunDir') ?: (withDirectionFixture ? 'build/direction-qa/game' : 'run'))
 
 base {
     archivesName = mod_id
@@ -65,7 +67,7 @@ minecraft {
         }
 
         gameTestServer {
-            workingDirectory project.file(findProperty('gameTestRunDir') ?: 'run')
+            workingDirectory gameTestDirectory
             property 'forge.enabledGameTestNamespaces', findProperty('gameTestNamespaces') ?: mod_id
             environment 'MOD_CLASSES', "${mod_id}%%${layout.buildDirectory.dir('gametestMod/codpattern').get().asFile.absolutePath}"
         }
@@ -148,7 +150,7 @@ tasks.register('syncGameTestStructures', Copy) {
     group = 'verification'
     description = 'Copy GameTest SNBT templates into the run directory used by Forge GameTest.'
     from layout.projectDirectory.dir('src/main/resources/gameteststructures')
-    into project.file((findProperty('gameTestRunDir') ?: 'run').toString() + '/gameteststructures')
+    into new File(gameTestDirectory, 'gameteststructures')
     include '**/*.snbt'
 }
 
@@ -179,6 +181,18 @@ tasks.register('syncGameTestModClasses', Sync) {
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     dependsOn tasks.named('syncGameTestStructures')
     dependsOn tasks.named('syncGameTestModClasses')
+}
+
+// Optional separate addon for the two public damage-direction integration paths.
+if (withDirectionFixture) {
+    def directionFixtureJar = tasks.register('damageDirectionTestAddon', Jar) {
+        dependsOn tasks.named('testClasses')
+        archiveFileName = 'direction-test-addon.jar'
+        destinationDirectory = new File(gameTestDirectory, 'mods')
+        from(sourceSets.test.output.classesDirs) { include 'com/cdp/codpattern/fixture/direction/**' }
+        from 'src/test/fixtures/direction-addon'
+    }
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn directionFixtureJar }
 }
 
 tasks.named('jar', Jar).configure {

@@ -45,6 +45,11 @@ public interface ModeRoomReadPort extends ModeRoomSummaryPort {
 
     boolean isPlayerInvincible(UUID playerId);
 
+    @Override
+    default boolean allowsDamageDirection(ServerPlayer victim) {
+        return isPlayingPhase() && canDealDamage() && !isPlayerInvincible(victim.getUUID());
+    }
+
     boolean hasMatchEndTeleportPoint();
 
     int getRemainingTimeTicks();

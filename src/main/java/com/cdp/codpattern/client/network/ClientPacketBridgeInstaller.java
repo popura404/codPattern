@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.network;
 
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.client.DamageDirectionClient;
 import com.cdp.codpattern.client.refit.AttachmentRefitClientState;
 import com.cdp.codpattern.client.refit.TaczRefitMessageRouter;
 import com.cdp.codpattern.core.throwable.ThrowableInventoryService;
@@ -152,6 +153,11 @@ public final class ClientPacketBridgeInstaller {
             public void deathCam(String killerName, int deathCamTicks, int respawnDelayTicks, float lockedYaw,
                     float lockedPitch) {
                 ClientPacketHandler.handleDeathCam(killerName, deathCamTicks, respawnDelayTicks, lockedYaw, lockedPitch);
+            }
+
+            @Override
+            public void damageDirection(RoomId roomId, float worldYaw) {
+                DamageDirectionClient.receive(roomId, worldYaw);
             }
 
             @Override

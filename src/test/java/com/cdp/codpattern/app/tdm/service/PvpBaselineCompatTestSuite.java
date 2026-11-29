@@ -1,5 +1,7 @@
 package com.cdp.codpattern.app.tdm.service;
 
+import com.cdp.codpattern.adapter.forge.combat.DamageDirectionSourcesCompatTest;
+import com.cdp.codpattern.client.DamageDirectionClientCompatTest;
 import com.cdp.codpattern.client.gui.overlay.TdmHudOverlayStaticContractCompatTest;
 import com.cdp.codpattern.client.state.TdmSettlementStateCompatTest;
 
@@ -14,6 +16,8 @@ public final class PvpBaselineCompatTestSuite {
         PvpModeBoundaryStaticContractCompatTest.main(args);
         TdmHudOverlayStaticContractCompatTest.main(args);
         TdmSettlementStateCompatTest.main(args);
-        System.out.println("PASS PVP baseline compat suite (6/6)");
+        DamageDirectionSourcesCompatTest.main(args);
+        DamageDirectionClientCompatTest.main(args);
+        System.out.println("PASS PVP baseline compat suite (8/8)");
     }
 }

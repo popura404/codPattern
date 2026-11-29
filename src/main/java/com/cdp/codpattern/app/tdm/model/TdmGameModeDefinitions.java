@@ -35,6 +35,7 @@ public final class TdmGameModeDefinitions {
                         ModeCapability.MATCH_END_TELEPORT,
                         ModeCapability.ROUND_START_SPAWNS,
                         ModeCapability.KILL_FEED,
+                        ModeCapability.DAMAGE_DIRECTION_INDICATOR,
                         ModeCapability.MATCH_RECORD_EXPORT,
                         ModeCapability.MODE_SPECIFIC_MAP_FEATURES
                 ));
@@ -53,6 +54,7 @@ public final class TdmGameModeDefinitions {
                         ModeCapability.ROUND_START_SPAWNS,
                         ModeCapability.DYNAMIC_RESPAWN_POINTS,
                         ModeCapability.KILL_FEED,
+                        ModeCapability.DAMAGE_DIRECTION_INDICATOR,
                         ModeCapability.MATCH_RECORD_EXPORT,
                         ModeCapability.MODE_SPECIFIC_MAP_FEATURES
                 ));

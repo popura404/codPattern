@@ -63,6 +63,17 @@ public final class FpsMatchCoreGateway implements FpsMatchGateway {
     }
 
     @Override
+    public Optional<ModeRoomSummaryPort> findParticipantRoom(ServerPlayer player) {
+        if (player == null || !FPSMCore.initialized()) {
+            return Optional.empty();
+        }
+        return FPSMCore.getInstance().getMapByPlayer(player)
+                .flatMap(FpsMatchCoreGateway::roomHandle)
+                .filter(FpsMatchCoreGateway::canMutateMatch)
+                .map(ModeRoomHandle::summaryPort);
+    }
+
+    @Override
     public Optional<TeamRoomPort> findRoomTeamPort(RoomId roomId) {
         return findRoomHandle(roomId).flatMap(ModeRoomHandle::teamPort);
     }

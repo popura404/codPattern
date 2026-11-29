@@ -36,6 +36,13 @@ public interface FpsMatchGateway {
 
     Optional<ModeRoomReadPort> findPlayerRoomReadPort(ServerPlayer player);
 
+    /** Room of a participant, excluding spectator roster membership. */
+    default Optional<ModeRoomSummaryPort> findParticipantRoom(ServerPlayer player) {
+        return findPlayerRoomReadPort(player)
+                .filter(room -> room.containsJoinedPlayer(player.getUUID()) && !room.containsSpectator(player))
+                .map(room -> room);
+    }
+
     Optional<TeamRoomPort> findRoomTeamPort(RoomId roomId);
 
     Optional<TeamRoomPort> findPlayerTeamRoomPort(ServerPlayer player);

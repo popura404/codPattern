@@ -2,6 +2,7 @@ package com.cdp.codpattern.adapter.forge.network;
 
 import com.cdp.codpattern.network.match.CombatMarkerConfigPacket;
 import com.cdp.codpattern.network.match.CountdownPacket;
+import com.cdp.codpattern.network.match.DamageDirectionPacket;
 import com.cdp.codpattern.network.match.DeathCamPacket;
 import com.cdp.codpattern.network.match.GamePhasePacket;
 import com.cdp.codpattern.network.match.KillFeedPacket;
@@ -68,6 +69,14 @@ final class ModeRuntimePacketRegistrar {
                 .decoder(ModeObjectStateSyncPacket::decode)
                 .encoder(ModeObjectStateSyncPacket::encode)
                 .consumerMainThread(ModeObjectStateSyncPacket::handle)
+                .add();
+    }
+
+    static void registerDamageDirection() {
+        ModNetworkChannel.CHANNEL.messageBuilder(DamageDirectionPacket.class, ModNetworkChannel.nextMessageId(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(DamageDirectionPacket::decode)
+                .encoder(DamageDirectionPacket::encode)
+                .consumerMainThread(DamageDirectionPacket::handle)
                 .add();
     }
 }

@@ -50,7 +50,7 @@
 
 每套背包保存主武器、副武器、近战、道具 1 和道具 2 五个独立槽位。安装 LR Tactical 时，新背包的近战默认为 `lrtactical:dagger`，两个道具分别为 `lrtactical:m67` 和 `lrtactical:smoke_grenade`。未安装时，这三个槽位为空。
 
-升级旧存档时，原 `tactical`、`lethal` 分别迁移至道具 1 和道具 2，原先占用枪械槽的近战优先移入近战槽。五槽选装使用网络协议 17，客户端与服务端需要同步升级。
+升级旧存档时，原 `tactical`、`lethal` 分别迁移至道具 1 和道具 2，原先占用枪械槽的近战优先移入近战槽。当前网络协议为 18，客户端与服务端需要同步升级。
 
 背包管理规则：
 
@@ -187,6 +187,13 @@ TDM 动态点会先做落地、流体、碰撞和危险方块检查，再根据�
 ### 4.5 HUD 与战绩
 
 HUD 显示队伍比分、计时、击杀播报、死亡倒计时和结算结果。准备阶段队友高光为白色、敌人为黄色；正式阶段保留队友高光，敌人改用视线与瞄准条件触发血条。
+
+FTL 与 TDM 正式对局中，准星外围的深红色弧线标出此次扣血的来向，上方代表镜头前方。子弹和箭按命中时的弹道，近战按攻击者位置，爆炸按爆心定位，包括自己的手雷。红弧半径为屏幕短边的 30%，覆盖 48.75°，随转头调整。命中后前 4 tick 保持 65% 不透明度，随后用 16 tick 淡出。相近方向的连续命中会刷新，夹击最多显示三个方向。完全格挡、只损失吸收生命值和无明确水平方向的伤害不会点亮红弧。
+
+**附属接入。** 在模式定义中声明 `ModeCapability.DAMAGE_DIRECTION_INDICATOR` 即可使用内置来源和绘制。使用自定义战斗阶段的模式可覆盖房间的 `allowsDamageDirection(ServerPlayer)`。
+
+- 自定义 Forge 伤害可在 `ModeModule.damageDirectionResolvers()` 中返回 `DamageDirectionResolver`。只处理本附属认识的来源，其余返回 `Optional.empty()`。例如炮击命中时可返回 `Optional.of(blastCenter.subtract(victim.position()))`。解析器按 `order()`、`id()` 排序，首个提供方向的结果生效。
+- 附属自行结算生命值时，在服务端线程确认扣血后调用 `com.cdp.codpattern.adapter.forge.combat.DamageDirections.reportFromPoint(victim, blastCenter)`。若已掌握来袭方向，可调用 `reportDirection(victim, towardsSource)`，向量从受击者指向来源。这两个入口都会校验房间与参赛状态，再将方向单发给受击者。
 
 敌方血条要求目标存活、处于最大距离内且本地玩家能看到目标。准星直接命中敌人，或敌人持续处于视锥中达到阈值时显示。默认最大距离 96 格、视锥半角 30 度、持续判定 20 tick、可见缓冲 3 tick。
 

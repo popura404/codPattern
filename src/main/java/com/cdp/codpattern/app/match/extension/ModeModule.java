@@ -18,6 +18,10 @@ public interface ModeModule {
 
     List<GameModeDefinition> definitions();
 
+    default List<DamageDirectionResolver> damageDirectionResolvers() {
+        return List.of();
+    }
+
     default List<ModePlayerLoginContributor> playerLoginContributors() {
         return List.of();
     }

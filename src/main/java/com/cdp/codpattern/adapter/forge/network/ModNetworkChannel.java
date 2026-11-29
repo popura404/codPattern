@@ -7,7 +7,7 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetworkChannel {
-    private static final String PROTOCOL_VERSION = "17";
+    private static final String PROTOCOL_VERSION = "18";
     static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath("codpattern", "main"),
             () -> PROTOCOL_VERSION,
@@ -38,6 +38,7 @@ public final class ModNetworkChannel {
         ModeRoomPacketRegistrar.registerLateRoomPackets();
         FpsmPacketRegistrar.register();
         MapAdminPacketRegistrar.register();
+        ModeRuntimePacketRegistrar.registerDamageDirection();
     }
 
     public static <MSG> void sendToServer(MSG message) {

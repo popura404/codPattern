@@ -20,6 +20,9 @@ public final class ClientModeRuntimeState {
         if (previous != null && snapshot.revision() < previous.revision()) {
             return;
         }
+        if (previous != null && !previous.phaseKey().equals(snapshot.phaseKey())) {
+            DamageDirectionClient.clearRoom(snapshot.roomKey());
+        }
         SNAPSHOTS_BY_ROOM.put(snapshot.roomKey(), snapshot);
     }
 

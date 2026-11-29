@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.state;
 import com.cdp.codpattern.CodPatternConstants;
 import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.client.ClientMatchState;
+import com.cdp.codpattern.client.DamageDirectionClient;
 import com.cdp.codpattern.app.tdm.service.PhaseStateMachine;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
@@ -261,6 +262,7 @@ public final class ClientMatchStateStore {
         }
 
         syncedMapName = roomKey;
+        if (!roomContextName.equals(roomKey)) DamageDirectionClient.clear();
         roomContextName = roomKey;
         rosterVersion = nextRosterVersion;
         lastRosterSyncAtMs = System.currentTimeMillis();
@@ -273,6 +275,7 @@ public final class ClientMatchStateStore {
         lastPhaseSyncAtMs = System.currentTimeMillis();
         String oldPhase = currentPhase;
         if (!phase.equals(oldPhase)) {
+            DamageDirectionClient.clear();
             if (!"PLAYING".equals(phase)) {
                 clearDeathCam();
             }
@@ -342,6 +345,7 @@ public final class ClientMatchStateStore {
 
     public void setRoomContext(String roomName) {
         String nextRoom = roomName == null ? "" : roomName;
+        if (!roomContextName.equals(nextRoom)) DamageDirectionClient.clear();
         if (settlement != null && !roomContextName.isEmpty() && !roomContextName.equals(nextRoom)) {
             resetMatchState();
         }
@@ -349,6 +353,7 @@ public final class ClientMatchStateStore {
     }
 
     public void clearRoomContext() {
+        DamageDirectionClient.clear();
         if (settlement != null) {
             resetMatchState();
             return;
@@ -362,6 +367,7 @@ public final class ClientMatchStateStore {
     }
 
     public void resetMatchState() {
+        DamageDirectionClient.clear();
         currentPhase = "WAITING";
         remainingTimeTicks = 0;
         team1Score = 0;
@@ -455,6 +461,7 @@ public final class ClientMatchStateStore {
     }
 
     public void setDeathCam(String killer, int duration, boolean updateViewLock, float lockedYaw, float lockedPitch) {
+        DamageDirectionClient.clear();
         dead = true;
         if (killer != null && !killer.isBlank()) {
             killerName = killer;

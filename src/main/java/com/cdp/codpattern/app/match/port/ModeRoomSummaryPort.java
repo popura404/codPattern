@@ -3,6 +3,7 @@ package com.cdp.codpattern.app.match.port;
 import com.cdp.codpattern.app.match.model.RoomSummaryMetric;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
 import java.util.Optional;
@@ -13,6 +14,11 @@ public interface ModeRoomSummaryPort extends ModeRoomIdentityPort {
     boolean isJoinable();
 
     boolean isRunning();
+
+    /** Called for a joined, living participant in an opted-in mode. Override for custom combat phases. */
+    default boolean allowsDamageDirection(ServerPlayer victim) {
+        return isRunning() && "PLAYING".equals(lifecycleStateKey());
+    }
 
     int playerCount();
 
