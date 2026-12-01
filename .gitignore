@@ -18,6 +18,10 @@ build
 .gradle
 .gradle-codex
 
+# Python bytecode caches
+__pycache__/
+*.py[co]
+
 # external dependency sources (decompiled, local only)
 libs-extracted
 libs-src
