@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.LongFunction;
 import java.util.function.Supplier;
 
 final class CodTdmHooksComposition {
@@ -82,6 +83,7 @@ final class CodTdmHooksComposition {
             BooleanSupplier hasMatchEndTeleportPointSupplier,
             Supplier<String> mapNameSupplier,
             Runnable startGameAction,
+            LongFunction<VoteService.StartVoteAttempt> startVoteRequests,
             Runnable transitionToEndedAction
     ) {
         Supplier<List<ServerPlayer>> joinedPlayersSupplier = mapPort::joinedPlayers;
@@ -114,7 +116,7 @@ final class CodTdmHooksComposition {
                 ),
                 playerState.readyStates(),
                 joinedPlayerBroadcaster
-        ));
+        ), startVoteRequests);
 
         return new SupportHooksBundle(
                 joinedPlayerBroadcaster,

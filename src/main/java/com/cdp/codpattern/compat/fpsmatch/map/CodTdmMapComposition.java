@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongFunction;
 import java.util.function.Supplier;
 
 final class CodTdmMapComposition {
@@ -41,6 +42,7 @@ final class CodTdmMapComposition {
             CodTdmCoordinatorComposition.MapPort coordinatorMapPort,
             Supplier<Iterable<ServerPlayer>> joinedPlayersSupplier,
             Runnable startGameAction,
+            LongFunction<VoteService.StartVoteAttempt> startVoteRequests,
             Runnable transitionToEndedAction,
             Runnable resetGameAction,
             Function<MinecraftServer, Path> matchRecordDirResolver
@@ -54,6 +56,7 @@ final class CodTdmMapComposition {
                 hasMatchEndTeleportPointSupplier,
                 mapNameSupplier,
                 startGameAction,
+                startVoteRequests,
                 transitionToEndedAction
         );
         CodTdmCoordinatorComposition.CoordinatorsBundle coordinators = CodTdmCoordinatorComposition.create(

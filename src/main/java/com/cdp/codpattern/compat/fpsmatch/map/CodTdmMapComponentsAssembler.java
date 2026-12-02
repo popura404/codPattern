@@ -61,6 +61,7 @@ final class CodTdmMapComponentsAssembler {
                 coordinatorMapPort,
                 coordinatorMapPort::joinedPlayers,
                 map::startGame,
+                map::openStartVote,
                 map::victory,
                 map::resetGame,
                 resolveMatchRecordDir(policy)

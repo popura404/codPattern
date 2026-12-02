@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongFunction;
 
 /** PVP presentation and prerequisite facade over the neutral room vote engine. */
 public final class VoteService {
@@ -64,9 +65,22 @@ public final class VoteService {
 
     private final Hooks hooks;
     private final RoomVoteEngine<VoteType> delegate;
+    private final LongFunction<StartVoteAttempt> startRequests;
+    private long startVoteId;
+    private StartVoteAttempt startAttempt;
+
+    public interface StartVoteAttempt {
+        void confirm();
+        default void cancel() { }
+    }
 
     public VoteService(Hooks hooks) {
+        this(hooks, id -> hooks::onStartVotePassed);
+    }
+
+    public VoteService(Hooks hooks, LongFunction<StartVoteAttempt> startRequests) {
         this.hooks = java.util.Objects.requireNonNull(hooks, "hooks");
+        this.startRequests = java.util.Objects.requireNonNull(startRequests, "startRequests");
         this.delegate = new RoomVoteEngine<>(new PvpVotePolicy(), new PvpVoteListener());
     }
 
@@ -108,6 +122,14 @@ public final class VoteService {
 
     public void clearActiveVoteSession() {
         delegate.clear();
+        cancelStartVote(startVoteId);
+    }
+
+    private void cancelStartVote(long voteId) {
+        if (startAttempt == null || startVoteId != voteId) return;
+        StartVoteAttempt cancelled = startAttempt;
+        startAttempt = null;
+        cancelled.cancel();
     }
 
     public void removePlayerFromActiveVote(UUID playerId) {
@@ -191,6 +213,10 @@ public final class VoteService {
     }
 
     private void onVoteStarted(RoomVoteEngine.Snapshot<VoteType> snapshot) {
+        if (snapshot.kind() == VoteType.START) {
+            startVoteId = snapshot.voteId();
+            startAttempt = startRequests.apply(startVoteId);
+        }
         Player initiatorPlayer = hooks.getPlayer(snapshot.initiator());
         if (initiatorPlayer == null) {
             return;
@@ -230,8 +256,11 @@ public final class VoteService {
         }
         if (outcome == ResolutionOutcome.PASSED) {
             if (session.kind() == VoteType.START) {
+                if (startAttempt == null || startVoteId != session.voteId()) return;
+                StartVoteAttempt passed = startAttempt;
+                startAttempt = null;
                 hooks.broadcastToJoinedPlayers(Component.translatable("message.codpattern.game.vote_passed"));
-                hooks.onStartVotePassed();
+                passed.confirm();
             } else {
                 hooks.broadcastToJoinedPlayers(Component.translatable("message.codpattern.game.vote_passed_end"));
                 hooks.onEndVotePassed();
@@ -329,6 +358,7 @@ public final class VoteService {
                 RoomVoteEngine.Snapshot<VoteType> snapshot,
                 RoomVoteEngine.FailureReason reason
         ) {
+            if (snapshot.kind() == VoteType.START) cancelStartVote(snapshot.voteId());
             switch (reason) {
                 case TIMEOUT -> {
                     broadcastTimeout(snapshot.kind());
@@ -345,6 +375,7 @@ public final class VoteService {
 
         @Override
         public void onMemberDeparted(UUID playerId, boolean voteResolved) {
+            if (voteResolved && delegate.activeSnapshot().isEmpty()) cancelStartVote(startVoteId);
             hooks.markRoomListDirty();
         }
     }

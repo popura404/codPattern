@@ -8,11 +8,14 @@ import com.cdp.codpattern.app.match.editor.ModePointData;
 import com.cdp.codpattern.app.match.port.ModeMapEditPort;
 import com.cdp.codpattern.app.match.port.ModeRoomActionPort;
 import com.cdp.codpattern.app.match.port.ModeRoomReadPort;
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
 import com.cdp.codpattern.app.teammatch.TeamMatchRuntime;
 import com.cdp.codpattern.app.tdm.model.TdmTeamMatchPolicies;
+import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
 import com.cdp.codpattern.app.tdm.port.CodTdmActionPort;
 import com.cdp.codpattern.app.tdm.port.CodTdmReadPort;
+import com.cdp.codpattern.app.tdm.service.VoteService;
 import com.cdp.codpattern.core.throwable.ThrowableInventoryService;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
@@ -91,9 +94,42 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
     }
 
     public void beginAttempt() {
-        var service = com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(getServerLevel().getServer());
-        service.begin(com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this),
+        protectStartMembers();
+    }
+
+    private UUID protectStartMembers() {
+        return RoomTerminationService.get(getServerLevel().getServer()).begin(RoomTerminationService.id(this),
                 getMapTeams().getJoinedPlayersWithSpec(), readPort.matchEndTeleportPoint().orElse(null));
+    }
+
+    VoteService.StartVoteAttempt openStartVote(long voteId) {
+        var room = RoomTerminationService.id(this);
+        var service = RoomTerminationService.get(getServerLevel().getServer());
+        var request = service.starts().request(room, service.generation(room)).orElseThrow(
+                () -> new IllegalStateException("Cannot open start vote " + voteId + " in " + room));
+        return new VoteService.StartVoteAttempt() {
+            public void confirm() {
+                service.starts().confirm(request, () -> {
+                    if (!canStart()) return false;
+                    // Re-register the final roster; membership can change while a vote is open.
+                    protectStartMembers();
+                    return startCountdown();
+                });
+            }
+
+            public void cancel() {
+                service.starts().cancel(request);
+            }
+        };
+    }
+
+    private boolean canStart() {
+        return !isStart && !recoveryBlocked() && com.cdp.codpattern.config.storage.ServerMapStorage.canUse(getGameType());
+    }
+
+    private boolean startCountdown() {
+        lifecycleRuntime.startGame();
+        return true;
     }
 
     @Override
@@ -121,15 +157,19 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
 
     @Override
     public void startGame() {
-        if (!com.cdp.codpattern.config.storage.ServerMapStorage.canUse(getGameType())) return;
-        if (recoveryBlocked()) return;
-        beginAttempt();
-        lifecycleRuntime.startGame();
+        if (!canStart()) return;
+        var service = RoomTerminationService.get(getServerLevel().getServer());
+        var starts = service.starts();
+        starts.request(RoomTerminationService.id(this), protectStartMembers())
+                .ifPresent(request -> starts.confirm(request, this::startCountdown));
     }
 
     @Override
     public void victory() {
-        lifecycleRuntime.transitionToEnded();
+        if (lifecycleRuntime.phaseSupplier().get() == TdmGamePhase.ENDED) return;
+        var service = RoomTerminationService.get(getServerLevel().getServer());
+        var room = RoomTerminationService.id(this);
+        if (service.beginResult(room, service.generation(room), "NORMAL_END")) lifecycleRuntime.transitionToEnded();
     }
 
     @Override
