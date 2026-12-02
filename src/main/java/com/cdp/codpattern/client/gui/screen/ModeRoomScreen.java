@@ -21,6 +21,7 @@ import com.cdp.codpattern.client.gui.screen.match.ModeRoomListRenderer;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomSessionState;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomStateEvaluator;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomUiState;
+import com.cdp.codpattern.client.runtime.StartVotePresentationRules;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -258,6 +259,13 @@ public class ModeRoomScreen extends Screen {
             else focusDetailAction();
         }
         layoutActions();
+        if (voteStartButton.visible) {
+            var presentation = StartVotePresentationRules.evaluate(ClientMatchState.roomContextName(), voteStartButton.active);
+            voteStartButton.active &= presentation.allows();
+            if (presentation.replaceTooltip()) {
+                voteStartButton.setTooltip(presentation.tooltip());
+            }
+        }
     }
 
     private String displayedRoomKey() {
