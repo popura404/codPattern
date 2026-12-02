@@ -36,6 +36,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.thread.BlockableEventLoop;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
@@ -53,6 +54,16 @@ public class ClientPacketHandler {
     private static final Gson GSON = new Gson();
     private static Screen activeVoteDialogScreen;
     private static Screen activeVoteDialogPreviousScreen;
+
+    // Apply a validated room frame before the next packet can change the view or open a dialog.
+    // Minecraft.execute can queue another task even while running a network task on the client thread.
+    static void applyRoomPacket(BlockableEventLoop<?> client, Runnable action) {
+        if (client.isSameThread()) {
+            action.run();
+        } else {
+            client.execute(action);
+        }
+    }
 
     public static void handleOpenBackpackScreen() {
         Minecraft minecraft = Minecraft.getInstance();
@@ -168,7 +179,7 @@ public class ClientPacketHandler {
     }
 
     public static void handleTeamPlayerList(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
-        Minecraft.getInstance().execute(() -> {
+        applyRoomPacket(Minecraft.getInstance(), () -> {
             ClientMatchState.updateTeamPlayers(roomKey, rosterVersion, teamPlayers);
             Screen screen = Minecraft.getInstance().screen;
             if (screen instanceof ModeRoomScreen modeRoomScreen) {
@@ -191,7 +202,7 @@ public class ClientPacketHandler {
             int rosterVersion,
             List<RoomRosterDelta> updates
     ) {
-        Minecraft.getInstance().execute(() -> {
+        applyRoomPacket(Minecraft.getInstance(), () -> {
             ClientMatchState.RosterDeltaApplyResult result = ClientMatchState.applyTeamPlayerDelta(
                     roomKey,
                     rosterVersion,
@@ -207,7 +218,7 @@ public class ClientPacketHandler {
     }
 
     public static void handleDeathCam(String killerName, int deathCamTicks, int respawnDelayTicks, float lockedYaw, float lockedPitch) {
-        Minecraft.getInstance().execute(() -> {
+        applyRoomPacket(Minecraft.getInstance(), () -> {
             if (respawnDelayTicks <= 0) {
                 ClientMatchState.clearDeathCam();
                 return;
@@ -217,12 +228,12 @@ public class ClientPacketHandler {
     }
 
     public static void handleKillFeed(String killerName, String victimName, ItemStack weaponStack, boolean blunder) {
-        Minecraft.getInstance().execute(() -> ClientMatchState.pushKillFeed(killerName, victimName, weaponStack, blunder));
+        applyRoomPacket(Minecraft.getInstance(), () -> ClientMatchState.pushKillFeed(killerName, victimName, weaponStack, blunder));
     }
 
     public static void handleGamePhase(String phase, int remainingTicks) {
-        Minecraft.getInstance().execute(() -> {
-            Minecraft minecraft = Minecraft.getInstance();
+        Minecraft minecraft = Minecraft.getInstance();
+        applyRoomPacket(minecraft, () -> {
             if ("COUNTDOWN".equals(phase) || "WARMUP".equals(phase)) {
                 closeMatchStartScreens(minecraft);
             } else if ("ENDED".equals(phase)) {
@@ -238,8 +249,8 @@ public class ClientPacketHandler {
     }
 
     public static void handleCountdown(int countdown, boolean blackout) {
-        Minecraft.getInstance().execute(() -> {
-            Minecraft minecraft = Minecraft.getInstance();
+        Minecraft minecraft = Minecraft.getInstance();
+        applyRoomPacket(minecraft, () -> {
             if (countdown > 0 || blackout) {
                 closeMatchStartScreens(minecraft);
             }
@@ -249,7 +260,7 @@ public class ClientPacketHandler {
 
     public static void handleScoreUpdate(Map<String, Integer> teamScores, int team1Score, int team2Score,
             int gameTimeTicks) {
-        Minecraft.getInstance().execute(
+        applyRoomPacket(Minecraft.getInstance(),
                 () -> ClientMatchState.updateScore(teamScores, team1Score, team2Score, gameTimeTicks));
     }
 
@@ -265,8 +276,8 @@ public class ClientPacketHandler {
     }
 
     public static void handleModeRuntimeState(ModeRuntimeStateSnapshot snapshot) {
-        Minecraft.getInstance().execute(() -> {
-            Minecraft minecraft = Minecraft.getInstance();
+        Minecraft minecraft = Minecraft.getInstance();
+        applyRoomPacket(minecraft, () -> {
             if (ClientModeRuntimeState.updateIfFresh(snapshot)) closeStaleModeVoteDialog(minecraft, snapshot);
         });
     }
@@ -281,11 +292,11 @@ public class ClientPacketHandler {
     }
 
     public static void handleModeObjectStates(String roomKey, List<ModeObjectState> states, long revision) {
-        Minecraft.getInstance().execute(() -> ClientModeObjectState.replaceRoomStates(roomKey, states, revision));
+        applyRoomPacket(Minecraft.getInstance(), () -> ClientModeObjectState.replaceRoomStates(roomKey, states, revision));
     }
 
     public static void handleJoinRoomResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
-        Minecraft.getInstance().execute(() -> {
+        applyRoomPacket(Minecraft.getInstance(), () -> {
             if (success) {
                 ClientMatchState.setRoomContext(roomKey);
             }
@@ -297,7 +308,7 @@ public class ClientPacketHandler {
     }
 
     public static void handleLeaveRoomResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
-        Minecraft.getInstance().execute(() -> {
+        applyRoomPacket(Minecraft.getInstance(), () -> {
             if (success) {
                 closeActiveVoteDialog(Minecraft.getInstance(), true);
                 ClientMatchState.resetMatchState();

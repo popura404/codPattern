@@ -2,6 +2,7 @@ package com.cdp.codpattern.verification;
 
 import com.cdp.codpattern.client.refit.AttachmentRefitCandidateStaticContractCompatTest;
 import com.cdp.codpattern.network.match.DamageDirectionPacketCompatTest;
+import com.cdp.codpattern.network.handler.RoomPacketDispatchCompatTest;
 import com.cdp.codpattern.client.ClientRoomViewsCompatTest;
 import com.cdp.codpattern.client.refit.RefitOperationQueueCompatTest;
 import com.cdp.codpattern.mixin.CodPatternMixinPluginCompatTest;
@@ -44,6 +45,7 @@ public final class CommonCompatTestSuite {
         ModeDefinitionContributorCompatTest.main(args);
         DamageDirectionPacketCompatTest.main(args);
         ClientRoomViewsCompatTest.main(args);
+        RoomPacketDispatchCompatTest.main(args);
         ModeExtensionRuntimeRouterCompatTest.main(args);
         DefaultReadyStateServiceCompatTest.main(args);
         RoomVoteEngineCompatTest.main(args);
@@ -52,6 +54,6 @@ public final class CommonCompatTestSuite {
         ModeObjectRuntimeCompatTest.main(args);
         Phase5ContributionPrimitivesCompatTest.main(args);
         GameModeFpsRegistrationCompatTest.main(args);
-        System.out.println("PASS future-main common compatibility suite (17/17)");
+        System.out.println("PASS future-main common compatibility suite (18/18)");
     }
 }
