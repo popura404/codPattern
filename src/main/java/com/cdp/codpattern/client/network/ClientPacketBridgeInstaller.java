@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.network;
 
+import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.client.DamageDirectionClient;
@@ -184,8 +185,8 @@ public final class ClientPacketBridgeInstaller {
             }
 
             @Override
-            public void gamePhase(String phase, int remainingTicks) {
-                ClientPacketHandler.handleGamePhase(phase, remainingTicks);
+            public void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
+                ClientPacketHandler.handleGamePhase(phase, remainingTicks, roomView);
             }
 
             @Override

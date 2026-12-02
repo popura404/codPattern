@@ -1,5 +1,6 @@
 package com.cdp.codpattern.network.handler;
 
+import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket;
@@ -125,7 +126,11 @@ public final class ClientPacketBridge {
     }
 
     public static void gamePhase(String phase, int remainingTicks) {
-        handler.gamePhase(phase, remainingTicks);
+        gamePhase(phase, remainingTicks, null);
+    }
+
+    public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
+        handler.gamePhase(phase, remainingTicks, roomView);
     }
 
     public static void countdown(int countdown, boolean blackout) {
@@ -232,6 +237,10 @@ public final class ClientPacketBridge {
         }
 
         default void gamePhase(String phase, int remainingTicks) {
+        }
+
+        default void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
+            gamePhase(phase, remainingTicks);
         }
 
         default void countdown(int countdown, boolean blackout) {

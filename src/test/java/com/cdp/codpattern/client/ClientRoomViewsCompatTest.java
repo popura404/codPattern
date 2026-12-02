@@ -7,6 +7,7 @@ import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomStateEvaluator;
 import com.cdp.codpattern.network.match.DeathCamPacket;
+import com.cdp.codpattern.network.match.GamePhasePacket;
 import com.cdp.codpattern.network.match.ScoreUpdatePacket;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
@@ -52,6 +53,7 @@ public final class ClientRoomViewsCompatTest {
             require(!ClientRoomViews.accept(new RoomViewFrame(rejoin, 22), "presentation"), "old generation cannot change rematch");
             require(ClientRoomViews.accept(new RoomViewFrame(rematch, 23), "presentation"), "rematch view is active");
             checkOptionalWireTails(new RoomViewFrame(rematch, 24));
+            checkPhaseActionsWire(new RoomViewFrame(rematch, 25));
 
             var foreign = new RoomViewContext(UUID.randomUUID(), a.room(), a.generation(), a.membership());
             require(!ClientRoomViews.change(rematch, foreign, 24), "server message for a different viewer");
@@ -111,5 +113,33 @@ public final class ClientRoomViewsCompatTest {
 
     private static void require(boolean condition, String detail) {
         if (!condition) throw new AssertionError(detail);
+    }
+
+    private static void checkPhaseActionsWire(RoomViewFrame frame) {
+        var wire = new FriendlyByteBuf(Unpooled.buffer());
+        var actions = Map.of(ModeCapability.READY_STATE, true, ModeCapability.END_VOTE, false);
+        try {
+            new GamePhasePacket("WAITING", 37).encode(wire);
+            require(GamePhasePacket.decode(wire).frame() == null && !wire.isReadable(), "legacy unscoped phase");
+            wire.clear();
+            wire.writeUtf("WAITING").writeInt(37);
+            wire.writeNullable(frame, (buf, value) -> value.write(buf));
+            var previous = GamePhasePacket.decode(wire);
+            require(frame.equals(previous.frame()) && !wire.isReadable(), "protocol 19 phase without actions");
+            wire.clear();
+            previous.encode(wire);
+            wire.writeMap(actions, FriendlyByteBuf::writeEnum, FriendlyByteBuf::writeBoolean);
+            var current = GamePhasePacket.decode(wire);
+            require(frame.equals(current.frame()) && !wire.isReadable(), "complete phase and action view decoded");
+            wire.clear();
+            current.encode(wire);
+            require("WAITING".equals(wire.readUtf()) && wire.readInt() == 37
+                            && frame.equals(wire.readNullable(RoomViewFrame::read)), "older reader sees the same phase and frame");
+            require(wire.readableBytes() == 5 && actions.equals(wire.readMap(
+                    buf -> buf.readEnum(ModeCapability.class), FriendlyByteBuf::readBoolean)) && !wire.isReadable(),
+                    "compact action hints preserve both enabled and disabled values");
+        } finally {
+            wire.release();
+        }
     }
 }

@@ -232,8 +232,13 @@ public class ClientPacketHandler {
     }
 
     public static void handleGamePhase(String phase, int remainingTicks) {
+        handleGamePhase(phase, remainingTicks, null);
+    }
+
+    public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
         Minecraft minecraft = Minecraft.getInstance();
         applyRoomPacket(minecraft, () -> {
+            if (roomView != null) ClientModeRuntimeState.applyPhaseActions(roomView);
             if ("COUNTDOWN".equals(phase) || "WARMUP".equals(phase)) {
                 closeMatchStartScreens(minecraft);
             } else if ("ENDED".equals(phase)) {

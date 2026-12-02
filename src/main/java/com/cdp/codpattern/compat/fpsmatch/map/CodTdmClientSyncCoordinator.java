@@ -1,6 +1,8 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.model.ModeCapability;
+import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.runtime.roster.RoomRosterSyncCoordinator;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
 import com.cdp.codpattern.app.tdm.service.PhaseStateMachine;
@@ -66,7 +68,14 @@ final class CodTdmClientSyncCoordinator {
         CodTdmConfig config = CodTdmConfig.getConfig();
         int remainingTime = PhaseStateMachine.getRemainingTimeTicks(phase, phaseTimer, gameTimeTicks, config);
 
-        GamePhasePacket phasePacket = new GamePhasePacket(phase.name(), remainingTime);
+        boolean waiting = phase == TdmGamePhase.WAITING;
+        var roomView = new ModeRuntimeStateSnapshot(port.roomKey(), phase.name(), remainingTime,
+                List.of(), Map.of(), List.of(), 0L).withActionAvailability(Map.of(
+                ModeCapability.TEAM_SELECTION, waiting,
+                ModeCapability.READY_STATE, waiting,
+                ModeCapability.START_VOTE, waiting,
+                ModeCapability.END_VOTE, phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING));
+        GamePhasePacket phasePacket = new GamePhasePacket(roomView);
         ScoreUpdatePacket scorePacket = new ScoreUpdatePacket(teamScores, gameTimeTicks);
         CombatMarkerConfigPacket markerConfigPacket = new CombatMarkerConfigPacket(
                 config.getMarkerFocusHalfAngleDegrees(),

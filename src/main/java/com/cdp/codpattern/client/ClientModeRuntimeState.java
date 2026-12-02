@@ -45,6 +45,11 @@ public final class ClientModeRuntimeState {
         return Optional.ofNullable(SNAPSHOTS_BY_ROOM.get(roomKey));
     }
 
+    /** The accepted phase frame already orders these hints; its existing handler owns HUD and dialog transitions. */
+    public static void applyPhaseActions(ModeRuntimeStateSnapshot view) {
+        SNAPSHOTS_BY_ROOM.put(view.roomKey(), view);
+    }
+
     public static Map<String, ModeRuntimeStateSnapshot> snapshots() {
         return Map.copyOf(SNAPSHOTS_BY_ROOM);
     }
