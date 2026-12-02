@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client;
 
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
+import com.cdp.codpattern.client.gui.minimap.MinimapClient;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -22,6 +23,12 @@ public final class ClientModeRuntimeState {
         }
         if (previous != null && !previous.phaseKey().equals(snapshot.phaseKey())) {
             DamageDirectionClient.clearRoom(snapshot.roomKey());
+        }
+        // The first lobby snapshot may arrive after a mode has already requested the map.
+        boolean returnedToLobby = "WAITING".equals(snapshot.phaseKey()) && previous != null;
+        if (("ENDED".equals(snapshot.phaseKey()) || returnedToLobby)
+                && (previous == null || !snapshot.phaseKey().equals(previous.phaseKey()))) {
+            MinimapClient.endMatch(snapshot.roomKey());
         }
         SNAPSHOTS_BY_ROOM.put(snapshot.roomKey(), snapshot);
     }

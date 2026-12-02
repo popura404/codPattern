@@ -199,6 +199,24 @@ FTL 与 TDM 正式对局中，准星外围的深红色弧线标出此次扣血�
 
 结算导出 JSON 战绩，包含地图、起止时间、持续时长、胜队、队伍比分，以及参赛玩家 UUID、名字、队伍、击杀、死亡和 K/D。客户端结算展示 MVP、SVP 与全员战绩。
 
+### 4.6 玩法模组接入小地图（CDP 0.9.10b 起）
+
+小地图默认关闭。玩法模组在**客户端主线程**使用 `com.cdp.codpattern.client.gui.minimap` 包的 `MinimapClient` 和 `MinimapData`。服务端决定何时显示的玩法，可以在现有玩法状态包的客户端处理器里调用。示例中的 `source` 是附属自己的 `ResourceLocation`，`roomKey` 和 `dimension` 来自该次玩法事件。
+
+```java
+MinimapClient.currentSession()
+        .filter(match -> match.room().equals(roomKey) && match.dimension().equals(dimension))
+        .ifPresent(match -> {
+            var arena = new MinimapData.Arena(minX, minZ, maxXExclusive, maxZExclusive);
+            MinimapClient.show(source, match, arena);
+        });
+```
+
+- 在阶段结束时调用 `MinimapClient.hide(source, match)`。保存该次请求的 `Session` 给延迟回调使用，重新进入同名房间会得到新的会话。多个来源可以同时请求显示；最早仍有效的来源提供场地边界，最后一个来源撤销时隐藏。
+- 调用 `submit(source, match, layer)` 提交该来源的完整标记快照，调用 `clearLayer(source, match)` 清除。仅提交数据不会开启地图。内置类型有 `ALLY`、`ENEMY`、`NPC`、`OBJECTIVE` 和 `TRACKED`。标记坐标使用世界 X/Z，样式指定 ARGB、缩放、绘制顺序、旋转方式和是否跟随扫描。只提交当前玩家可见的数据。
+- 在客户端初始化时用 `registerRenderer(type, renderer)` 注册自己的标记类型。回调以标记中心为原点绘制，可用 `visible` 根据当前帧过滤。专用视角可注册 `registerSuppression(source, predicate)`；其他 HUD 可用 `visibleBounds(guiHeight)` 查询当前占位。反制干扰生效时，所有标记都由雪花覆盖。
+- 左上角留边 8 个 GUI 逻辑像素，每个方块对应 1 个逻辑像素；越界区域显示暗红斜纹。玩家进入新高度层并稳定 1 秒后切换地形。水平移动、转身和标记更新实时生效。
+
 ## 5. 创建地图与配置复活点
 
 ### 5.1 工具与权限

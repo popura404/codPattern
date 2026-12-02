@@ -234,7 +234,27 @@ tasks.register('runMainCompatibilitySuite') {
     dependsOn 'runCommonCompatSuite'
     dependsOn 'runPvpBaselineCompatSuite'
     dependsOn 'runMainPhase0DataFixtureCompat'
+    dependsOn 'runMinimapOwnership', 'runMinimapRendering'
 }
+
+['Ownership': 'MinimapOwnershipTest', 'Rendering': 'MinimapRenderingCompatTest'].each { name, entry ->
+    tasks.register("runMinimap${name}", JavaExec) {
+        group = 'verification'
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = "com.cdp.codpattern.client.gui.minimap.${entry}"
+        dependsOn tasks.named('testClasses')
+    }
+}
+
+// A separate opt-in Forge mod for exercising the public API on a production client.
+tasks.register('minimapTestAddon', Jar) {
+    dependsOn tasks.named('testClasses')
+    archiveFileName = 'minimap-test-addon.jar'
+    destinationDirectory = layout.buildDirectory.dir('minimap-qa')
+    from(sourceSets.test.output.classesDirs) { include 'com/cdp/codpattern/fixture/minimap/**' }
+    from 'src/test/fixtures/minimap-addon'
+}
+reobf { minimapTestAddon {} }
 
 apply from: 'gradle/mode-split-test-ledger.gradle'
 apply from: 'gradle/mode-split-phase0.gradle'

@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="minimap_test"
+version="1"
+displayName="CDP Minimap Client Test Fixture"
+
+[[dependencies.minimap_test]]
+modId="codpattern"
+mandatory=true
+versionRange="[0.9.10b,)"
+ordering="AFTER"
+side="CLIENT"

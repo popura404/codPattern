@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.bootstrap;
 import com.cdp.codpattern.client.DamageDirectionClient;
 import com.cdp.codpattern.client.extension.ModeGuiOverlayContributor;
 import com.cdp.codpattern.client.extension.ModeHudReplacementPolicy;
+import com.cdp.codpattern.client.gui.minimap.MinimapOverlay;
 import com.cdp.codpattern.client.gui.overlay.TdmHudOverlay;
 import com.cdp.codpattern.client.runtime.ModeGuiOverlayContributors;
 import com.cdp.codpattern.client.runtime.ModeHudReplacementPolicies;
@@ -36,6 +37,7 @@ public final class CoreClientBootstrap {
             public void register(RegisterGuiOverlaysEvent event) {
                 event.registerAboveAll("tdm_hud", TdmHudOverlay.INSTANCE);
                 event.registerAboveAll("damage_direction", DamageDirectionClient::render);
+                event.registerAboveAll("minimap", MinimapOverlay::draw);
             }
         });
         ModeHudReplacementPolicies.register(new ModeHudReplacementPolicy() {

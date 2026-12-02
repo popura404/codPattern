@@ -4,6 +4,7 @@ import com.cdp.codpattern.CodPatternConstants;
 import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.DamageDirectionClient;
+import com.cdp.codpattern.client.gui.minimap.MinimapClient;
 import com.cdp.codpattern.app.tdm.service.PhaseStateMachine;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
@@ -262,7 +263,10 @@ public final class ClientMatchStateStore {
         }
 
         syncedMapName = roomKey;
-        if (!roomContextName.equals(roomKey)) DamageDirectionClient.clear();
+        if (!roomContextName.equals(roomKey)) {
+            MinimapClient.endMatch(roomContextName);
+            DamageDirectionClient.clear();
+        }
         roomContextName = roomKey;
         rosterVersion = nextRosterVersion;
         lastRosterSyncAtMs = System.currentTimeMillis();
@@ -275,6 +279,7 @@ public final class ClientMatchStateStore {
         lastPhaseSyncAtMs = System.currentTimeMillis();
         String oldPhase = currentPhase;
         if (!phase.equals(oldPhase)) {
+            if ("ENDED".equals(phase) || "WAITING".equals(phase)) MinimapClient.endMatch(roomContextName);
             DamageDirectionClient.clear();
             if (!"PLAYING".equals(phase)) {
                 clearDeathCam();
@@ -345,7 +350,10 @@ public final class ClientMatchStateStore {
 
     public void setRoomContext(String roomName) {
         String nextRoom = roomName == null ? "" : roomName;
-        if (!roomContextName.equals(nextRoom)) DamageDirectionClient.clear();
+        if (!roomContextName.equals(nextRoom)) {
+            MinimapClient.endMatch(roomContextName);
+            DamageDirectionClient.clear();
+        }
         if (settlement != null && !roomContextName.isEmpty() && !roomContextName.equals(nextRoom)) {
             resetMatchState();
         }
@@ -353,6 +361,7 @@ public final class ClientMatchStateStore {
     }
 
     public void clearRoomContext() {
+        MinimapClient.endMatch(roomContextName);
         DamageDirectionClient.clear();
         if (settlement != null) {
             resetMatchState();
@@ -367,6 +376,7 @@ public final class ClientMatchStateStore {
     }
 
     public void resetMatchState() {
+        MinimapClient.endMatch(roomContextName);
         DamageDirectionClient.clear();
         currentPhase = "WAITING";
         remainingTimeTicks = 0;

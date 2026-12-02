@@ -8,6 +8,7 @@ import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.ClientTdmState;
 import com.cdp.codpattern.client.TdmCombatMarkerTracker;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.minimap.MinimapClient;
 import com.cdp.codpattern.client.input.ThrowableKeyMappings;
 import com.cdp.codpattern.client.state.KillFeedEntry;
 import com.cdp.codpattern.client.state.TdmSettlementState;
@@ -145,8 +146,11 @@ public class TdmHudOverlay implements IGuiOverlay {
         int centerX = screenWidth / 2;
 
         PlayerScreenEffects.render(graphics, partialTick, screenWidth, screenHeight, shouldReplaceVanillaPlayerHud());
-        renderLeftScorePanel(graphics, font, screenWidth, screenHeight);
-        renderKillFeed(graphics, font, screenWidth, screenHeight);
+        int defaultScoreY = screenHeight >= 500 ? 92 : 70;
+        int scoreY = Math.max(defaultScoreY, MinimapClient.visibleBounds(screenHeight)
+                .map(bounds -> bounds.bottom() + 4).orElse(0));
+        renderLeftScorePanel(graphics, font, screenWidth, screenHeight, scoreY);
+        renderKillFeed(graphics, font, screenWidth, scoreY);
         renderPhaseAnnouncement(graphics, font, centerX, screenHeight);
         renderThrowableSlots(graphics, font, screenWidth, screenHeight);
         renderPlayerStatusHud(graphics, font, screenWidth, screenHeight);
@@ -314,9 +318,8 @@ public class TdmHudOverlay implements IGuiOverlay {
         return String.format(Locale.ROOT, "%02d:%02d", hours, minutes);
     }
 
-    private void renderLeftScorePanel(GuiGraphics graphics, Font font, int screenWidth, int screenHeight) {
+    private void renderLeftScorePanel(GuiGraphics graphics, Font font, int screenWidth, int screenHeight, int y) {
         int x = 8;
-        int y = screenHeight >= 500 ? 92 : 70;
         int rowWidth = 120;
         int rowHeight = 18;
         int rowGap = 3;
@@ -398,7 +401,7 @@ public class TdmHudOverlay implements IGuiOverlay {
         return "";
     }
 
-    private void renderKillFeed(GuiGraphics graphics, Font font, int screenWidth, int screenHeight) {
+    private void renderKillFeed(GuiGraphics graphics, Font font, int screenWidth, int scoreY) {
         if (!isKillFeedPhase()) {
             return;
         }
@@ -409,7 +412,6 @@ public class TdmHudOverlay implements IGuiOverlay {
         }
 
         int x = 8;
-        int scoreY = screenHeight >= 500 ? 92 : 70;
         int rowHeight = 18;
         int rowGap = 3;
         int timerY = scoreY + (rowHeight * 2) + rowGap + 4;

@@ -1,4 +1,5 @@
 {
+    "hud.codpattern.minimap.jammed": "JAMMED",
     "screen.codpattern.loadout.overview": "Select loadout",
     "screen.codpattern.loadout.edit": "Edit",
     "screen.codpattern.loadout.editor": "Edit loadout",
