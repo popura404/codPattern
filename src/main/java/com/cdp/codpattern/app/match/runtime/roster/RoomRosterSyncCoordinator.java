@@ -1,7 +1,9 @@
 package com.cdp.codpattern.app.match.runtime.roster;
 
+import com.cdp.codpattern.app.match.service.ServerRoomViews;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -157,6 +159,9 @@ public final class RoomRosterSyncCoordinator<R> {
 
     public synchronized void requestResync(R requester) {
         if (requester == null || !source.canRequestResync(requester)) {
+            return;
+        }
+        if (requester instanceof ServerPlayer player && !ServerRoomViews.prepareRosterPublication(player, source.roomKey())) {
             return;
         }
         if (settings.deliveryMode() == DeliveryMode.FULL_SNAPSHOT_ONLY) {

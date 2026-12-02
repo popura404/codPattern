@@ -8,6 +8,7 @@ import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.match.service.ServerRoomViews;
 import com.cdp.codpattern.compat.fpsmatch.map.CodTdmMap;
 import com.cdp.codpattern.network.match.ModeRuntimeStatePacket;
+import com.cdp.codpattern.network.match.TeamPlayerListPacket;
 import com.cdp.codpattern.network.match.VoteDialogPacket;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
@@ -26,6 +27,40 @@ import java.util.UUID;
 @PrefixGameTestTemplate(false)
 public final class RoomViewGameTests {
     private RoomViewGameTests() { }
+
+    @GameTest(template = "empty", batch = "room_views", timeoutTicks = 100)
+    public static void restoredMemberGetsOnlyFreshRosterFrames(GameTestHelper helper) throws Exception {
+        var player = MapDeletionGameTests.player(helper);
+        var registry = FPSMCore.getInstance();
+        var map = new CodTdmMap(helper.getLevel(), "restored-view-" + UUID.randomUUID(),
+                new AreaData(BlockPos.ZERO, new BlockPos(8, 8, 8)));
+        registry.registerMap(map.getGameType(), map);
+        MapDeletionGameTests.online(player, true);
+        var room = RoomTerminationService.id(map);
+        try {
+            var oldPacket = new TeamPlayerListPacket(room.encode(), 1, Map.of());
+            helper.assertTrue(!ServerRoomViews.prepareRosterPublication(player, room.encode()),
+                    "an online nonmember cannot obtain a room view");
+            map.getMapTeams().getSpectatorTeam().join(player);
+            helper.assertTrue(!ServerRoomViews.prepareRosterPublication(player, room.encode() + "-other")
+                            && ServerRoomViews.current(player) == null,
+                    "an unrelated room cannot establish a membership");
+            var oldConnection = new net.minecraft.server.level.ServerPlayer(player.server, helper.getLevel(), player.getGameProfile());
+            helper.assertTrue(!ServerRoomViews.prepareRosterPublication(oldConnection, room.encode()),
+                    "another connection for the same UUID cannot receive the new membership");
+            helper.assertTrue(ServerRoomViews.prepareRosterPublication(player, room.encode())
+                            && ServerRoomViews.current(player).room().equals(room),
+                    "directly restored roster member is admitted before construction of its first full roster");
+            helper.assertTrue(oldPacket.forViewer(player) == null
+                            && new TeamPlayerListPacket(room.encode(), 2, Map.of()).forViewer(player) != null,
+                    "a fresh resync does not authorize a packet created before admission");
+            helper.succeed();
+        } finally {
+            map.leave(player);
+            registry.unregisterMap(map);
+            MapDeletionGameTests.online(player, false);
+        }
+    }
 
     @GameTest(template = "empty", batch = "room_views", timeoutTicks = 100)
     public static void brokenHandleCannotInterruptMemberRefresh(GameTestHelper helper) throws Exception {

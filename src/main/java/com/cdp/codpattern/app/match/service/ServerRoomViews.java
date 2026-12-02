@@ -178,6 +178,15 @@ public final class ServerRoomViews {
         return current(player);
     }
 
+    /** A reconnecting mode can restore its own team and immediately request a fresh roster. */
+    public static boolean prepareRosterPublication(ServerPlayer player, String roomKey) {
+        if (!player.server.isSameThread() || player.server.getPlayerList().getPlayer(player.getUUID()) != player) return false;
+        var room = registeredRoom(player);
+        if (room.isEmpty() || !room.get().id().encode().equals(roomKey)) return false;
+        admitted(player, room.get().id());
+        return true;
+    }
+
     private static Optional<FPSMCore.RegisteredRoom> registeredRoom(ServerPlayer player) {
         if (!FPSMCore.initialized()) return Optional.empty();
         return FPSMCore.getInstance().registeredRoomOf(player)
