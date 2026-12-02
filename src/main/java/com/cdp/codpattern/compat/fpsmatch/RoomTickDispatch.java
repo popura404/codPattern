@@ -1,0 +1,46 @@
+package com.cdp.codpattern.compat.fpsmatch;
+
+import com.cdp.codpattern.app.match.ModeRoomHandle;
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.mojang.logging.LogUtils;
+import com.phasetranscrystal.fpsmatch.core.map.BaseMap;
+
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+/** Isolates mode callbacks at the room/generation that entered each synchronous operation. */
+public final class RoomTickDispatch {
+    private RoomTickDispatch() { }
+
+    public static void tickMap(BaseMap map) {
+        boolean advanced = run(map, "map_rules", generation -> {
+            if (map.recoveryBlocked() || FpsMatchCoreGateway.roomHandle(map).flatMap(ModeRoomHandle::tickPort).isPresent()) {
+                return;
+            }
+            if (map.victoryGoal()) map.victory();
+            map.tick();
+        });
+        if (advanced) run(map, "map_sync", generation -> map.syncToClient());
+    }
+
+    public static boolean run(BaseMap map, String stage, Consumer<Optional<UUID>> callback) {
+        try {
+            RoomTerminationService service = RoomTerminationService.get(map.getServerLevel().getServer());
+            RoomId room = RoomTerminationService.id(map);
+            if (service.tickFaulted(room)) return false;
+            Optional<UUID> generation = service.existingGeneration(room);
+            try {
+                callback.accept(generation);
+                return true;
+            } catch (RuntimeException | LinkageError failure) {
+                LogUtils.getLogger().error("Room {} generation {} failed during {}", room, generation, stage, failure);
+                service.failTick(map, generation.orElse(null), stage, failure);
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            LogUtils.getLogger().error("Room {} could not dispatch or recover {}", map.mapName, stage, failure);
+        }
+        return false;
+    }
+}

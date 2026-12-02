@@ -1,5 +1,9 @@
 package com.phasetranscrystal.fpsmatch.core;
 
+import com.cdp.codpattern.compat.fpsmatch.FpsMatchCoreGateway;
+import com.cdp.codpattern.app.match.ModeRoomHandle;
+import com.cdp.codpattern.app.match.port.ModeRoomLifecyclePort;
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.mojang.datafixers.util.Function3;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.save.FPSMDataManager;
@@ -187,15 +191,12 @@ public class FPSMCore {
     }
 
     public void onServerTick() {
-        for (List<BaseMap> maps : games.values()) {
-            for (BaseMap map : maps) {
-                try {
-                    map.mapTick();
-                } catch (Exception e) {
-                    map.resetGame();
-                }
-            }
-        }
+        // A cleanup callback can unregister a map while the remaining rooms are still due.
+        for (BaseMap map : registeredMaps()) map.mapTick();
+    }
+
+    public List<BaseMap> registeredMaps() {
+        return games.values().stream().flatMap(List::stream).toList();
     }
 
     public static void checkAndLeaveTeam(ServerPlayer player) {
@@ -209,14 +210,33 @@ public class FPSMCore {
         if (!initialized()) {
             return;
         }
-        getInstance().getMapByPlayerWithSpec(player).ifPresent(map -> map.onPlayerLoggedOut(player));
+        getInstance().getMapByPlayerWithSpec(player).ifPresent(map -> {
+            var lifecycle = lifecyclePort(map);
+            if (lifecycle.isPresent()) {
+                var port = lifecycle.get();
+                var generation = RoomTerminationService.get(player.server).generation(port.roomId());
+                if (port.onMemberDisconnected(player, generation)) return;
+            }
+            map.onPlayerLoggedOut(player);
+        });
     }
 
     public static void handlePlayerLogin(ServerPlayer player) {
         if (!initialized()) {
             return;
         }
-        getInstance().getMapByPlayerWithSpec(player).ifPresent(map -> map.onPlayerLoggedIn(player));
+        getInstance().getMapByPlayerWithSpec(player).ifPresent(map -> {
+            var recovery = RoomTerminationService.get(player.server);
+            var room = RoomTerminationService.id(map);
+            if (recovery.playerPending(player.getUUID()) || recovery.blocked(room)) return;
+            var lifecycle = lifecyclePort(map);
+            if (lifecycle.isPresent() && lifecycle.get().onMemberReconnected(player, recovery.generation(room))) return;
+            map.onPlayerLoggedIn(player);
+        });
+    }
+
+    private static Optional<ModeRoomLifecyclePort> lifecyclePort(BaseMap map) {
+        return FpsMatchCoreGateway.roomHandle(map).map(ModeRoomHandle::lifecyclePort);
     }
 
     public MinecraftServer getServer() {

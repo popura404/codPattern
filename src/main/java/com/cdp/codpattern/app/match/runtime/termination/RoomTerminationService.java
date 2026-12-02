@@ -1,7 +1,8 @@
 package com.cdp.codpattern.app.match.runtime.termination;
 
-import com.cdp.codpattern.app.match.GameModeRuntimeRegistry;
+import com.cdp.codpattern.compat.fpsmatch.FpsMatchCoreGateway;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.runtime.RoomStartCoordinator;
 import com.cdp.codpattern.app.match.runtime.ModeEntityOwnershipRegistry;
 import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
@@ -23,6 +24,10 @@ public final class RoomTerminationService {
     private final RoomRecoveryStore store;
     private final RoomRecoveryStore.Data data;
     private final ForceEndCoordinator coordinator = new ForceEndCoordinator();
+    private final RoomStartCoordinator starts = new RoomStartCoordinator((room, generation) -> {
+        thread();
+        return valid(room, generation);
+    }, request -> finish(request.room(), resolve(request.room()), request.generation(), "START_FAILED"));
     private final Map<String, Map<UUID, Runnable>> cancellations = new LinkedHashMap<>();
     private final PlayerRecoveryExecutor recovery;
     private final Set<UUID> recovering = new HashSet<>();
@@ -48,13 +53,8 @@ public final class RoomTerminationService {
         }
         data = loaded;
         recovery = new PlayerRecoveryExecutor(server, this::save);
-        data.rooms.values().forEach(state -> {
-            if (state.active && !state.complete) {
-                state.terminated = true;
-                state.reason = "SERVER_RECOVERY";
-                state.actor = "server";
-            }
-        });
+        boolean recoveringRooms = data.rooms.values().stream().anyMatch(state -> state.active && !state.complete);
+        data.rooms.values().forEach(ForceEndCoordinator.State::resumeAfterRestart);
         data.rooms.forEach((key, state) -> {
             if (state.active && !state.complete) acquireLease(RoomId.decode(key), state.generation);
         });
@@ -63,6 +63,11 @@ public final class RoomTerminationService {
             if (record.armed && !record.recovered && state != null && state.terminated
                     && state.generation.equals(record.generation)) record.recoveryPending = true;
         });
+        // Assign recovery operations durably before serving actions, even if the next tick never runs.
+        if (recoveringRooms) {
+            try { save(); }
+            catch (Exception failure) { LogUtils.getLogger().error("Cannot checkpoint restarted rooms; cleanup will retry", failure); }
+        }
     }
     public static synchronized RoomTerminationService get(MinecraftServer server) {
         return SERVICES.computeIfAbsent(Objects.requireNonNull(server), RoomTerminationService::new);
@@ -87,6 +92,14 @@ public final class RoomTerminationService {
         return data.rooms.computeIfAbsent(room.encode(), ignored -> new ForceEndCoordinator.State());
     }
     public UUID generation(RoomId room) { return state(room).generation; }
+    public Optional<UUID> existingGeneration(RoomId room) {
+        return Optional.ofNullable(data.rooms.get(room.encode())).map(state -> state.generation);
+    }
+    public RoomStartCoordinator starts() { return starts; }
+    public Optional<ForceEndContext> terminationContext(RoomId room) {
+        var state = data.rooms.get(room.encode());
+        return state == null || state.reason == null ? Optional.empty() : Optional.of(state.context(room));
+    }
     private static com.cdp.codpattern.app.match.runtime.lease.ModeMapLeaseRegistry.LeaseKey leaseKey(RoomId room) {
         return new com.cdp.codpattern.app.match.runtime.lease.ModeMapLeaseRegistry.LeaseKey(
                 room.gameType().toLowerCase(Locale.ROOT), room.mapName().toLowerCase(Locale.ROOT));
@@ -123,6 +136,10 @@ public final class RoomTerminationService {
     public boolean blocked(RoomId room) {
         var state = data.rooms.get(room.encode());
         return loadFailure != null || state != null && state.terminated && !state.complete;
+    }
+    public boolean tickFaulted(RoomId room) {
+        var state = data.rooms.get(room.encode());
+        return state != null && "MODE_FAILURE".equals(state.cleanupReason);
     }
     public boolean terminated(RoomId room) {
         var state = data.rooms.get(room.encode());
@@ -355,10 +372,8 @@ public final class RoomTerminationService {
         if (!state.generation.equals(expectedGeneration)) return reply(source, room, ForceEndCoordinator.report(state, ForceEndCoordinator.Outcome.STALE));
         if (!state.active && !state.terminated) return reply(source, room, ForceEndCoordinator.report(state, ForceEndCoordinator.Outcome.NOTHING_TO_END));
         if (!state.terminated) {
-            state.actor = source.getTextName();
-            state.reason = "ADMIN_FORCE_END";
-            state.terminated = true;
-            notifyRoom(room, "message.codpattern.force_end.started", state.actor);
+            state.startCleanup(source.getTextName(), "ADMIN_FORCE_END");
+            notifyRoom(room, "message.codpattern.force_end.started", source.getTextName());
         }
         var report = execute(room, map);
         return reply(source, room, report);
@@ -379,30 +394,51 @@ public final class RoomTerminationService {
     /** Durable at-most-once settlement shared by the normal results screen and administrator termination. */
     public void settleNormally(RoomId room, Runnable settlement) {
         thread();
-        var state = state(room);
-        if (state.executing) { settlement.run(); return; } // coordinator already recorded the attempt
-        if (state.settlementAttempted) return;
-        state.settlementAttempted = true;
-        try {
-            checkpoint();
-            settlement.run();
-            state.settled = true;
-        } catch (RuntimeException | LinkageError failure) {
-            state.failures.put("settlement", failure.toString());
-            throw failure;
-        } finally { checkpoint(); }
+        coordinator.settleNormally(state(room), settlement, this::checkpoint);
     }
-    public String terminationReason(RoomId room) { return state(room).terminated ? state(room).reason : "NORMAL_END"; }
+    /** Accept a result without closing gameplay's existing presentation timer. */
+    public boolean beginResult(RoomId room, UUID expectedGeneration, String reason) {
+        thread();
+        Objects.requireNonNull(reason);
+        if (!valid(room, expectedGeneration)) return false;
+        var state = state(room);
+        if (state.reason != null && !state.reason.equals(reason)) return false;
+        state.recordOrigin("server", reason, null);
+        checkpoint();
+        return true;
+    }
+    public String terminationReason(RoomId room) {
+        return terminationContext(room).map(ForceEndContext::reason).orElse("NORMAL_END");
+    }
     public void finishNormally(BaseMap map) {
+        thread();
+        finish(map, generation(id(map)), "NORMAL_END");
+    }
+    public ForceEndCoordinator.Report finish(BaseMap map, UUID expectedGeneration, String reason) {
+        thread();
+        return finish(id(map), map, expectedGeneration, reason);
+    }
+    private ForceEndCoordinator.Report finish(RoomId room, BaseMap map, UUID expectedGeneration, String reason) {
+        Objects.requireNonNull(reason);
+        var state = state(room);
+        if (!state.generation.equals(expectedGeneration)) return ForceEndCoordinator.report(state, ForceEndCoordinator.Outcome.STALE);
+        if (!state.active || state.terminated || state.complete) return status(room);
+        state.startCleanup("server", reason);
+        return execute(room, map);
+    }
+    /** Called synchronously by the rule dispatcher. A null token means the invocation began in an unrecorded room. */
+    public void failTick(BaseMap map, UUID expectedGeneration, String stage, Throwable error) {
         thread();
         RoomId room = id(map);
         var state = state(room);
-        if (!state.active || state.executing || state.terminated || state.complete) return;
-        state.reason = "NORMAL_END";
+        if ((expectedGeneration != null && !state.generation.equals(expectedGeneration)) || state.terminated || state.complete) return;
+        state.active = true;
+        state.startCleanup("server", "MODE_FAILURE");
+        state.failures.put("tick." + stage, error.toString());
         execute(room, map);
     }
     private BaseMap resolve(RoomId room) {
-        if (!FPSMCore.initialized() || GameModeRuntimeRegistry.find(room.gameType()).isEmpty()) return null;
+        if (!FPSMCore.initialized()) return null;
         return FPSMCore.getInstance().getMapByTypeWithName(room.gameType(), room.mapName()).orElse(null);
     }
     private ForceEndCoordinator.Report execute(RoomId room, BaseMap map) {
@@ -415,19 +451,18 @@ public final class RoomTerminationService {
             if (record.room.equals(room.encode()) && record.generation.equals(state.generation)
                     && record.armed && !record.recovered) record.recoveryPending = true;
         });
-        cancelTasks(room);
-        var context = new ForceEndContext(room, state.generation,
-                state.operationId == null ? UUID.randomUUID() : state.operationId, state.actor, state.reason);
+        var context = state.context(room);
         // Resolve failures are also isolated: basic recovery must still run if an addon cannot construct its handle.
         ModeForceEndHandler handler;
-        try { handler = Objects.requireNonNull(GameModeRuntimeRegistry.find(room.gameType()).flatMap(p -> p.roomHandle(map))
+        try { handler = Objects.requireNonNull(FpsMatchCoreGateway.recoveryHandle(map)
                 .orElseThrow().lifecyclePort().forceEndHandler()); }
         catch (Exception | LinkageError failure) { handler = unavailable(failure); }
         var report = coordinator.execute(state, context, handler, () -> {
-            reclaimEntities(room, state.generation);
+            cancelTasks(room);
             if (!cancellations.getOrDefault(room.encode(), Map.of()).isEmpty()) throw new IllegalStateException("Task cancellation pending");
-        }, () -> recoverRoom(room, state.generation), this::save);
+        }, () -> reclaimEntities(room, state.generation), () -> recoverRoom(room, state.generation), this::save);
         if (state.complete) {
+            starts.release(room, state.generation);
             releaseLease(room, state.generation);
             notifyRoom(room, message(report), room.mapName());
             if (progress(room).offlinePending() > 0) notifyRoom(room, "message.codpattern.force_end.offline", Long.toString(progress(room).offlinePending()));
@@ -437,8 +472,9 @@ public final class RoomTerminationService {
         retryAfter.put(room.encode(), ticks + delay);
         String diagnostic = report.outcome() + ":" + report.failures();
         if (!diagnostic.equals(lastDiagnostic.put(room.encode(), diagnostic)))
-            LogUtils.getLogger().info("Termination room={} generation={} operation={} actor={} reason={} outcome={} failures={}",
-                    room, state.generation, state.operationId, state.actor, state.reason, report.outcome(), report.failures());
+            LogUtils.getLogger().info("Termination room={} generation={} operation={} actor={} reason={} triggerActor={} trigger={} outcome={} failures={}",
+                    room, state.generation, state.operationId, state.actor, state.reason, context.triggerActor(), context.triggerReason(),
+                    report.outcome(), report.failures());
         try { if (map != null) map.syncToClient(); } catch (Exception failure) { LogUtils.getLogger().warn("Room sync failed", failure); }
         return report;
     }

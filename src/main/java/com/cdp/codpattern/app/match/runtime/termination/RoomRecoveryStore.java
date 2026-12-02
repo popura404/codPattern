@@ -2,6 +2,7 @@ package com.cdp.codpattern.app.match.runtime.termination;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
@@ -13,7 +14,7 @@ public final class RoomRecoveryStore {
     public RoomRecoveryStore(Path path) { this.path = path; }
 
     public static final class Data {
-        public int version = 1;
+        public int version = 2;
         public Map<String, ForceEndCoordinator.State> rooms = new LinkedHashMap<>();
         public Map<UUID, PlayerRecoveryRecord> players = new LinkedHashMap<>();
         public Map<UUID, EntityRecord> entities = new LinkedHashMap<>();
@@ -23,13 +24,20 @@ public final class RoomRecoveryStore {
     public Data read() throws IOException {
         if (!Files.exists(path)) return new Data();
         try {
-            Data data = JSON.fromJson(Files.readString(path), Data.class);
-            if (data == null || data.version != 1 || data.rooms == null || data.players == null || data.entities == null)
+            var json = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+            if (!json.has("version")) throw new IllegalStateException("Missing recovery ledger version");
+            Data data = JSON.fromJson(json, Data.class);
+            if ((data.version != 1 && data.version != 2) || data.rooms == null || data.players == null || data.entities == null)
                 throw new IllegalStateException("Invalid recovery ledger");
             for (String room : data.rooms.keySet()) com.cdp.codpattern.app.match.model.RoomId.decode(room);
             for (var state : data.rooms.values()) {
                 if (state == null || state.generation == null || state.failures == null)
                     throw new IllegalStateException("Invalid match recovery state");
+                if (data.version == 1) migrateLegacyState(state);
+                if ((state.reason == null) != (state.actor == null) || (state.reason == null) != (state.operationId == null)
+                        || (state.cleanupReason == null) != (state.cleanupActor == null)
+                        || state.terminated != (state.cleanupReason != null))
+                    throw new IllegalStateException("Invalid termination identity");
             }
             for (var entry : data.players.entrySet()) {
                 var r = entry.getValue();
@@ -43,9 +51,32 @@ public final class RoomRecoveryStore {
                 if (r == null || !entry.getKey().equals(r.entity()) || r.generation() == null || r.dimension() == null
                         || !data.rooms.containsKey(r.room())) throw new IllegalStateException("Invalid entity recovery record");
             }
+            data.version = 2;
             return data;
         } catch (RuntimeException failure) {
             throw new IOException("Cannot read recovery ledger " + path, failure);
+        }
+    }
+    private static void migrateLegacyState(ForceEndCoordinator.State state) {
+        String oldReason = state.reason;
+        String oldActor = state.actor;
+        state.reason = null;
+        state.actor = null;
+        if (!state.terminated && state.operationId == null && !state.settlementAttempted) return;
+
+        // Only the original result-presentation path could attempt settlement before marking v1 terminated.
+        if (!state.terminated && state.settlementAttempted) {
+            state.recordOrigin("server", "NORMAL_END", null);
+        } else if ("NORMAL_END".equals(oldReason) || ("ADMIN_FORCE_END".equals(oldReason)
+                && oldActor != null && !oldActor.isBlank() && !"server".equals(oldActor))) {
+            state.recordOrigin(oldActor == null ? "UNKNOWN" : oldActor, oldReason, null);
+        } else {
+            // v1 defaulted to ADMIN_FORCE_END/server, then overwrote both fields on every restart.
+            state.recordOrigin("UNKNOWN", "UNKNOWN", null);
+        }
+        if (state.terminated) {
+            state.startCleanup(state.actor, state.reason);
+            state.resumedAfterRestart = "SERVER_RECOVERY".equals(oldReason);
         }
     }
     public void write(Data data) throws IOException {

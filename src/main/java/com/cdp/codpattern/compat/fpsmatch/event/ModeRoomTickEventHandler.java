@@ -2,137 +2,145 @@ package com.cdp.codpattern.compat.fpsmatch.event;
 
 import com.cdp.codpattern.CodPatternConstants;
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.GameModeRegistry;
+import com.cdp.codpattern.app.match.ModeRoomHandle;
 import com.cdp.codpattern.app.match.model.EntityLifecycleContext;
 import com.cdp.codpattern.app.match.model.ModeRoomTickContext;
-import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.model.RoomId;
-import com.cdp.codpattern.app.match.port.ModeEntityLifecyclePort;
-import com.cdp.codpattern.app.match.port.ModePlayerRuntimeStatePort;
-import com.cdp.codpattern.app.match.port.ModeRoomSummaryPort;
 import com.cdp.codpattern.app.match.runtime.ModeEntityOwnershipRegistry;
 import com.cdp.codpattern.app.match.runtime.entity.ModeEntityReconciliationContributors;
-import com.cdp.codpattern.compat.fpsmatch.FpsMatchGateway;
-import com.cdp.codpattern.compat.fpsmatch.FpsMatchGatewayProvider;
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.cdp.codpattern.compat.fpsmatch.FpsMatchCoreGateway;
+import com.cdp.codpattern.compat.fpsmatch.RoomTickDispatch;
 import com.cdp.codpattern.network.match.ModeObjectStateSyncPacket;
 import com.cdp.codpattern.network.match.ModeRuntimeStatePacket;
+import com.mojang.logging.LogUtils;
+import com.phasetranscrystal.fpsmatch.core.FPSMCore;
+import com.phasetranscrystal.fpsmatch.core.map.BaseMap;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.server.ServerLifecycleHooks;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = CodPatternConstants.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class ModeRoomTickEventHandler {
     private static final int STATE_SYNC_INTERVAL_TICKS = 10;
-    private static final Map<String, String> LAST_LIFECYCLE_STATE_BY_ROOM = new ConcurrentHashMap<>();
+    private static final Map<RoomId, String> LAST_LIFECYCLE_STATE_BY_ROOM = new HashMap<>();
 
-    private ModeRoomTickEventHandler() {
-    }
+    private record Room(BaseMap map, ModeRoomHandle handle) { }
+
+    private ModeRoomTickEventHandler() { }
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) {
-            return;
-        }
-        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-        if (server == null) {
-            return;
-        }
-
-        FpsMatchGateway gateway = FpsMatchGatewayProvider.gateway();
-        ModeEntityOwnershipRegistry ownershipRegistry = gateway.entityOwnershipRegistry();
-        for (ServerLevel level : server.getAllLevels()) {
-            clearMissingRoomEntities(gateway, ownershipRegistry, level);
-        }
-
-        ServerLevel level = server.overworld();
-        long gameTime = level.getGameTime();
-        gateway.listRoomTickPorts().forEach(port -> port.tick(new ModeRoomTickContext(
-                server,
-                level,
-                port.roomId(),
-                gameTime)));
-
-        clearRoomStateOnLifecycleTransitions(gateway);
-        if (gameTime % STATE_SYNC_INTERVAL_TICKS == 0L) {
-            syncRuntimeStateToPlayers(server, gateway);
-            syncObjectStateToPlayers(server, gateway);
-        }
+        if (event.phase != TickEvent.Phase.END || !FPSMCore.initialized()) return;
+        MinecraftServer server = event.getServer();
+        clearMissingRoomEntities(server);
+        tickRooms(server, server.overworld().getGameTime(), FPSMCore.getInstance().registeredMaps(), server.getPlayerList().getPlayers());
     }
 
-    private static void clearMissingRoomEntities(
-            FpsMatchGateway gateway,
-            ModeEntityOwnershipRegistry ownershipRegistry,
-            ServerLevel level
-    ) {
-        for (ModeEntityOwnershipRegistry.Entry entry : ownershipRegistry.missingEntities(level)) {
-            ModeEntityLifecyclePort lifecyclePort = gateway.findRoomEntityLifecyclePort(entry.roomId()).orElse(null);
-            boolean handled = lifecyclePort != null
-                    && lifecyclePort.onRoomEntityMissing(entry, new EntityLifecycleContext(entry.roomId()));
-            if (!handled) {
-                ModeEntityReconciliationContributors.onMissingEntity(entry);
-                ownershipRegistry.unregister(entry.entityId());
-            }
-        }
-    }
-
-    private static void clearRoomStateOnLifecycleTransitions(FpsMatchGateway gateway) {
-        Set<String> currentRooms = new HashSet<>();
-        for (ModeRoomSummaryPort summaryPort : gateway.listRoomSummaryPorts()) {
-            RoomId roomId = summaryPort.roomId();
-            if (roomId == null) {
-                continue;
-            }
-            String roomKey = roomId.encode();
-            currentRooms.add(roomKey);
-            String currentState = normalizeState(summaryPort.lifecycleStateKey());
-            String previousState = LAST_LIFECYCLE_STATE_BY_ROOM.put(roomKey, currentState);
-            if (previousState == null || previousState.equals(currentState)) {
-                continue;
-            }
-            gateway.findRoomStatePort(roomId)
-                    .filter(port -> port.shouldClearRoomStateOnLifecycleStateChange(previousState, currentState))
-                    .ifPresent(ModePlayerRuntimeStatePort::clearRoomState);
-        }
-        LAST_LIFECYCLE_STATE_BY_ROOM.keySet().removeIf(roomKey -> !currentRooms.contains(roomKey));
-    }
-
-    private static void syncRuntimeStateToPlayers(MinecraftServer server, FpsMatchGateway gateway) {
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            gateway.findPlayerRuntimeStatePort(player).ifPresent(port -> {
-                ModeRuntimeStateSnapshot snapshot = port.runtimeStateSnapshot(player);
-                if (snapshot != null) {
-                    ModNetworkChannel.sendToPlayer(new ModeRuntimeStatePacket(snapshot), player);
+    static void tickRooms(MinecraftServer server, long gameTime, List<BaseMap> maps, List<ServerPlayer> online) {
+        List<Room> rooms = new ArrayList<>();
+        for (BaseMap map : maps) {
+            RoomTickDispatch.run(map, "tick_port", generation -> FpsMatchCoreGateway.roomHandle(map).ifPresent(handle -> {
+                rooms.add(new Room(map, handle));
+                if (handle.tickPort().isPresent() && !map.recoveryBlocked()) {
+                    handle.tickPort().get().tick(new ModeRoomTickContext(server, map.getServerLevel(),
+                            handle.roomId(), gameTime, generation));
                 }
-            });
+            }));
+        }
+
+        Set<RoomId> current = new HashSet<>();
+        for (Room room : rooms) {
+            current.add(room.handle().roomId());
+            RoomTickDispatch.run(room.map(), "state_transition", generation -> clearRoomStateOnTransition(room.handle()));
+        }
+        LAST_LIFECYCLE_STATE_BY_ROOM.keySet().retainAll(current);
+        if (gameTime % STATE_SYNC_INTERVAL_TICKS == 0L) {
+            List<ServerPlayer> players = List.copyOf(online);
+            Set<UUID> published = new HashSet<>();
+            for (Room room : rooms) {
+                RoomTickDispatch.run(room.map(), "viewer_sync", generation -> {
+                    for (ServerPlayer player : players) {
+                        if (published.contains(player.getUUID())) continue;
+                        if (room.map().checkGameHasPlayer(player) || room.map().checkSpecHasPlayer(player)) {
+                            published.add(player.getUUID());
+                            syncToPlayer(room.handle(), player);
+                        }
+                    }
+                });
+            }
         }
     }
 
-    private static void syncObjectStateToPlayers(MinecraftServer server, FpsMatchGateway gateway) {
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            gateway.findPlayerInteractableObjectPort(player).ifPresent(port -> {
+    @SubscribeEvent
+    public static void onStopped(ServerStoppedEvent event) {
+        LAST_LIFECYCLE_STATE_BY_ROOM.clear();
+    }
+
+    private static void clearMissingRoomEntities(MinecraftServer server) {
+        ModeEntityOwnershipRegistry ownership = ModeEntityOwnershipRegistry.instance();
+        for (var level : server.getAllLevels()) {
+            for (var entry : ownership.missingEntities(level)) {
+                var map = FPSMCore.getInstance().getMapByTypeWithName(
+                        GameModeRegistry.canonicalize(entry.roomId().gameType()), entry.roomId().mapName());
+                if (map.isPresent()) {
+                    RoomTickDispatch.run(map.get(), "missing_entity", generation -> {
+                        var port = FpsMatchCoreGateway.roomHandle(map.get()).flatMap(ModeRoomHandle::entityLifecyclePort);
+                        if (port.isEmpty() || !port.get().onRoomEntityMissing(entry, new EntityLifecycleContext(entry.roomId()))) {
+                            reconcileMissing(ownership, entry);
+                        }
+                    });
+                } else {
+                    try {
+                        reconcileMissing(ownership, entry);
+                    } catch (RuntimeException | LinkageError failure) {
+                        LogUtils.getLogger().warn("Missing entity {} from unregistered room {}", entry.entityId(), entry.roomId(), failure);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void reconcileMissing(ModeEntityOwnershipRegistry ownership, ModeEntityOwnershipRegistry.Entry entry) {
+        ModeEntityReconciliationContributors.onMissingEntity(entry);
+        ownership.unregister(entry.entityId());
+    }
+
+    private static void clearRoomStateOnTransition(ModeRoomHandle handle) {
+        String key = handle.summaryPort().lifecycleStateKey();
+        String state = key == null ? "" : key.trim().toUpperCase(java.util.Locale.ROOT);
+        String previous = LAST_LIFECYCLE_STATE_BY_ROOM.put(handle.roomId(), state);
+        if (previous != null && !previous.equals(state)) {
+            handle.playerRuntimeStatePort()
+                    .filter(port -> port.shouldClearRoomStateOnLifecycleStateChange(previous, state))
+                    .ifPresent(port -> port.clearRoomState());
+        }
+    }
+
+    private static void syncToPlayer(ModeRoomHandle handle, ServerPlayer player) {
+        handle.runtimeStatePort().ifPresent(port -> {
+            var snapshot = port.runtimeStateSnapshot(player);
+            if (snapshot != null) ModNetworkChannel.sendToPlayer(new ModeRuntimeStatePacket(snapshot), player);
+        });
+        if (!RoomTerminationService.get(player.server).terminated(handle.roomId())) {
+            handle.interactableObjectPort().ifPresent(port -> {
                 var states = port.objectStatesForClient(player);
-                long revision = states == null ? 0L : states.stream()
-                        .filter(state -> state != null)
-                        .mapToLong(state -> state.revision())
-                        .max()
-                        .orElse(0L);
-                ModNetworkChannel.sendToPlayer(new ModeObjectStateSyncPacket(
-                        port.roomId().encode(),
-                        states,
-                        revision), player);
+                long revision = states == null ? 0 : states.stream().filter(java.util.Objects::nonNull)
+                        .mapToLong(state -> state.revision()).max().orElse(0);
+                ModNetworkChannel.sendToPlayer(new ModeObjectStateSyncPacket(port.roomId().encode(), states, revision), player);
             });
         }
-    }
-
-    private static String normalizeState(String stateKey) {
-        return stateKey == null ? "" : stateKey.trim().toUpperCase(java.util.Locale.ROOT);
     }
 }

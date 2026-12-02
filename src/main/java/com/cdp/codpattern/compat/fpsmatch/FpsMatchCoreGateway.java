@@ -288,8 +288,13 @@ public final class FpsMatchCoreGateway implements FpsMatchGateway {
         }
     }
 
-    private static Optional<ModeRoomHandle> roomHandle(BaseMap map) {
+    public static Optional<ModeRoomHandle> roomHandle(BaseMap map) {
         if (map != null && !com.cdp.codpattern.config.storage.ServerMapStorage.canUse(map.getGameType())) return Optional.empty();
+        return recoveryHandle(map);
+    }
+
+    /** Recovery must still reach the mode while management blocks admission to the map. */
+    public static Optional<ModeRoomHandle> recoveryHandle(BaseMap map) {
         if (map != null) {
             Optional<ModeRoomHandle> providerHandle = GameModeRuntimeRegistry.find(map.getGameType())
                     .flatMap(provider -> provider.roomHandle(map));

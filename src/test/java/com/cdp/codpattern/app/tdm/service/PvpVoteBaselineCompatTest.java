@@ -1,6 +1,8 @@
 package com.cdp.codpattern.app.tdm.service;
 
 import com.cdp.codpattern.app.match.runtime.vote.RoomVoteEngine;
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.runtime.RoomStartCoordinator;
 import com.cdp.codpattern.network.match.VoteDialogPacket;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,7 +25,53 @@ public final class PvpVoteBaselineCompatTest {
         verifyTimeout();
         verifyLeaveRecalculatesCurrentPvpMembership();
         verifyImpossibleVoteFailsEarly();
+        verifyGenerationScopedStartRequests();
+        verifyDeploymentFailureIsRecoveredOnce();
         System.out.println("PASS PVP vote baseline compat");
+    }
+
+    private static void verifyGenerationScopedStartRequests() {
+        var room = RoomId.of("cdptdm", "same-roster");
+        UUID[] generation = { UUID.randomUUID() };
+        var starts = new RoomStartCoordinator((id, gen) -> room.equals(id) && generation[0].equals(gen),
+                ignored -> { throw new AssertionError("unexpected deployment failure"); });
+        int[] deployments = { 0 };
+        var voteA = starts.request(room, generation[0]).orElseThrow();
+        requireTrue(starts.cancel(voteA), "rejected vote revokes its request");
+        var voteB = starts.request(room, generation[0]).orElseThrow();
+        requireFalse(voteA.requestId().equals(voteB.requestId()), "same-generation revote receives a new id");
+        requireFalse(starts.cancel(voteA), "a stale cancel cannot revoke the new vote");
+        requireFalse(starts.confirm(voteA, () -> ++deployments[0] > 0), "late A cannot deploy");
+        requireTrue(starts.confirm(voteB, () -> {
+            requireFalse(starts.confirm(voteB, () -> ++deployments[0] > 0), "reentrant confirmation is fenced");
+            deployments[0]++;
+            return true;
+        }), "first B confirmation succeeds");
+        requireTrue(starts.confirm(voteB, () -> ++deployments[0] > 0), "repeated B returns its success");
+        requireTrue(starts.request(room, generation[0]).isEmpty(), "another direct start cannot deploy twice");
+        generation[0] = UUID.randomUUID();
+        var next = starts.request(room, generation[0]).orElseThrow();
+        requireFalse(starts.confirm(voteB, () -> ++deployments[0] > 0), "B cannot deploy in a new generation");
+        requireFalse(starts.confirm(next, () -> false), "mode may decline on final roster check");
+        requireTrue(starts.request(room, generation[0]).isPresent(), "declining before deployment permits a new vote");
+        requireEquals(1, deployments[0], "only the accepted request deployed");
+    }
+
+    private static void verifyDeploymentFailureIsRecoveredOnce() {
+        UUID generation = UUID.randomUUID();
+        int[] recoveries = { 0 };
+        var starts = new RoomStartCoordinator((room, token) -> generation.equals(token), request -> recoveries[0]++);
+        var room = RoomId.of("cdptacticaltdm", "partial-deployment");
+        var request = starts.request(room, generation).orElseThrow();
+        try {
+            starts.confirm(request, () -> { throw new IllegalStateException("injected partial deployment"); });
+            throw new AssertionError("start failure must reach the caller");
+        } catch (IllegalStateException expected) {
+            requireEquals("injected partial deployment", expected.getMessage(), "original deployment failure");
+        }
+        requireFalse(starts.confirm(request, () -> true), "retry does not replay a partial deployment");
+        requireTrue(starts.request(room, generation).isEmpty(), "partial deployment requires recovery");
+        requireEquals(1, recoveries[0], "recovery submitted once for this generation");
     }
 
     private static void verifyThresholds() throws Exception {

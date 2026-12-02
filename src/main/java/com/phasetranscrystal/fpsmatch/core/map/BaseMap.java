@@ -1,6 +1,7 @@
 package com.phasetranscrystal.fpsmatch.core.map;
 
 import com.cdp.codpattern.app.tdm.service.WarmupMovementLockService;
+import com.cdp.codpattern.compat.fpsmatch.RoomTickDispatch;
 import com.cdp.codpattern.compat.fpsmatch.map.RoomRespawnStateRegistry;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
@@ -79,12 +80,7 @@ public abstract class BaseMap {
     }
 
     public final void mapTick() {
-        if (recoveryBlocked()) { syncToClient(); return; }
-        if (victoryGoal()) {
-            victory();
-        }
-        tick();
-        syncToClient();
+        RoomTickDispatch.tickMap(this);
     }
 
     public boolean checkGameHasPlayer(Player player) {

@@ -12,13 +12,14 @@ public final class FpsMatchMapRegistry {
     }
 
     public static Optional<BaseMap> findByName(String gameType, String mapName) {
-        if (mapName == null || mapName.isBlank()) {
+        if (!FPSMCore.initialized() || mapName == null || mapName.isBlank()) {
             return Optional.empty();
         }
         return FPSMCore.getInstance().getMapByTypeWithName(canonicalGameType(gameType), mapName);
     }
 
     public static List<BaseMap> listMaps(String gameType) {
+        if (!FPSMCore.initialized()) return List.of();
         return FPSMCore.getInstance()
                 .getAllMaps()
                 .getOrDefault(canonicalGameType(gameType), List.of());
