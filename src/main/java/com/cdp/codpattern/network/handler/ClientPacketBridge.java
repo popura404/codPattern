@@ -1,6 +1,7 @@
 package com.cdp.codpattern.network.handler;
 
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
@@ -149,7 +150,13 @@ public final class ClientPacketBridge {
         handler.leaveRoomResult(success, roomKey, reasonCode, reasonMessage);
     }
 
+    public static void roomViewChanged(RoomViewContext previous, RoomViewContext next) {
+        handler.roomViewChanged(previous, next);
+    }
+
     public interface Handler {
+        default void roomViewChanged(RoomViewContext previous, RoomViewContext next) { }
+
         default void openMapManagementScreen() {
         }
 

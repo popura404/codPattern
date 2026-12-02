@@ -1,6 +1,13 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.app.match.model.ModeCapability;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.GameModeRegistry;
+import com.cdp.codpattern.client.ClientModeRuntimeState;
+import com.cdp.codpattern.client.ClientRoomViews;
+import com.cdp.codpattern.client.runtime.StartVotePresentationRules;
+import com.cdp.codpattern.client.extension.StartVotePresentationRule;
 import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.network.ModeRoomClientPackets;
@@ -23,6 +30,7 @@ public class ModeRoomActionController {
     private final ModeRoomUiState uiState;
     private final Runnable buttonStateUpdater;
     private String queuedJoinRoomAfterLeave = null;
+    private RoomViewContext confirmView;
     private String switchOriginRoom = null;
     private String switchTargetRoom = null;
 
@@ -108,6 +116,7 @@ public class ModeRoomActionController {
         clearPendingConfirm();
         clearRoomNotice();
         startSwitchFlow(joinedRoom, targetRoom);
+        confirmView = roomState.joinedView();
         uiState.startSwitchConfirm(targetRoom, now, LEAVE_CONFIRM_WINDOW_MS);
         buttonStateUpdater.run();
     }
@@ -119,7 +128,7 @@ public class ModeRoomActionController {
         if (!joinedRoomHasCapability(ModeCapability.TEAM_SELECTION)) {
             return;
         }
-        if (!ModeRoomStateEvaluator.isTeamSwitchAllowed(currentRoomState())) {
+        if (!allows(ModeCapability.TEAM_SELECTION)) {
             showRoomNotice(Component.translatable("message.codpattern.game.team_switch_locked").getString(),
                     CodTheme.TEXT_DANGER);
             return;
@@ -127,7 +136,7 @@ public class ModeRoomActionController {
         if (teamName == null || teamName.isBlank()) {
             return;
         }
-        ModeRoomClientPackets.selectTeam(roomState.joinedRoom(), teamName);
+        ModeRoomClientPackets.selectTeam(roomState.joinedRoom(), teamName, roomState.joinedView());
     }
 
     public void leaveRoom() {
@@ -143,35 +152,31 @@ public class ModeRoomActionController {
         }
         clearPendingConfirm();
         clearSwitchFlow();
+        confirmView = roomState.joinedView();
         uiState.startLeaveConfirm(now, LEAVE_CONFIRM_WINDOW_MS);
         buttonStateUpdater.run();
     }
 
     public void toggleReady() {
-        if (roomState.joinedRoom() == null || uiState.hasPendingAction() || !"WAITING".equals(currentRoomState())) {
-            return;
-        }
-        if (!joinedRoomHasCapability(ModeCapability.READY_STATE)) {
+        if (!allows(ModeCapability.READY_STATE)) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         UUID localPlayerId = mc.player == null ? null : mc.player.getUUID();
         boolean ready = ModeRoomStateEvaluator.isLocalPlayerReady(localPlayerId, roomState.teamPlayers());
-        ModeRoomClientPackets.setReadyState(!ready);
+        ModeRoomClientPackets.setReadyState(!ready, roomState.joinedView());
     }
 
     public void voteStart() {
-        if (!joinedRoomHasCapability(ModeCapability.START_VOTE)) {
-            return;
-        }
-        ModeRoomClientPackets.voteStart();
+        if (!allows(ModeCapability.START_VOTE) || !startVotePresentation(true).allows()) return;
+        ModeRoomClientPackets.voteStart(roomState.joinedView());
     }
 
     public void voteEnd() {
-        if (!joinedRoomHasCapability(ModeCapability.END_VOTE)) {
+        if (!allows(ModeCapability.END_VOTE)) {
             return;
         }
-        ModeRoomClientPackets.voteEnd();
+        ModeRoomClientPackets.voteEnd(roomState.joinedView());
     }
 
     public void updateRoomList(long snapshotVersion, Map<String, ModeRoomData> rooms) {
@@ -233,6 +238,16 @@ public class ModeRoomActionController {
         buttonStateUpdater.run();
     }
 
+    public void roomViewChanged(String roomKey) {
+        clearPendingConfirm();
+        clearPendingAction();
+        clearSwitchFlow();
+        roomState.setJoinedRoom(roomKey);
+        roomState.clearTeamPlayers();
+        if (roomKey != null && roomState.selectedRoom() == null) roomState.setSelectedRoom(roomKey);
+        buttonStateUpdater.run();
+    }
+
     public void handleJoinResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
         String pendingRoom = uiState.pendingRoomName();
         boolean switchJoinAttempt = isSwitchJoinAttempt(pendingRoom);
@@ -273,7 +288,6 @@ public class ModeRoomActionController {
         if (success) {
             roomState.setJoinedRoom(null);
             roomState.clearTeamPlayers();
-            ClientMatchState.resetMatchState();
 
             if (queuedJoinTarget != null && !queuedJoinTarget.isBlank()) {
                 roomState.setSelectedRoom(queuedJoinTarget);
@@ -328,13 +342,29 @@ public class ModeRoomActionController {
                 && roomState.selectedRoomPreviewState().hasPreview();
     }
 
-    private boolean joinedRoomHasCapability(ModeCapability capability) {
+    public boolean joinedRoomHasCapability(ModeCapability capability) {
         String joinedRoom = roomState.joinedRoom();
         if (joinedRoom == null || joinedRoom.isBlank()) {
             return false;
         }
         ModeRoomData roomData = roomState.rooms().get(joinedRoom);
-        return roomData == null || roomData.hasCapability(capability);
+        if (roomData != null) return roomData.hasCapability(capability);
+        try {
+            return GameModeRegistry.hasCapability(RoomId.decode(joinedRoom).gameType(), capability);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    public boolean allows(ModeCapability capability) {
+        if (uiState.hasPendingAction() || roomState.joinedView() == null
+                || !roomState.joinedView().equals(ClientRoomViews.current()) || !joinedRoomHasCapability(capability)) return false;
+        var snapshot = ClientModeRuntimeState.snapshot(roomState.joinedRoom()).orElse(null);
+        return ModeRoomStateEvaluator.actionAllowed(capability, currentRoomState(), snapshot);
+    }
+
+    public StartVotePresentationRule.Result startVotePresentation(boolean available) {
+        return StartVotePresentationRules.evaluate(roomState.joinedRoom(), available);
     }
 
     public String pendingSwitchTargetRoom() {
@@ -397,8 +427,9 @@ public class ModeRoomActionController {
     }
 
     private void executeLeaveRoom() {
+        RoomViewContext view = confirmView;
         clearPendingConfirm();
-        ModeRoomClientPackets.leaveRoom();
+        ModeRoomClientPackets.leaveRoom(view);
         startPendingAction(ModeRoomUiState.PendingAction.LEAVING, roomState.joinedRoom());
         buttonStateUpdater.run();
     }
@@ -412,6 +443,7 @@ public class ModeRoomActionController {
     }
 
     private void clearPendingConfirm() {
+        confirmView = null;
         uiState.clearConfirm();
     }
 

@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.network;
 
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.client.DamageDirectionClient;
 import com.cdp.codpattern.client.refit.AttachmentRefitClientState;
 import com.cdp.codpattern.client.refit.TaczRefitMessageRouter;
@@ -206,6 +207,11 @@ public final class ClientPacketBridgeInstaller {
                         focusRequiredTicks,
                         barMaxDistance,
                         barVisibleGraceTicks);
+            }
+
+            @Override
+            public void roomViewChanged(RoomViewContext previous, RoomViewContext next) {
+                ClientPacketHandler.handleRoomViewChanged(previous, next);
             }
 
             @Override

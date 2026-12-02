@@ -7,13 +7,14 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
 
-public class KillFeedPacket {
+public class KillFeedPacket extends RoomViewPacket {
     private final String killerName;
     private final String victimName;
     private final ItemStack weaponStack;
     private final boolean blunder;
 
     public KillFeedPacket(String killerName, String victimName, ItemStack weaponStack, boolean blunder) {
+        captureOrigin();
         this.killerName = killerName == null ? "" : killerName;
         this.victimName = victimName == null ? "" : victimName;
         this.weaponStack = weaponStack == null ? ItemStack.EMPTY : weaponStack.copy();
@@ -25,6 +26,7 @@ public class KillFeedPacket {
         this.victimName = buf.readUtf();
         this.weaponStack = buf.readItem();
         this.blunder = buf.readBoolean();
+        if (buf.isReadable()) readFrame(buf);
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -32,6 +34,7 @@ public class KillFeedPacket {
         buf.writeUtf(victimName);
         buf.writeItem(weaponStack);
         buf.writeBoolean(blunder);
+        if (frame() != null) writeFrame(buf);
     }
 
     public static KillFeedPacket decode(FriendlyByteBuf buf) {
@@ -39,7 +42,9 @@ public class KillFeedPacket {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> ClientPacketBridge.killFeed(killerName, victimName, weaponStack, blunder));
+        ctx.get().enqueueWork(() -> {
+            if (acceptFrame("kill_feed")) ClientPacketBridge.killFeed(killerName, victimName, weaponStack, blunder);
+        });
         ctx.get().setPacketHandled(true);
     }
 }

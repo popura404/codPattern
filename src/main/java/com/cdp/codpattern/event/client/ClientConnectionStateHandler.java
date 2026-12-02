@@ -1,6 +1,7 @@
 package com.cdp.codpattern.event.client;
 
 import com.cdp.codpattern.CodPatternConstants;
+import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.client.ClientTdmState;
 import com.cdp.codpattern.config.backpack.BackpackClientCache;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterClientCache;
@@ -15,7 +16,13 @@ public final class ClientConnectionStateHandler {
     }
 
     @SubscribeEvent
+    public static void onClientLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+        ClientRoomViews.bindViewer(event.getPlayer().getUUID());
+    }
+
+    @SubscribeEvent
     public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        ClientRoomViews.clear();
         ClientTdmState.resetMatchState();
         BackpackClientCache.clear();
         WeaponFilterClientCache.clear();

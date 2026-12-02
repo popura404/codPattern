@@ -14,12 +14,16 @@ public final class ClientModeRuntimeState {
     }
 
     public static void update(ModeRuntimeStateSnapshot snapshot) {
+        updateIfFresh(snapshot);
+    }
+
+    public static boolean updateIfFresh(ModeRuntimeStateSnapshot snapshot) {
         if (snapshot == null || snapshot.roomKey().isBlank()) {
-            return;
+            return false;
         }
         ModeRuntimeStateSnapshot previous = SNAPSHOTS_BY_ROOM.get(snapshot.roomKey());
         if (previous != null && snapshot.revision() < previous.revision()) {
-            return;
+            return false;
         }
         if (previous != null && !previous.phaseKey().equals(snapshot.phaseKey())) {
             DamageDirectionClient.clearRoom(snapshot.roomKey());
@@ -31,6 +35,7 @@ public final class ClientModeRuntimeState {
             MinimapClient.endMatch(snapshot.roomKey());
         }
         SNAPSHOTS_BY_ROOM.put(snapshot.roomKey(), snapshot);
+        return true;
     }
 
     public static Optional<ModeRuntimeStateSnapshot> snapshot(String roomKey) {

@@ -7,7 +7,7 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetworkChannel {
-    private static final String PROTOCOL_VERSION = "18";
+    private static final String PROTOCOL_VERSION = "19";
     static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath("codpattern", "main"),
             () -> PROTOCOL_VERSION,
@@ -39,6 +39,12 @@ public final class ModNetworkChannel {
         FpsmPacketRegistrar.register();
         MapAdminPacketRegistrar.register();
         ModeRuntimePacketRegistrar.registerDamageDirection();
+        CHANNEL.messageBuilder(com.cdp.codpattern.network.match.RoomViewChangePacket.class, nextMessageId(),
+                        net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(com.cdp.codpattern.network.match.RoomViewChangePacket::encode)
+                .decoder(com.cdp.codpattern.network.match.RoomViewChangePacket::decode)
+                .consumerMainThread(com.cdp.codpattern.network.match.RoomViewChangePacket::handle)
+                .add();
     }
 
     public static <MSG> void sendToServer(MSG message) {
@@ -46,6 +52,12 @@ public final class ModNetworkChannel {
     }
 
     public static <MSG> void sendToPlayer(MSG message, ServerPlayer player) {
+        if (message instanceof com.cdp.codpattern.network.match.RoomViewPacket payload) {
+            var scoped = payload.forViewer(player);
+            if (scoped != null) com.cdp.codpattern.app.match.service.ServerRoomViews.deliver(player, scoped.frame(),
+                    () -> CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), scoped));
+            return;
+        }
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), message);
     }
 }

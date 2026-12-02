@@ -194,6 +194,7 @@
     "message.codpattern.team.balance_exceeded": "§c切換後將超出隊伍人數差限制",
     "message.codpattern.team.join_balance_exceeded": "§c加入該隊伍會超出人數差限制",
     "message.codpattern.room.not_in_room": "§c目前不在房間內",
+    "message.codpattern.room.stale_action": "這次房間操作已失效。",
     "message.codpattern.room.not_joined_tdm": "§c未加入 衝鋒團隊競技 / 戰術團隊競技 房間",
     "message.codpattern.room.ready": "§a已準備",
     "message.codpattern.room.not_ready": "§e已取消準備",

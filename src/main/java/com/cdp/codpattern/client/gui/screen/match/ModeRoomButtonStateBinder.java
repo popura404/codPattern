@@ -22,30 +22,38 @@ public final class ModeRoomButtonStateBinder {
             boolean hasStartVote,
             boolean hasEndVote
     ) {
-        boolean canSwitchTeam = ModeRoomStateEvaluator.isTeamSwitchAllowed(currentRoomState);
-        boolean canStartVote = ModeRoomStateEvaluator.canStartVote(currentRoomState);
-        boolean canEndVote = ModeRoomStateEvaluator.canEndVote(currentRoomState);
+        boolean available = hasJoinedRoom && !hasPendingAction;
+        apply(readyButton, voteStartButton, voteEndButton, kortacButton, specgruButton, localPlayerReady,
+                available && hasTeamSelection && ModeRoomStateEvaluator.isTeamSwitchAllowed(currentRoomState),
+                available && hasReadyState && "WAITING".equals(currentRoomState),
+                available && hasStartVote && ModeRoomStateEvaluator.canStartVote(currentRoomState),
+                available && hasEndVote && ModeRoomStateEvaluator.canEndVote(currentRoomState));
+    }
+
+    public static void apply(Button readyButton, Button voteStartButton, Button voteEndButton,
+                             Button kortacButton, Button specgruButton, boolean localPlayerReady,
+                             boolean team, boolean ready, boolean start, boolean end) {
 
         if (readyButton != null) {
-            readyButton.active = hasReadyState && hasJoinedRoom && "WAITING".equals(currentRoomState) && !hasPendingAction;
+            readyButton.active = ready;
             readyButton.setMessage(Component.translatable(
                     localPlayerReady ? "screen.codpattern.room.ready_cancel" : "screen.codpattern.room.ready"));
         }
 
         if (voteStartButton != null) {
-            voteStartButton.active = hasStartVote && hasJoinedRoom && canStartVote && !hasPendingAction;
+            voteStartButton.active = start;
         }
 
         if (voteEndButton != null) {
-            voteEndButton.active = hasEndVote && hasJoinedRoom && canEndVote && !hasPendingAction;
+            voteEndButton.active = end;
         }
 
         if (kortacButton != null) {
-            kortacButton.active = hasTeamSelection && hasJoinedRoom && canSwitchTeam && !hasPendingAction;
+            kortacButton.active = team;
         }
 
         if (specgruButton != null) {
-            specgruButton.active = hasTeamSelection && hasJoinedRoom && canSwitchTeam && !hasPendingAction;
+            specgruButton.active = team;
         }
     }
 }

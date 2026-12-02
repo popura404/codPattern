@@ -1,6 +1,8 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.client.ClientMatchState;
+import com.cdp.codpattern.client.ClientRoomViews;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 
 import java.util.List;
@@ -12,6 +14,7 @@ public class ModeRoomSessionState {
     private final SelectedRoomPreviewState selectedRoomPreviewState = new SelectedRoomPreviewState();
     private String selectedRoom;
     private String joinedRoom;
+    private RoomViewContext joinedView;
 
     public LobbySummaryState lobbySummaryState() {
         return lobbySummaryState;
@@ -55,8 +58,11 @@ public class ModeRoomSessionState {
         return joinedRoom;
     }
 
+    public RoomViewContext joinedView() { return joinedView; }
+
     public void setJoinedRoom(String joinedRoom) {
         this.joinedRoom = joinedRoom;
+        this.joinedView = ClientRoomViews.forRoom(joinedRoom);
         if (joinedRoom == null || joinedRoom.isBlank()) {
             joinedRoomLiveState.clear();
             return;

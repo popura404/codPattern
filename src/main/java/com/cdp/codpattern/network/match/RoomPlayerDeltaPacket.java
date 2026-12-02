@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-public class RoomPlayerDeltaPacket {
+public class RoomPlayerDeltaPacket extends RoomViewPacket {
     public static final int CHANGE_READY = RoomRosterDelta.CHANGE_READY;
     public static final int CHANGE_STATS = RoomRosterDelta.CHANGE_STATS;
     public static final int CHANGE_LIFE = RoomRosterDelta.CHANGE_LIFE;
@@ -24,6 +24,7 @@ public class RoomPlayerDeltaPacket {
 
     public RoomPlayerDeltaPacket(String roomKey, int rosterVersion, List<? extends RoomRosterDelta> updates) {
         this.roomKey = roomKey;
+        captureOrigin(roomKey);
         this.rosterVersion = rosterVersion;
         this.updates = updates == null ? List.of() : new ArrayList<>(updates);
     }
@@ -37,6 +38,7 @@ public class RoomPlayerDeltaPacket {
             decoded.add(RoomRosterDelta.read(buf));
         }
         this.updates = decoded;
+        readFrame(buf);
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -46,6 +48,7 @@ public class RoomPlayerDeltaPacket {
         for (RoomRosterDelta update : updates) {
             update.write(buf);
         }
+        writeFrame(buf);
     }
 
     public static RoomPlayerDeltaPacket decode(FriendlyByteBuf buf) {
@@ -53,7 +56,9 @@ public class RoomPlayerDeltaPacket {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> ClientPacketBridge.roomPlayerDelta(roomKey, rosterVersion, updates));
+        ctx.get().enqueueWork(() -> {
+            if (acceptFrame("roster")) ClientPacketBridge.roomPlayerDelta(roomKey, rosterVersion, updates);
+        });
         ctx.get().setPacketHandled(true);
     }
 

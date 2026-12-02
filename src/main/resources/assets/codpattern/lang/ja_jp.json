@@ -194,6 +194,7 @@
     "message.codpattern.team.balance_exceeded": "§c切り替えるとチーム人数差制限を超えます",
     "message.codpattern.team.join_balance_exceeded": "§cこのチームに参加すると人数差制限を超えます",
     "message.codpattern.room.not_in_room": "§cルームに参加していません",
+    "message.codpattern.room.stale_action": "このルーム操作は期限切れです。",
     "message.codpattern.room.not_joined_tdm": "§cFrontline / TeamDeathMatch ルームに参加していません",
     "message.codpattern.room.ready": "§a準備完了",
     "message.codpattern.room.not_ready": "§e準備解除",

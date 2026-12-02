@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.ClientMatchState;
+import com.cdp.codpattern.client.extension.StartVotePresentationRule;
 import com.cdp.codpattern.client.gui.BackNavigation;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.refit.ModeRoomActionButton;
@@ -21,7 +22,6 @@ import com.cdp.codpattern.client.gui.screen.match.ModeRoomListRenderer;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomSessionState;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomStateEvaluator;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomUiState;
-import com.cdp.codpattern.client.runtime.StartVotePresentationRules;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -207,33 +207,25 @@ public class ModeRoomScreen extends Screen {
         if (membershipButton == null) {
             return;
         }
-        String currentRoomState = actionController.currentRoomState();
         boolean hasJoinedRoom = roomState.joinedRoom() != null;
         String target = displayedRoomKey();
         boolean viewingJoined = hasJoinedRoom && roomState.joinedRoom().equals(target);
         boolean showDetails = !compact || detailsOpen;
         boolean showCurrentRoomControls = showDetails && viewingJoined;
-        boolean hasTeamSelection = currentJoinedRoomHasCapability(ModeCapability.TEAM_SELECTION);
-        boolean hasReadyState = currentJoinedRoomHasCapability(ModeCapability.READY_STATE);
-        boolean hasStartVote = currentJoinedRoomHasCapability(ModeCapability.START_VOTE);
-        boolean hasEndVote = currentJoinedRoomHasCapability(ModeCapability.END_VOTE);
+        boolean hasTeamSelection = actionController.joinedRoomHasCapability(ModeCapability.TEAM_SELECTION);
+        boolean hasReadyState = actionController.joinedRoomHasCapability(ModeCapability.READY_STATE);
+        boolean hasStartVote = actionController.joinedRoomHasCapability(ModeCapability.START_VOTE);
+        boolean hasEndVote = actionController.joinedRoomHasCapability(ModeCapability.END_VOTE);
         boolean localPlayerReady = ModeRoomStateEvaluator.isLocalPlayerReady(
                 Minecraft.getInstance().player == null ? null : Minecraft.getInstance().player.getUUID(),
                 roomState.teamPlayers());
-        ModeRoomButtonStateBinder.refresh(
-                readyButton,
-                voteStartButton,
-                voteEndButton,
-                kortacButton,
-                specgruButton,
-                hasJoinedRoom,
-                actionController.hasPendingAction(),
-                currentRoomState,
-                localPlayerReady,
-                hasTeamSelection,
-                hasReadyState,
-                hasStartVote,
-                hasEndVote);
+        boolean startAllowed = actionController.allows(ModeCapability.START_VOTE);
+        var presentation = showCurrentRoomControls && hasStartVote
+                ? actionController.startVotePresentation(startAllowed) : StartVotePresentationRule.Result.UNCHANGED;
+        ModeRoomButtonStateBinder.apply(readyButton, voteStartButton, voteEndButton, kortacButton, specgruButton,
+                localPlayerReady, actionController.allows(ModeCapability.TEAM_SELECTION),
+                actionController.allows(ModeCapability.READY_STATE), startAllowed && presentation.allows(),
+                actionController.allows(ModeCapability.END_VOTE));
         kortacButton.visible = specgruButton.visible = showCurrentRoomControls && hasTeamSelection;
         readyButton.visible = showCurrentRoomControls && hasReadyState;
         voteStartButton.visible = showCurrentRoomControls && hasStartVote;
@@ -259,13 +251,7 @@ public class ModeRoomScreen extends Screen {
             else focusDetailAction();
         }
         layoutActions();
-        if (voteStartButton.visible) {
-            var presentation = StartVotePresentationRules.evaluate(ClientMatchState.roomContextName(), voteStartButton.active);
-            voteStartButton.active &= presentation.allows();
-            if (presentation.replaceTooltip()) {
-                voteStartButton.setTooltip(presentation.tooltip());
-            }
-        }
+        if (voteStartButton.visible) voteStartButton.setTooltip(presentation.replaceTooltip() ? presentation.tooltip() : null);
     }
 
     private String displayedRoomKey() {
@@ -332,22 +318,6 @@ public class ModeRoomScreen extends Screen {
             }
         }
         setFocused(matchActions.stream().filter(button -> button.visible && button.active).findFirst().orElse(null));
-    }
-
-    private boolean currentJoinedRoomHasCapability(ModeCapability capability) {
-        String joinedRoom = roomState.joinedRoom();
-        if (joinedRoom == null || joinedRoom.isBlank()) {
-            return false;
-        }
-        ModeRoomData roomData = roomState.rooms().get(joinedRoom);
-        if (roomData != null) {
-            return roomData.hasCapability(capability);
-        }
-        try {
-            return GameModeRegistry.hasCapability(RoomId.decode(joinedRoom).gameType(), capability);
-        } catch (IllegalArgumentException ignored) {
-            return false;
-        }
     }
 
     @Override
@@ -664,6 +634,11 @@ public class ModeRoomScreen extends Screen {
      */
     public void setJoinedRoom(String roomKey) {
         actionController.setJoinedRoom(roomKey);
+        sanitizeRoomStateForModeFilter();
+    }
+
+    public void roomViewChanged(String roomKey) {
+        actionController.roomViewChanged(roomKey);
         sanitizeRoomStateForModeFilter();
     }
 

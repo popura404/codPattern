@@ -8,13 +8,14 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
-public class ScoreUpdatePacket {
+public class ScoreUpdatePacket extends RoomViewPacket {
     private final int team1Score;
     private final int team2Score;
     private final Map<String, Integer> teamScores;
     private final int gameTimeTicks;
 
     public ScoreUpdatePacket(int team1Score, int team2Score, int gameTimeTicks) {
+        captureOrigin();
         this.team1Score = team1Score;
         this.team2Score = team2Score;
         this.teamScores = new HashMap<>();
@@ -24,6 +25,7 @@ public class ScoreUpdatePacket {
     }
 
     public ScoreUpdatePacket(Map<String, Integer> teamScores, int gameTimeTicks) {
+        captureOrigin();
         this.teamScores = new HashMap<>();
         if (teamScores != null) {
             this.teamScores.putAll(teamScores);
@@ -51,6 +53,7 @@ public class ScoreUpdatePacket {
             this.teamScores.put("kortac", this.team1Score);
             this.teamScores.put("specgru", this.team2Score);
         }
+        if (buf.isReadable()) readFrame(buf);
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -62,6 +65,7 @@ public class ScoreUpdatePacket {
             buf.writeUtf(entry.getKey());
             buf.writeInt(entry.getValue());
         }
+        if (frame() != null) writeFrame(buf);
     }
 
     public static ScoreUpdatePacket decode(FriendlyByteBuf buf) {
@@ -69,7 +73,9 @@ public class ScoreUpdatePacket {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> ClientPacketBridge.scoreUpdate(teamScores, team1Score, team2Score, gameTimeTicks));
+        ctx.get().enqueueWork(() -> {
+            if (acceptFrame("score")) ClientPacketBridge.scoreUpdate(teamScores, team1Score, team2Score, gameTimeTicks);
+        });
         ctx.get().setPacketHandled(true);
     }
 }

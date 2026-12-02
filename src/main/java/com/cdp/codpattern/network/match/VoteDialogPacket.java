@@ -1,12 +1,15 @@
 package com.cdp.codpattern.network.match;
 
 import com.cdp.codpattern.network.handler.ClientPacketBridge;
+import com.cdp.codpattern.app.match.model.RoomViewFrame;
+import com.cdp.codpattern.app.match.service.ServerRoomViews;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
 
-public class VoteDialogPacket {
+public class VoteDialogPacket extends RoomViewPacket {
     private final String roomName;
     private final long voteId;
     private final String voteType;
@@ -17,6 +20,7 @@ public class VoteDialogPacket {
     public VoteDialogPacket(String roomName, long voteId, String voteType, String initiatorName, int requiredVotes,
             int totalVoters) {
         this.roomName = roomName;
+        captureOrigin(roomName);
         this.voteId = voteId;
         this.voteType = voteType;
         this.initiatorName = initiatorName;
@@ -31,6 +35,12 @@ public class VoteDialogPacket {
         this.initiatorName = buf.readUtf();
         this.requiredVotes = buf.readInt();
         this.totalVoters = buf.readInt();
+        readFrame(buf);
+    }
+
+    @Override
+    protected RoomViewFrame stamp(ServerPlayer player, ServerRoomViews.Source origin) {
+        return ServerRoomViews.voteFrame(player, origin, voteId);
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -40,6 +50,7 @@ public class VoteDialogPacket {
         buf.writeUtf(initiatorName);
         buf.writeInt(requiredVotes);
         buf.writeInt(totalVoters);
+        writeFrame(buf);
     }
 
     public static VoteDialogPacket decode(FriendlyByteBuf buf) {
@@ -47,13 +58,15 @@ public class VoteDialogPacket {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> ClientPacketBridge.voteDialog(
+        ctx.get().enqueueWork(() -> {
+            if (acceptFrame("presentation")) ClientPacketBridge.voteDialog(
                 roomName,
                 voteId,
                 voteType,
                 initiatorName,
                 requiredVotes,
-                totalVoters));
+                totalVoters);
+        });
         ctx.get().setPacketHandled(true);
     }
 }

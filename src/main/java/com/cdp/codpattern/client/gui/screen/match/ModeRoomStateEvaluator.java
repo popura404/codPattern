@@ -1,6 +1,8 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
+import com.cdp.codpattern.app.match.model.ModeCapability;
+import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 
 import java.util.List;
 import java.util.Map;
@@ -39,6 +41,20 @@ public final class ModeRoomStateEvaluator {
 
     public static boolean canEndVote(String currentRoomState) {
         return "WARMUP".equals(currentRoomState) || "PLAYING".equals(currentRoomState);
+    }
+
+    public static boolean actionAllowed(ModeCapability action, String phase, ModeRuntimeStateSnapshot viewerState) {
+        if (viewerState != null) {
+            var availability = viewerState.actionAvailability(action);
+            if (availability.isPresent()) return availability.get();
+        }
+        return switch (action) {
+            case TEAM_SELECTION -> isTeamSwitchAllowed(phase);
+            case READY_STATE -> "WAITING".equals(phase);
+            case START_VOTE -> canStartVote(phase);
+            case END_VOTE -> canEndVote(phase);
+            default -> false;
+        };
     }
 
     public static boolean isLocalPlayerReady(UUID localPlayerId, Map<String, List<PlayerInfo>> teamPlayers) {

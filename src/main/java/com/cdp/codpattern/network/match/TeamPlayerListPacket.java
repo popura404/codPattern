@@ -11,13 +11,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-public class TeamPlayerListPacket {
+public class TeamPlayerListPacket extends RoomViewPacket {
     private final String roomKey;
     private final int rosterVersion;
     private final Map<String, List<PlayerInfo>> teamPlayers;
 
     public TeamPlayerListPacket(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
         this.roomKey = roomKey;
+        captureOrigin(roomKey);
         this.rosterVersion = rosterVersion;
         this.teamPlayers = teamPlayers;
     }
@@ -36,6 +37,7 @@ public class TeamPlayerListPacket {
             }
             teamPlayers.put(teamName, players);
         }
+        readFrame(buf);
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -49,6 +51,7 @@ public class TeamPlayerListPacket {
                 player.write(buf);
             }
         }
+        writeFrame(buf);
     }
 
     public static TeamPlayerListPacket decode(FriendlyByteBuf buf) {
@@ -56,7 +59,9 @@ public class TeamPlayerListPacket {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> ClientPacketBridge.teamPlayerList(roomKey, rosterVersion, teamPlayers));
+        ctx.get().enqueueWork(() -> {
+            if (acceptFrame("roster")) ClientPacketBridge.teamPlayerList(roomKey, rosterVersion, teamPlayers);
+        });
         ctx.get().setPacketHandled(true);
     }
 }

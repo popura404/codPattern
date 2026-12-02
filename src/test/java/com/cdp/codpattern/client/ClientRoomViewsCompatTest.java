@@ -1,0 +1,115 @@
+package com.cdp.codpattern.client;
+
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
+import com.cdp.codpattern.app.match.model.RoomViewFrame;
+import com.cdp.codpattern.app.match.model.ModeCapability;
+import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
+import com.cdp.codpattern.client.gui.screen.match.ModeRoomStateEvaluator;
+import com.cdp.codpattern.network.match.DeathCamPacket;
+import com.cdp.codpattern.network.match.ScoreUpdatePacket;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
+
+import java.util.UUID;
+import java.util.Map;
+
+public final class ClientRoomViewsCompatTest {
+    public static void main(String[] args) {
+        UUID viewer = UUID.randomUUID();
+        var a = new RoomViewContext(viewer, RoomId.of("frontline", "a"), UUID.randomUUID(), UUID.randomUUID());
+        var b = new RoomViewContext(viewer, RoomId.of("snd", "b"), UUID.randomUUID(), UUID.randomUUID());
+        var rejoin = new RoomViewContext(viewer, b.room(), b.generation(), UUID.randomUUID());
+        var rematch = new RoomViewContext(viewer, b.room(), UUID.randomUUID(), rejoin.membership());
+        String first = a.room().encode(), second = b.room().encode();
+        checkDefaultControls(a.room());
+        ClientRoomViews.bindViewer(viewer);
+        try {
+            UUID oldJoin = ClientRoomViews.beginJoin(first);
+            UUID newJoin = ClientRoomViews.beginJoin(second);
+            require(!ClientRoomViews.joinResult(oldJoin, first, true, a), "superseded join cannot reopen room A");
+            require(!ClientRoomViews.accept(new RoomViewFrame(b, 1), "roster"), "unconfirmed room cannot publish its first roster");
+            require(ClientRoomViews.joinResult(newJoin, second, true, b), "current join acknowledged");
+            require(ClientRoomViews.forRoom(first) == null && b.equals(ClientRoomViews.forRoom(second)), "room controls bind only to their view");
+
+            require(ClientRoomViews.accept(new RoomViewFrame(b, 10), "presentation"), "new vote dialog");
+            require(!ClientRoomViews.accept(new RoomViewFrame(a, 20), "presentation"), "A's waiting snapshot cannot close B's dialog");
+            require(!ClientRoomViews.accept(new RoomViewFrame(b, 9), "presentation"), "older waiting snapshot cannot close the dialog");
+            require(ClientRoomViews.accept(new RoomViewFrame(b, 12), "presentation"), "new spectator target snapshot");
+            require(!ClientRoomViews.accept(new RoomViewFrame(b, 11), "presentation"), "late old-target snapshot from the same tick");
+            require(ClientRoomViews.accept(new RoomViewFrame(b, 13), "presentation"), "distinct same-tick snapshot for current target");
+            require(ClientRoomViews.accept(new RoomViewFrame(b, 2), "roster"), "first roster is independent of presentation messages");
+
+            require(!ClientRoomViews.leaveResult(a, true), "old leave cannot clear current view");
+            require(ClientRoomViews.leaveResult(b, true), "current leave acknowledged");
+            require(!ClientRoomViews.joinResult(newJoin, second, true, b), "consumed join cannot resurrect departed membership");
+            require(!ClientRoomViews.change(null, b, 15), "delayed authoritative join cannot revive departed membership");
+            UUID again = ClientRoomViews.beginJoin(second);
+            require(ClientRoomViews.joinResult(again, second, true, rejoin), "same-generation re-entry");
+            require(!ClientRoomViews.leaveResult(b, true) && !ClientRoomViews.accept(new RoomViewFrame(b, 18), "roster"),
+                    "old leave and roster cannot affect same-generation re-entry");
+            require(ClientRoomViews.change(rejoin, rematch, 21), "retained lobby moves to a new generation");
+            require(!ClientRoomViews.accept(new RoomViewFrame(rejoin, 22), "presentation"), "old generation cannot change rematch");
+            require(ClientRoomViews.accept(new RoomViewFrame(rematch, 23), "presentation"), "rematch view is active");
+            checkOptionalWireTails(new RoomViewFrame(rematch, 24));
+
+            var foreign = new RoomViewContext(UUID.randomUUID(), a.room(), a.generation(), a.membership());
+            require(!ClientRoomViews.change(rematch, foreign, 24), "server message for a different viewer");
+            ClientRoomViews.clear();
+            require(!ClientRoomViews.change(null, rematch, 25), "disconnected client rejects previous connection");
+        } finally {
+            ClientRoomViews.clear();
+        }
+        System.out.println("PASS room view membership, acknowledgements and per-viewer ordering");
+    }
+
+    private static void checkDefaultControls(RoomId room) {
+        var legacy = ModeRuntimeStateSnapshot.empty(room);
+        var player = legacy.withActionAvailability(Map.of(ModeCapability.READY_STATE, true, ModeCapability.START_VOTE, false));
+        var spectator = legacy.withActionAvailability(Map.of(ModeCapability.READY_STATE, false));
+        require(ModeRoomStateEvaluator.actionAllowed(ModeCapability.READY_STATE, "SUPPLY_BREAK", player),
+                "mode can enable ready during its own phase");
+        require(!ModeRoomStateEvaluator.actionAllowed(ModeCapability.READY_STATE, "SUPPLY_BREAK", spectator),
+                "another viewer in the same phase can be denied");
+        require(!ModeRoomStateEvaluator.actionAllowed(ModeCapability.START_VOTE, "WAITING", player),
+                "a viewer hint can disable a normally available action");
+        require(ModeRoomStateEvaluator.actionAllowed(ModeCapability.START_VOTE, "WAITING", legacy)
+                        && !ModeRoomStateEvaluator.actionAllowed(ModeCapability.READY_STATE, "SUPPLY_BREAK", legacy),
+                "omitting action hints preserves the old defaults");
+    }
+
+    private static void checkOptionalWireTails(RoomViewFrame frame) {
+        var wire = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            wire.writeUUID(UUID.randomUUID()).writeUtf("spectator").writeInt(10);
+            require(DeathCamPacket.decode(wire).frame() == null && !wire.isReadable(), "legacy short death-camera payload");
+            wire.clear();
+            wire.writeUUID(UUID.randomUUID()).writeUtf("spectator").writeInt(10).writeInt(12);
+            wire.writeFloat(Float.NaN).writeFloat(Float.NaN);
+            wire.writeNullable(frame, (buf, value) -> value.write(buf));
+            var camera = DeathCamPacket.decode(wire);
+            require(frame.equals(camera.frame()) && !wire.isReadable(), "camera with no rotation and a viewer frame");
+            wire.clear();
+            camera.encode(wire);
+            require(frame.equals(DeathCamPacket.decode(wire).frame()) && !wire.isReadable(), "scoped camera round-trip");
+            wire.clear();
+            wire.writeInt(3).writeInt(4).writeInt(100);
+            require(ScoreUpdatePacket.decode(wire).frame() == null && !wire.isReadable(), "legacy short score payload");
+            wire.clear();
+            wire.writeInt(3).writeInt(4).writeInt(100).writeInt(1);
+            wire.writeUtf("kortac").writeInt(3);
+            wire.writeNullable(frame, (buf, value) -> value.write(buf));
+            var score = ScoreUpdatePacket.decode(wire);
+            require(frame.equals(score.frame()) && !wire.isReadable(), "score map with viewer frame");
+            wire.clear();
+            score.encode(wire);
+            require(frame.equals(ScoreUpdatePacket.decode(wire).frame()) && !wire.isReadable(), "scoped score round-trip");
+        } finally {
+            wire.release();
+        }
+    }
+
+    private static void require(boolean condition, String detail) {
+        if (!condition) throw new AssertionError(detail);
+    }
+}

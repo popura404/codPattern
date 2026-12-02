@@ -5,6 +5,9 @@ import com.cdp.codpattern.app.match.model.ModePlayerValue;
 import com.cdp.codpattern.app.match.model.ModePrompt;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.model.RoomSummaryMetric;
+import com.cdp.codpattern.app.match.model.RoomViewFrame;
+import com.cdp.codpattern.app.match.service.ServerRoomViews;
+import net.minecraft.server.level.ServerPlayer;
 import com.cdp.codpattern.network.handler.ClientPacketHandler;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
@@ -14,11 +17,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-public class ModeRuntimeStatePacket {
+public class ModeRuntimeStatePacket extends RoomViewPacket {
     private final ModeRuntimeStateSnapshot snapshot;
 
     public ModeRuntimeStatePacket(ModeRuntimeStateSnapshot snapshot) {
         this.snapshot = snapshot;
+        useOrigin(ServerRoomViews.snapshotOrigin(snapshot));
+    }
+
+    @Override
+    protected RoomViewFrame stamp(ServerPlayer player, ServerRoomViews.Source origin) {
+        return ServerRoomViews.runtimeFrame(player, origin, snapshot);
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -43,6 +52,7 @@ public class ModeRuntimeStatePacket {
             buf.writeUtf(prompt.translationKey());
         }
         buf.writeVarLong(snapshot.revision());
+        writeFrame(buf);
     }
 
     public static ModeRuntimeStatePacket decode(FriendlyByteBuf buf) {
@@ -69,7 +79,7 @@ public class ModeRuntimeStatePacket {
             prompts.add(new ModePrompt(buf.readUtf(), buf.readUtf()));
         }
         long revision = buf.readVarLong();
-        return new ModeRuntimeStatePacket(new ModeRuntimeStateSnapshot(
+        var packet = new ModeRuntimeStatePacket(new ModeRuntimeStateSnapshot(
                 roomKey,
                 phaseKey,
                 remainingTimeTicks,
@@ -77,10 +87,14 @@ public class ModeRuntimeStatePacket {
                 playerValues,
                 prompts,
                 revision));
+        packet.readFrame(buf);
+        return packet;
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> ClientPacketHandler.handleModeRuntimeState(snapshot));
+        ctx.get().enqueueWork(() -> {
+            if (acceptFrame("presentation")) ClientPacketHandler.handleModeRuntimeState(snapshot);
+        });
         ctx.get().setPacketHandled(true);
     }
 }

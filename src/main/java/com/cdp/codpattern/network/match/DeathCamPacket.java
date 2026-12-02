@@ -7,7 +7,7 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-public class DeathCamPacket {
+public class DeathCamPacket extends RoomViewPacket {
     private static final UUID UNKNOWN_UUID = new UUID(0L, 0L);
     private final UUID killerUuid;
     private final String killerName;
@@ -22,6 +22,7 @@ public class DeathCamPacket {
             int respawnDelayTicks,
             float lockedYaw,
             float lockedPitch) {
+        captureOrigin();
         this.killerUuid = killerUuid == null ? UNKNOWN_UUID : killerUuid;
         this.killerName = killerName == null ? "" : killerName;
         this.deathCamTicks = Math.max(0, deathCamTicks);
@@ -54,6 +55,7 @@ public class DeathCamPacket {
             this.lockedYaw = Float.NaN;
             this.lockedPitch = Float.NaN;
         }
+        if (buf.isReadable()) readFrame(buf);
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -61,10 +63,12 @@ public class DeathCamPacket {
         buf.writeUtf(killerName);
         buf.writeInt(deathCamTicks);
         buf.writeInt(respawnDelayTicks);
-        if (hasLockedRotation()) {
+        // A scoped payload includes both floats so the legacy optional tail has an unambiguous end.
+        if (hasLockedRotation() || frame() != null) {
             buf.writeFloat(lockedYaw);
             buf.writeFloat(lockedPitch);
         }
+        if (frame() != null) writeFrame(buf);
     }
 
     public static DeathCamPacket decode(FriendlyByteBuf buf) {
@@ -72,8 +76,10 @@ public class DeathCamPacket {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() ->
-                ClientPacketBridge.deathCam(killerName, deathCamTicks, respawnDelayTicks, lockedYaw, lockedPitch));
+        ctx.get().enqueueWork(() -> {
+            if (acceptFrame("death_camera"))
+                ClientPacketBridge.deathCam(killerName, deathCamTicks, respawnDelayTicks, lockedYaw, lockedPitch);
+        });
         ctx.get().setPacketHandled(true);
     }
 

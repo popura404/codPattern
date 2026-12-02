@@ -32,7 +32,7 @@ public final class RoomTickDispatch {
             if (service.tickFaulted(room)) return false;
             Optional<UUID> generation = service.existingGeneration(room);
             try {
-                callback.accept(generation);
+                com.cdp.codpattern.app.match.service.ServerRoomViews.withRoom(room, () -> callback.accept(generation));
                 return true;
             } catch (RuntimeException | LinkageError failure) {
                 LogUtils.getLogger().error("Room {} generation {} failed during {}", room, generation, stage, failure);

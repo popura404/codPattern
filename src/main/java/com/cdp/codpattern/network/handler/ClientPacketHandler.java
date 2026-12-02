@@ -1,6 +1,8 @@
 package com.cdp.codpattern.network.handler;
 
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
+import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.app.match.model.ModeObjectState;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
@@ -70,6 +72,7 @@ public class ClientPacketHandler {
 
         closeActiveVoteDialog(minecraft);
         Screen previous = minecraft.screen;
+        RoomViewContext voteContext = ClientRoomViews.current();
         boolean startVote = "START".equalsIgnoreCase(voteType);
         Component title = startVote
                 ? Component.translatable("screen.codpattern.vote_dialog.title_start")
@@ -82,9 +85,10 @@ public class ClientPacketHandler {
 
         final ConfirmScreen[] voteDialogHolder = new ConfirmScreen[1];
         ConfirmScreen voteDialog = new ConfirmScreen(accepted -> {
+            if (activeVoteDialogScreen != voteDialogHolder[0] || !java.util.Objects.equals(voteContext, ClientRoomViews.current())) return;
             clearActiveVoteDialog(voteDialogHolder[0]);
             minecraft.setScreen(previous);
-            ModeRoomClientPackets.respondToVote(voteId, accepted);
+            ModeRoomClientPackets.respondToVote(voteId, accepted, voteContext);
         },
                 title,
                 message,
@@ -263,9 +267,17 @@ public class ClientPacketHandler {
     public static void handleModeRuntimeState(ModeRuntimeStateSnapshot snapshot) {
         Minecraft.getInstance().execute(() -> {
             Minecraft minecraft = Minecraft.getInstance();
-            closeStaleModeVoteDialog(minecraft, snapshot);
-            ClientModeRuntimeState.update(snapshot);
+            if (ClientModeRuntimeState.updateIfFresh(snapshot)) closeStaleModeVoteDialog(minecraft, snapshot);
         });
+    }
+
+    public static void handleRoomViewChanged(RoomViewContext previous, RoomViewContext next) {
+        Minecraft minecraft = Minecraft.getInstance();
+        closeActiveVoteDialog(minecraft, true);
+        if (previous != null) ClientMatchState.resetMatchState();
+        String roomKey = next == null ? null : next.room().encode();
+        if (next != null) ClientMatchState.setRoomContext(roomKey);
+        if (minecraft.screen instanceof ModeRoomScreen roomScreen) roomScreen.roomViewChanged(roomKey);
     }
 
     public static void handleModeObjectStates(String roomKey, List<ModeObjectState> states, long revision) {
@@ -287,12 +299,8 @@ public class ClientPacketHandler {
     public static void handleLeaveRoomResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
         Minecraft.getInstance().execute(() -> {
             if (success) {
-                String clearedRoomKey = roomKey == null || roomKey.isBlank()
-                        ? ClientMatchState.roomContextName()
-                        : roomKey;
-                ClientModeRuntimeState.clear(clearedRoomKey);
-                ClientModeObjectState.clear(clearedRoomKey);
-                ClientMatchState.clearRoomContext();
+                closeActiveVoteDialog(Minecraft.getInstance(), true);
+                ClientMatchState.resetMatchState();
             }
             Screen screen = Minecraft.getInstance().screen;
             if (screen instanceof ModeRoomScreen modeRoomScreen) {

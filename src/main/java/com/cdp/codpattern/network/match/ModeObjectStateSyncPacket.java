@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-public class ModeObjectStateSyncPacket {
+public class ModeObjectStateSyncPacket extends RoomViewPacket {
     private final String roomKey;
     private final List<ModeObjectState> states;
     private final long revision;
@@ -20,6 +20,7 @@ public class ModeObjectStateSyncPacket {
         this.roomKey = roomKey == null ? "" : roomKey;
         this.states = states == null ? List.of() : List.copyOf(states);
         this.revision = Math.max(0L, revision);
+        captureOrigin(roomKey);
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -36,6 +37,7 @@ public class ModeObjectStateSyncPacket {
             buf.writeNbt(state.payload());
             buf.writeVarLong(state.revision());
         }
+        writeFrame(buf);
     }
 
     public static ModeObjectStateSyncPacket decode(FriendlyByteBuf buf) {
@@ -51,11 +53,15 @@ public class ModeObjectStateSyncPacket {
             long stateRevision = buf.readVarLong();
             states.add(new ModeObjectState(objectKey, stateKey, position, payload, stateRevision));
         }
-        return new ModeObjectStateSyncPacket(roomKey, states, revision);
+        var packet = new ModeObjectStateSyncPacket(roomKey, states, revision);
+        packet.readFrame(buf);
+        return packet;
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> ClientPacketHandler.handleModeObjectStates(roomKey, states, revision));
+        ctx.get().enqueueWork(() -> {
+            if (acceptFrame("objects")) ClientPacketHandler.handleModeObjectStates(roomKey, states, revision);
+        });
         ctx.get().setPacketHandled(true);
     }
 }

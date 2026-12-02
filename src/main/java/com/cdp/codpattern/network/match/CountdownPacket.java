@@ -6,11 +6,12 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
 
-public class CountdownPacket {
+public class CountdownPacket extends RoomViewPacket {
     private final int countdown;
     private final boolean blackout;
 
     public CountdownPacket(int countdown, boolean blackout) {
+        captureOrigin();
         this.countdown = countdown;
         this.blackout = blackout;
     }
@@ -18,11 +19,13 @@ public class CountdownPacket {
     public CountdownPacket(FriendlyByteBuf buf) {
         this.countdown = buf.readInt();
         this.blackout = buf.readBoolean();
+        if (buf.isReadable()) readFrame(buf);
     }
 
     public void encode(FriendlyByteBuf buf) {
         buf.writeInt(countdown);
         buf.writeBoolean(blackout);
+        if (frame() != null) writeFrame(buf);
     }
 
     public static CountdownPacket decode(FriendlyByteBuf buf) {
@@ -30,7 +33,9 @@ public class CountdownPacket {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> ClientPacketBridge.countdown(countdown, blackout));
+        ctx.get().enqueueWork(() -> {
+            if (acceptFrame("countdown")) ClientPacketBridge.countdown(countdown, blackout);
+        });
         ctx.get().setPacketHandled(true);
     }
 }

@@ -104,14 +104,17 @@ public final class ModeRoomInteractionService {
             player.sendSystemMessage(Component.translatable("message.codpattern.room.not_in_room"));
             return;
         }
-        votePort.get().initiateStartVote(player.getUUID());
+        var port = votePort.get();
+        var room = gateway.findPlayerRoomLifecyclePort(player).map(ModeRoomLifecyclePort::roomId).orElse(null);
+        ServerRoomViews.withRoom(room, () -> port.initiateStartVote(player.getUUID()));
     }
 
     public static void initiateEndVote(ServerPlayer player) {
         if (deletionPending(player)) return;
         FpsMatchGateway gateway = FpsMatchGatewayProvider.gateway();
-        gateway.findPlayerVoteControlPort(player)
-                .ifPresent(port -> port.initiateEndVote(player.getUUID()));
+        var room = gateway.findPlayerRoomLifecyclePort(player).map(ModeRoomLifecyclePort::roomId).orElse(null);
+        gateway.findPlayerVoteControlPort(player).ifPresent(port ->
+                ServerRoomViews.withRoom(room, () -> port.initiateEndVote(player.getUUID())));
     }
 
     public static void submitVoteResponse(ServerPlayer player, long voteId, boolean accepted) {

@@ -2,6 +2,7 @@ package com.phasetranscrystal.fpsmatch.core;
 
 import com.cdp.codpattern.compat.fpsmatch.FpsMatchCoreGateway;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
+import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.port.ModeRoomLifecyclePort;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.mojang.datafixers.util.Function3;
@@ -98,6 +99,20 @@ public class FPSMCore {
             for (BaseMap map : maps) {
                 if (map.checkGameHasPlayer(player) || map.checkSpecHasPlayer(player)) {
                     return Optional.of(map);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public record RegisteredRoom(RoomId id, BaseMap map) { }
+
+    /** Finds roster ownership from registration keys and FPSMatch teams even when a mode cannot build its handle. */
+    public Optional<RegisteredRoom> registeredRoomOf(Player player) {
+        for (var group : games.entrySet()) {
+            for (var map : group.getValue()) {
+                if (map.hasRegisteredMember(player)) {
+                    return Optional.of(new RegisteredRoom(RoomId.of(group.getKey(), map.mapName), map));
                 }
             }
         }

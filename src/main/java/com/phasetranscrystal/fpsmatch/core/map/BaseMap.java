@@ -69,6 +69,11 @@ public abstract class BaseMap {
         return mapTeams;
     }
 
+    /** Shared team membership, including the spectator roster, without entering any mode callback. */
+    public final boolean hasRegisteredMember(Player player) {
+        return mapTeams.getSpectatorTeam().hasPlayer(player.getUUID()) || mapTeams.getTeamByPlayer(player).isPresent();
+    }
+
     public abstract com.cdp.codpattern.app.match.runtime.termination.ModeForceEndHandler forceEndHandler();
 
     public final boolean recoveryBlocked() {
@@ -119,6 +124,8 @@ public abstract class BaseMap {
         com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(serverLevel.getServer()).useAdventureRecovery(player);
         player.setGameMode(GameType.ADVENTURE);
         mapTeams.joinTeam(teamName, player);
+        if (checkGameHasPlayer(player)) com.cdp.codpattern.app.match.service.ServerRoomViews.admitted(player,
+                com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this));
     }
 
     public void joinSpec(ServerPlayer player) {
@@ -135,6 +142,8 @@ public abstract class BaseMap {
         player.setGameMode(GameType.SPECTATOR);
         mapTeams.leaveTeam(player);
         mapTeams.getSpectatorTeam().join(player);
+        com.cdp.codpattern.app.match.service.ServerRoomViews.admitted(player,
+                com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this));
         mapTeams.getSpectatorTeam().getSpawnPointsData(SpawnPointKind.INITIAL).stream().findFirst()
                 .ifPresent(point -> teleportToPoint(player, point));
     }
@@ -142,6 +151,8 @@ public abstract class BaseMap {
     public void leave(ServerPlayer player) {
         com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(serverLevel.getServer()).leave(player);
         mapTeams.leaveTeam(player);
+        com.cdp.codpattern.app.match.service.ServerRoomViews.departed(player,
+                com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this));
         player.setGameMode(GameType.ADVENTURE);
         WarmupMovementLockService.unlock(player);
         RoomRespawnStateRegistry.restore(player);
