@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.screen.backpack;
 
 import com.cdp.codpattern.app.tdm.model.TdmClientModePresentations;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.KeycapRenderer;
 import com.cdp.codpattern.client.gui.screen.match.LobbyModeEffects;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -186,7 +187,7 @@ public final class BackpackUi {
     }
 
     // 1920x1080 at GUI scale 2 uses an 18-pixel body glyph and a 2.5-em title.
-    private static final float BODY_SCALE = 18f / 16f;
+    public static final float BODY_SCALE = 18f / 16f;
     private static final float TITLE_SCALE = 2.5f;
 
     public static int px(int referenceSize) {
@@ -308,10 +309,7 @@ public final class BackpackUi {
     }
 
     public static void keycap(GuiGraphics g, Component key, int x, int y, int w, int h, int ink, int border) {
-        g.fill(x, y, x + w, y + h, 0xE0202B2D);
-        g.renderOutline(x, y, w, h, border);
-        int labelWidth = textWidth(key, 1f);
-        text(g, key, x + (w - labelWidth) / 2, y + (h - lineHeight(1f)) / 2, labelWidth, 1f, ink);
+        KeycapRenderer.draw(g, Minecraft.getInstance().font, key, x, y, w, h, BODY_SCALE, ink, border);
     }
 
     @FunctionalInterface

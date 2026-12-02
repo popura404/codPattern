@@ -38,7 +38,8 @@ public final class BackNavigation {
         g.pose().pushPose();
         g.pose().translate(bounds.left(), bounds.top(), 0);
         g.pose().scale(bounds.width() / (float) width, bounds.height() / (float) HEIGHT, 1);
-        BackpackUi.keycap(g, ESC, 0, 0, keyWidth, HEIGHT, color, highlighted ? BackpackUi.ACCENT : 0xFF788B89);
+        KeycapRenderer.draw(g, Minecraft.getInstance().font, ESC, 0, 0, keyWidth, HEIGHT,
+                BackpackUi.BODY_SCALE, color, highlighted ? BackpackUi.ACCENT : 0xFF788B89);
         BackpackUi.text(g, LABEL, labelX, (HEIGHT - BackpackUi.lineHeight(1f)) / 2,
                 width - labelX, 1f, color);
         g.pose().popPose();
