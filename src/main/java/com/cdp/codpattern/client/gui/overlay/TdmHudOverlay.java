@@ -248,16 +248,17 @@ public class TdmHudOverlay implements IGuiOverlay {
         }
 
         RoomDisplayInfo displayInfo = resolveRoomDisplayInfo();
-        String modeName = resolveModeName(displayInfo.gameType());
-        String mapName = displayInfo.mapName();
         String worldTime = formatWorldTime(minecraft.level);
-        int baseY = screenHeight - WARMUP_MAP_INFO_BOTTOM_OFFSET - WARMUP_MAP_INFO_LINE_GAP;
+        int mapY = screenHeight - WARMUP_MAP_INFO_BOTTOM_OFFSET;
 
-        renderWarmupScaledMapInfoLine(graphics, font, modeName, screenWidth, baseY,
+        // Add-ons such as Hardpoint also call this renderer for their own opening.
+        if (!hasCurrentTdmRoomContext()) {
+            renderWarmupScaledMapInfoLine(graphics, font, resolveModeName(displayInfo.gameType()), screenWidth,
+                    mapY - WARMUP_MAP_INFO_LINE_GAP, withAlpha(0xFFFFFFFF, infoAlpha));
+        }
+        renderWarmupScaledMapInfoLine(graphics, font, displayInfo.mapName(), screenWidth, mapY,
                 withAlpha(0xFFFFFFFF, infoAlpha));
-        renderWarmupScaledMapInfoLine(graphics, font, mapName, screenWidth, baseY + WARMUP_MAP_INFO_LINE_GAP,
-                withAlpha(0xFFFFFFFF, infoAlpha));
-        graphics.drawString(font, worldTime, WARMUP_MAP_MARGIN_LEFT, baseY + WARMUP_MAP_INFO_LINE_GAP * 2,
+        graphics.drawString(font, worldTime, WARMUP_MAP_MARGIN_LEFT, mapY + WARMUP_MAP_INFO_LINE_GAP,
                 withAlpha(0xFFEAEAEA, infoAlpha), true);
     }
 

@@ -1,6 +1,5 @@
 package com.cdp.codpattern.client.gui.screen;
 
-import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.ClientTdmState;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
@@ -123,15 +122,12 @@ public class TdmBlackoutScreen extends Screen {
             return;
         }
 
-        RoomDisplayInfo displayInfo = resolveRoomDisplayInfo();
-        String modeName = resolveModeName(displayInfo.gameType());
-        String mapName = displayInfo.mapName();
+        String mapName = resolveMapName();
         String worldTime = formatWorldTime(minecraft.level);
-        int baseY = this.height - MAP_INFO_BOTTOM_OFFSET - MAP_INFO_LINE_GAP;
+        int mapY = this.height - MAP_INFO_BOTTOM_OFFSET;
 
-        renderScaledMapInfoLine(graphics, font, modeName, baseY, withAlpha(0xFFFFFFFF, infoAlpha));
-        renderScaledMapInfoLine(graphics, font, mapName, baseY + MAP_INFO_LINE_GAP, withAlpha(0xFFFFFFFF, infoAlpha));
-        graphics.drawString(font, worldTime, MAP_MARGIN_LEFT, baseY + MAP_INFO_LINE_GAP * 2,
+        renderScaledMapInfoLine(graphics, font, mapName, mapY, withAlpha(0xFFFFFFFF, infoAlpha));
+        graphics.drawString(font, worldTime, MAP_MARGIN_LEFT, mapY + MAP_INFO_LINE_GAP,
                 withAlpha(0xFFEAEAEA, infoAlpha), true);
     }
 
@@ -152,32 +148,20 @@ public class TdmBlackoutScreen extends Screen {
         graphics.pose().popPose();
     }
 
-    private RoomDisplayInfo resolveRoomDisplayInfo() {
+    private String resolveMapName() {
         String roomContext = ClientTdmState.syncedMapName();
         if (roomContext == null || roomContext.isBlank()) {
             roomContext = ClientTdmState.roomContextName();
         }
         if (roomContext == null || roomContext.isBlank()) {
-            return new RoomDisplayInfo("", "");
+            return "";
         }
 
         try {
-            RoomId roomId = RoomId.decode(roomContext);
-            return new RoomDisplayInfo(roomId.gameType(), roomId.mapName());
+            return RoomId.decode(roomContext).mapName();
         } catch (IllegalArgumentException ignored) {
-            return new RoomDisplayInfo("", roomContext);
+            return roomContext;
         }
-    }
-
-    private String resolveModeName(String gameType) {
-        String normalized = gameType == null ? "" : gameType.trim().toLowerCase(Locale.ROOT);
-        if (normalized.isBlank()) {
-            return "";
-        }
-        String displayNameKey = "tdm".equals(normalized)
-                ? "mode.codpattern.teamdeathmatch"
-                : GameModeRegistry.getOrDefault(normalized).displayNameKey();
-        return Component.translatable(displayNameKey).getString();
     }
 
     private String formatWorldTime(Level level) {
@@ -193,8 +177,5 @@ public class TdmBlackoutScreen extends Screen {
 
     private int withAlpha(int color, int alpha) {
         return (Mth.clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
-    }
-
-    private record RoomDisplayInfo(String gameType, String mapName) {
     }
 }
