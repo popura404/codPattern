@@ -1,5 +1,6 @@
 package com.cdp.codpattern.config.tdm;
 
+import com.cdp.codpattern.app.match.runtime.MatchOpeningTiming;
 import com.cdp.codpattern.config.path.ConfigPath;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -25,8 +26,8 @@ public class CodTdmConfig {
     private int scoreLimit = 75; // 75击杀获胜
     private int invincibilityTicks = 30; // 1.5秒无敌
     private int respawnDelayTicks = 40; // 2秒复活延迟
-    private int warmupTimeTicks = 400; // 20秒热身
-    private int preGameCountdownTicks = 200; // 10秒倒计时
+    private int warmupTimeTicks = MatchOpeningTiming.afterTeleportTicks();
+    private int preGameCountdownTicks = MatchOpeningTiming.beforeTeleportTicks();
     private int blackoutStartTicks = 60; // 最后3秒黑屏
     private int deathCamTicks = 30; // 1.5秒死亡视角
     private int minPlayersToStart = 1; // 最少1人开始(测试用途)

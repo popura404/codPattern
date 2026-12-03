@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public final class PvpPhaseScoreBaselineCompatTest {
     private PvpPhaseScoreBaselineCompatTest() {
@@ -25,6 +26,9 @@ public final class PvpPhaseScoreBaselineCompatTest {
 
     private static void verifyPhaseTransitionsAndWarmupContract() {
         CodTdmConfig config = new CodTdmConfig();
+        // Existing worlds can still carry the old values in their rules JSON.
+        config.setPreGameCountdownTicks(200);
+        config.setWarmupTimeTicks(400);
         RecordingHooks hooks = new RecordingHooks();
 
         PhaseStateMachine.EnterPhaseResult countdown = PhaseStateMachine.enterPhase(
@@ -34,15 +38,15 @@ public final class PvpPhaseScoreBaselineCompatTest {
         requireEquals(1, hooks.countdownPackets.size(), "countdown entry broadcasts once");
         requireEquals(1, hooks.clearCountdownCalls, "countdown entry clears action bar");
 
-        PhaseStateMachine.TickResult countdownEnd = PhaseStateMachine.tick(
-                TdmGamePhase.COUNTDOWN,
-                PhaseStateMachine.PRE_GAME_COUNTDOWN_TICKS - 1,
-                37,
-                config,
-                Map.of(),
-                hooks);
-        requireEquals(TdmGamePhase.WARMUP, countdownEnd.nextPhase().orElseThrow(),
-                "countdown transitions to warmup at the frozen duration");
+        for (int elapsed = 0; elapsed < 100; elapsed++) {
+            requireEquals(100 - elapsed,
+                    PhaseStateMachine.getRemainingTimeTicks(TdmGamePhase.COUNTDOWN, elapsed, 37, config),
+                    "deployment clock starts at five seconds");
+            var result = PhaseStateMachine.tick(TdmGamePhase.COUNTDOWN, elapsed, 37, config, Map.of(), hooks);
+            requireEquals(elapsed == 99 ? Optional.of(TdmGamePhase.WARMUP) : Optional.empty(),
+                    result.nextPhase(), "teleport boundary after start vote");
+        }
+        requireFalse(hooks.events.contains("teleport-spawn"), "the team stays in the lobby during countdown");
 
         hooks.events.clear();
         PhaseStateMachine.enterPhase(TdmGamePhase.WARMUP, 37, config, hooks);
@@ -50,21 +54,21 @@ public final class PvpPhaseScoreBaselineCompatTest {
                 hooks.events,
                 "warmup entry preserves restore/teleport/kit/lock ordering");
 
-        PhaseStateMachine.TickResult warmupEnd = PhaseStateMachine.tick(
-                TdmGamePhase.WARMUP,
-                PhaseStateMachine.PREPARE_DURATION_TICKS - 1,
-                37,
-                config,
-                Map.of(),
-                hooks);
-        requireEquals(TdmGamePhase.PLAYING, warmupEnd.nextPhase().orElseThrow(),
-                "warmup transitions to playing at the frozen duration");
-        requireTrue(hooks.lockCalls >= 2, "warmup tick keeps movement locked");
+        for (int elapsed = 0; elapsed < 300; elapsed++) {
+            requireEquals(300 - elapsed,
+                    PhaseStateMachine.getRemainingTimeTicks(TdmGamePhase.WARMUP, elapsed, 37, config),
+                    "warmup clock starts at fifteen seconds");
+            var result = PhaseStateMachine.tick(TdmGamePhase.WARMUP, elapsed, 37, config, Map.of(), hooks);
+            requireEquals(elapsed == 299 ? Optional.of(TdmGamePhase.PLAYING) : Optional.empty(),
+                    result.nextPhase(), "play boundary after teleport");
+        }
+        requireEquals(301, hooks.lockCalls, "warmup keeps movement locked until play");
 
         PhaseStateMachine.EnterPhaseResult playing = PhaseStateMachine.enterPhase(
                 TdmGamePhase.PLAYING, 123, config, hooks);
         requireEquals(0, playing.gameTimeTicks(), "playing entry resets match timer");
         requireEquals(1, hooks.unlockCalls, "playing entry unlocks movement");
+        requireEquals(1, Collections.frequency(hooks.events, "teleport-spawn"), "the team deploys once");
     }
 
     private static void verifyScoreAndEndConditions() {

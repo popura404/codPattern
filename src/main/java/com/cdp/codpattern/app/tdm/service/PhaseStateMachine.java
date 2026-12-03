@@ -1,5 +1,6 @@
 package com.cdp.codpattern.app.tdm.service;
 
+import com.cdp.codpattern.app.match.runtime.MatchOpeningTiming;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
 import com.cdp.codpattern.config.tdm.CodTdmConfig;
 import com.cdp.codpattern.network.match.CountdownPacket;
@@ -14,6 +15,7 @@ public final class PhaseStateMachine {
     public static final int END_SUMMARY_PAGE_TICKS = 100;
     public static final int END_SUMMARY_PAGE_COUNT = 3;
     public static final int END_PHASE_TOTAL_TICKS = END_SUMMARY_PAGE_TICKS * END_SUMMARY_PAGE_COUNT;
+    /** Legacy opening durations used by add-ons such as Hardpoint. */
     public static final int PRE_GAME_COUNTDOWN_TICKS = 200;
     public static final int PREPARE_DURATION_TICKS = 400;
     public static final int PREPARE_BLACKOUT_FADE_IN_TICKS = 60;
@@ -88,7 +90,7 @@ public final class PhaseStateMachine {
 
         switch (newPhase) {
             case COUNTDOWN -> {
-                hooks.broadcastCountdown(new CountdownPacket(PRE_GAME_COUNTDOWN_TICKS, false));
+                hooks.broadcastCountdown(new CountdownPacket(MatchOpeningTiming.beforeTeleportTicks(), false));
                 hooks.clearCountdownActionBar();
             }
             case WARMUP -> {
@@ -137,8 +139,8 @@ public final class PhaseStateMachine {
             int gameTimeTicks,
             CodTdmConfig config) {
         return switch (phase) {
-            case COUNTDOWN -> Math.max(0, PRE_GAME_COUNTDOWN_TICKS - phaseTimer);
-            case WARMUP -> Math.max(0, PREPARE_DURATION_TICKS - phaseTimer);
+            case COUNTDOWN -> Math.max(0, MatchOpeningTiming.beforeTeleportTicks() - phaseTimer);
+            case WARMUP -> Math.max(0, MatchOpeningTiming.afterTeleportTicks() - phaseTimer);
             case PLAYING -> Math.max(0, (config.getTimeLimitSeconds() * 20) - gameTimeTicks);
             case ENDED -> Math.max(0, TdmSettlementTiming.TOTAL_TICKS - phaseTimer);
             default -> 0;
@@ -150,18 +152,18 @@ public final class PhaseStateMachine {
             CodTdmConfig config,
             Hooks hooks) {
         int nextPhaseTimer = phaseTimer + 1;
-        int remaining = PRE_GAME_COUNTDOWN_TICKS - nextPhaseTimer;
+        int remaining = MatchOpeningTiming.beforeTeleportTicks() - nextPhaseTimer;
 
-        if (remaining > 0 && remaining % 20 == 0 && nextPhaseTimer < PREPARE_BLACKOUT_START_TICK) {
+        if (remaining > PREPARE_BLACKOUT_FADE_IN_TICKS && remaining % 20 == 0) {
             hooks.broadcastCountdown(new CountdownPacket(remaining, false));
         }
 
-        if (nextPhaseTimer == PREPARE_BLACKOUT_START_TICK) {
+        if (remaining == PREPARE_BLACKOUT_FADE_IN_TICKS) {
             hooks.clearCountdownActionBar();
             hooks.broadcastCountdown(new CountdownPacket(PREPARE_BLACKOUT_TOTAL_TICKS, true));
         }
 
-        if (nextPhaseTimer >= PRE_GAME_COUNTDOWN_TICKS) {
+        if (remaining <= 0) {
             return new TickResult(nextPhaseTimer, gameTimeTicks, Optional.of(TdmGamePhase.WARMUP), false);
         }
         return new TickResult(nextPhaseTimer, gameTimeTicks, Optional.empty(), false);
@@ -175,7 +177,7 @@ public final class PhaseStateMachine {
     ) {
         hooks.lockWarmupMovement();
         int nextPhaseTimer = phaseTimer + 1;
-        if (nextPhaseTimer >= PREPARE_DURATION_TICKS) {
+        if (nextPhaseTimer >= MatchOpeningTiming.afterTeleportTicks()) {
             return new TickResult(nextPhaseTimer, gameTimeTicks, Optional.of(TdmGamePhase.PLAYING), false);
         }
         return new TickResult(nextPhaseTimer, gameTimeTicks, Optional.empty(), false);
