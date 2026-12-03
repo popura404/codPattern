@@ -89,6 +89,7 @@ final class RefitScreenProbe {
             filter.setBlockedAttachmentIds(List.of());
             WeaponFilterConfigRepository.save(filter);
             player.setGameMode(GameType.CREATIVE);
+            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, gun.copy());
             expected.put(AttachmentType.SCOPE, "");
             expected.put(AttachmentType.MUZZLE, "");
             expected.put(AttachmentType.STOCK, "");
@@ -189,14 +190,18 @@ final class RefitScreenProbe {
         }
         switch (step) {
             case 0 -> {
+                if (IGun.getIGunOrNull(mc.player.getMainHandItem()) == null) return;
                 BackpackClientCache.clear();
                 var pause = new PauseScreen(true);
                 mc.setScreen(pause);
-                mc.setScreen(new GunRefitScreen());
-                if (mc.screen != pause || AttachmentRefitClientState.getSessionId() != null) {
-                    throw new AssertionError("Opening TaCZ refit replaced the current screen or started a session");
+                var nativeRefit = new GunRefitScreen();
+                mc.setScreen(nativeRefit);
+                if (mc.screen != nativeRefit || AttachmentRefitClientState.getSessionId() != null) {
+                    throw new AssertionError("Native TaCZ refit should open outside a match without starting a backpack session");
                 }
-                ClientProbeMod.evidence("nativeRefitBlocked", true);
+                ClientProbeMod.evidence("nativeRefitOpenedOutsideMatch", true);
+                nativeRefit.onClose();
+                mc.setScreen(pause);
                 step++;
             }
             case 1 -> { if (ClientProbeMod.clickButton(screen, "screen.codpattern.backpack.manage_button")) step++; }

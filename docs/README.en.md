@@ -28,7 +28,7 @@ Loadouts, weapon filters, room state, map edits, and match phases are validated 
 - The server validates equipment slots, item IDs, NBT, weapon categories, and blacklists.
 - Primary and secondary weapons support attachment refit. Presets are saved with the loadout in `attachmentPreset`.
 - Attachment blacklists apply to candidate lists, installed attachment cleanup, and save validation.
-- TaCZ's native refit screen is disabled; use COD Pattern's loadout refit screen instead.
+- Use TaCZ's native refit screen to edit your held gun outside a room, while waiting, or during the start vote. It closes when the match countdown begins and becomes available again when you leave or return to the lobby. Edit loadout presets in COD Pattern's gunsmith.
 - Attachment candidates combine attachments held by the player with compatible `tacz-addon` candidates. The server makes the final installation decision.
 
 ### Rooms and Match Flow

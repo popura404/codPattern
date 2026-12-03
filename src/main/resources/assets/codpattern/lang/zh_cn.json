@@ -358,7 +358,7 @@
     "message.codpattern.refit.save_failed_backpack_missing": "§c配件保存失败：目标背包不存在",
     "message.codpattern.refit.save_failed_attachment_blocked": "§c配件保存失败：当前改装包含黑名单配件",
     "message.codpattern.refit.save_failed_rollback": "§c配件保存失败，已回滚",
-    "message.codpattern.refit.tacz_screen_disabled": "§eTaCZ 原生改枪界面已禁用，请使用背包改装界面",
+    "message.codpattern.refit.tacz_screen_disabled": "§e当前对局中无法打开 TaCZ 原生改枪界面。",
     "message.codpattern.backpack.default_name_numbered": "背包 #%s",
     "mode.codpattern.frontline": "冲锋团队竞技",
     "mode.codpattern.teamdeathmatch": "战术团队竞技",

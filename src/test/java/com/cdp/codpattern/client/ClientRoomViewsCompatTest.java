@@ -15,10 +15,12 @@ import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.UUID;
 import java.util.Map;
+import java.util.List;
 
 public final class ClientRoomViewsCompatTest {
     public static void main(String[] args) {
         checkRoomTransfers();
+        checkNativeRefitPhases();
         UUID viewer = UUID.randomUUID();
         var a = new RoomViewContext(viewer, RoomId.of("frontline", "a"), UUID.randomUUID(), UUID.randomUUID());
         var b = new RoomViewContext(viewer, RoomId.of("snd", "b"), UUID.randomUUID(), UUID.randomUUID());
@@ -65,6 +67,38 @@ public final class ClientRoomViewsCompatTest {
             ClientRoomViews.clear();
         }
         System.out.println("PASS room view membership, acknowledgements and per-viewer ordering");
+    }
+
+    private static void checkNativeRefitPhases() {
+        UUID viewer = UUID.randomUUID();
+        var current = new RoomViewContext(viewer, RoomId.of("frontline", "a"), UUID.randomUUID(), UUID.randomUUID());
+        String room = current.room().encode();
+        ClientRoomViews.bindViewer(viewer);
+        try {
+            var fight = new ModeRuntimeStateSnapshot("zombies|preview", "WAVE_ACTIVE", 0, List.of(), Map.of(), List.of(), 20);
+            ClientModeRuntimeState.update(fight);
+            require(!ClientModeRuntimeState.restrictsNativeRefit(), "a room preview cannot restrict the native screen outside a match");
+            require(ClientRoomViews.change(null, current, 1), "entered the current room");
+            require(!ClientModeRuntimeState.restrictsNativeRefit(), "only the current room can restrict the native screen");
+            for (String phase : List.of("WAITING", "START_VOTE", "", "CUSTOM_LOBBY")) {
+                ClientModeRuntimeState.applyPhaseActions(new ModeRuntimeStateSnapshot(room, phase, 0, List.of(), Map.of(), List.of(), 1));
+                require(!ClientModeRuntimeState.restrictsNativeRefit(), "native refit available in " + phase);
+            }
+            for (String phase : List.of("COUNTDOWN", "WARMUP", "PLAYING", "ENDED", "ROUND_RESOLVED", "ROUND_END",
+                    "OPENING_COUNTDOWN", "INTERMISSION", "WAVE_ACTIVE", "VICTORY", "FAILED", "ENDING")) {
+                ClientModeRuntimeState.applyPhaseActions(new ModeRuntimeStateSnapshot(room, phase, 0, List.of(), Map.of(), List.of(), 2));
+                require(ClientModeRuntimeState.restrictsNativeRefit(), "active phase restricts native refit: " + phase);
+            }
+            require(!ClientModeRuntimeState.updateIfFresh(ModeRuntimeStateSnapshot.empty(current.room()))
+                    && ClientModeRuntimeState.restrictsNativeRefit(), "an obsolete snapshot cannot unlock native refit");
+            ClientRoomViews.beginJoin(fight.roomKey());
+            require(ClientModeRuntimeState.restrictsNativeRefit(), "pending switch still uses the source room phase");
+            require(ClientRoomViews.leaveResult(current, true) && !ClientModeRuntimeState.restrictsNativeRefit(),
+                    "leaving releases the screen even while a phase snapshot is cached");
+        } finally {
+            ClientModeRuntimeState.clearAll();
+            ClientRoomViews.clear();
+        }
     }
 
     private static void checkRoomTransfers() {

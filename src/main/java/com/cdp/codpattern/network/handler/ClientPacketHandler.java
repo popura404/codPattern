@@ -22,6 +22,7 @@ import com.cdp.codpattern.client.refit.AttachmentRefitClientState;
 import com.cdp.codpattern.compat.physicsmod.PhysicsModClientBridge;
 import com.cdp.codpattern.config.backpack.BackpackClientCache;
 import com.cdp.codpattern.config.backpack.BackpackConfig;
+import com.cdp.codpattern.event.client.TaczRefitScreenBlocker;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import com.cdp.codpattern.network.match.RoomSyncInfo;
@@ -98,7 +99,7 @@ public class ClientPacketHandler {
         ConfirmScreen voteDialog = new ConfirmScreen(accepted -> {
             if (activeVoteDialogScreen != voteDialogHolder[0] || !java.util.Objects.equals(voteContext, ClientRoomViews.current())) return;
             clearActiveVoteDialog(voteDialogHolder[0]);
-            minecraft.setScreen(previous);
+            minecraft.setScreen(TaczRefitScreenBlocker.shouldBlock(previous) ? null : previous);
             ModeRoomClientPackets.respondToVote(voteId, accepted, voteContext);
         },
                 title,
@@ -238,7 +239,10 @@ public class ClientPacketHandler {
     public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
         Minecraft minecraft = Minecraft.getInstance();
         applyRoomPacket(minecraft, () -> {
-            if (roomView != null) ClientModeRuntimeState.applyPhaseActions(roomView);
+            if (roomView != null) {
+                ClientModeRuntimeState.applyPhaseActions(roomView);
+                TaczRefitScreenBlocker.closeIfRestricted(minecraft);
+            }
             if ("COUNTDOWN".equals(phase) || "WARMUP".equals(phase)) {
                 closeMatchStartScreens(minecraft);
             } else if ("ENDED".equals(phase)) {
@@ -284,7 +288,10 @@ public class ClientPacketHandler {
     public static void handleModeRuntimeState(ModeRuntimeStateSnapshot snapshot) {
         Minecraft minecraft = Minecraft.getInstance();
         applyRoomPacket(minecraft, () -> {
-            if (ClientModeRuntimeState.updateIfFresh(snapshot)) closeStaleModeVoteDialog(minecraft, snapshot);
+            if (ClientModeRuntimeState.updateIfFresh(snapshot)) {
+                TaczRefitScreenBlocker.closeIfRestricted(minecraft);
+                closeStaleModeVoteDialog(minecraft, snapshot);
+            }
         });
     }
 
@@ -417,14 +424,15 @@ public class ClientPacketHandler {
         Screen previousScreen = activeVoteDialogPreviousScreen;
         clearActiveVoteDialog(dialogScreen);
         if (minecraft.screen == dialogScreen) {
-            minecraft.setScreen(restorePreviousScreen ? previousScreen : null);
+            minecraft.setScreen(restorePreviousScreen && !TaczRefitScreenBlocker.shouldBlock(previousScreen) ? previousScreen : null);
         }
     }
 
     private static void closeMatchStartScreens(Minecraft minecraft) {
         closeActiveVoteDialog(minecraft);
         if (minecraft.screen instanceof ModeRoomScreen roomScreen && roomScreen.isSwitchingRooms()) return;
-        if (minecraft.screen != null) {
+        // Legacy countdown packets also arrive independently of the mode's authoritative phase.
+        if (minecraft.screen != null && !TaczRefitScreenBlocker.isNativeScreen(minecraft.screen)) {
             minecraft.setScreen(null);
         }
     }

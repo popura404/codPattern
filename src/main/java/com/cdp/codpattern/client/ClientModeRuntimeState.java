@@ -45,6 +45,15 @@ public final class ClientModeRuntimeState {
         return Optional.ofNullable(SNAPSHOTS_BY_ROOM.get(roomKey));
     }
 
+    /** Only an accepted phase of the player's own room can restrict the native TaCZ screen. */
+    public static boolean restrictsNativeRefit() {
+        return snapshot(ClientRoomViews.currentRoomKey()).map(view -> switch (view.phaseKey()) {
+            case "COUNTDOWN", "WARMUP", "PLAYING", "ROUND_RESOLVED", "ROUND_END", "ENDED",
+                    "OPENING_COUNTDOWN", "INTERMISSION", "WAVE_ACTIVE", "VICTORY", "FAILED", "ENDING" -> true;
+            default -> false;
+        }).orElse(false);
+    }
+
     /** The accepted phase frame already orders these hints; its existing handler owns HUD and dialog transitions. */
     public static void applyPhaseActions(ModeRuntimeStateSnapshot view) {
         SNAPSHOTS_BY_ROOM.put(view.roomKey(), view);
