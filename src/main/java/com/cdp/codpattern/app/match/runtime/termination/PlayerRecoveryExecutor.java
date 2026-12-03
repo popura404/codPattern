@@ -85,7 +85,8 @@ public final class PlayerRecoveryExecutor {
         });
         step(record, player, "teleport", () -> {
             if (!player.isAlive()) throw new IllegalStateException("Player must respawn before teleport");
-            boolean teleported = teleport(player, record.endTarget) || teleport(player, record.returnTarget);
+            boolean teleported = (!record.leavingForTransfer && teleport(player, record.endTarget))
+                    || teleport(player, record.returnTarget);
             if (!teleported) {
                 var level = server.overworld();
                 BlockPos spawn = level.getSharedSpawnPos();

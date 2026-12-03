@@ -3,6 +3,7 @@ package com.cdp.codpattern.app.match.runtime.termination;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
+import com.cdp.codpattern.app.match.service.RoomTransferRecord;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
@@ -18,6 +19,7 @@ public final class RoomRecoveryStore {
         public Map<String, ForceEndCoordinator.State> rooms = new LinkedHashMap<>();
         public Map<UUID, PlayerRecoveryRecord> players = new LinkedHashMap<>();
         public Map<UUID, EntityRecord> entities = new LinkedHashMap<>();
+        public Map<UUID, RoomTransferRecord> transfers = new LinkedHashMap<>();
     }
     public record EntityRecord(UUID entity, String room, UUID generation, String dimension) { }
 
@@ -27,8 +29,15 @@ public final class RoomRecoveryStore {
             var json = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
             if (!json.has("version")) throw new IllegalStateException("Missing recovery ledger version");
             Data data = JSON.fromJson(json, Data.class);
-            if ((data.version != 1 && data.version != 2) || data.rooms == null || data.players == null || data.entities == null)
+            if ((data.version != 1 && data.version != 2) || data.rooms == null || data.players == null || data.entities == null || data.transfers == null)
                 throw new IllegalStateException("Invalid recovery ledger");
+            for (var entry : data.transfers.entrySet()) {
+                var transfer = entry.getValue();
+                if (transfer == null || transfer.source() == null || !entry.getKey().equals(transfer.source().viewer())
+                        || transfer.requestId() == null || transfer.target() == null || transfer.targetGeneration() == null
+                        || transfer.stage() == null || transfer.target().equals(transfer.source().room()))
+                    throw new IllegalStateException("Invalid room transfer record");
+            }
             for (String room : data.rooms.keySet()) com.cdp.codpattern.app.match.model.RoomId.decode(room);
             for (var state : data.rooms.values()) {
                 if (state == null || state.generation == null || state.failures == null)

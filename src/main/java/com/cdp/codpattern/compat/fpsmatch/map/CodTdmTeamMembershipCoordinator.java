@@ -1,5 +1,6 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.config.tdm.CodTdmConfig;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -45,9 +46,8 @@ final class CodTdmTeamMembershipCoordinator {
         port.clearSpectatorPreferredTeam(playerId);
         port.clearDisconnected(playerId);
 
-        // Match-end teleport is only meaningful while a round is active or in the end-summary phase.
-        // Once the room has reset back to WAITING, leaving the room should not re-run endtp logic.
-        if (!port.isWaitingPhase()) {
+        // Only ordinary active-room departures visit the match-end point and play its sound.
+        if (!port.isWaitingPhase() && !RoomTerminationService.get(player.server).transferring(playerId)) {
             if (!port.hasMatchEndTeleportPoint()) {
                 leaveRoomEffects.notifyMissingEndTeleport(player);
             } else if (!port.teleportPlayerToMatchEndPoint(player)) {

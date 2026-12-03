@@ -1,6 +1,7 @@
 package com.cdp.codpattern.event;
 
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.cdp.codpattern.app.match.service.RoomTransferService;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
@@ -41,7 +42,12 @@ public final class RoomTerminationEvents {
         if (event.phase == TickEvent.Phase.END) {
             RoomTerminationService.get(event.getServer()).tick();
             com.cdp.codpattern.app.match.management.MapDeletionCoordinator.get(event.getServer()).tick();
+            RoomTransferService.get(event.getServer()).tick();
         }
+    }
+    @SubscribeEvent
+    public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) RoomTransferService.get(player.server).logout(player);
     }
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
@@ -86,6 +92,7 @@ public final class RoomTerminationEvents {
             RoomTerminationService.current().ifPresent(service -> service.acknowledgeEntity(event.getEntity().getUUID()));
     }
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void stop(ServerStoppingEvent event) { RoomTerminationService.close(event.getServer());
+    public static void stop(ServerStoppingEvent event) { RoomTransferService.close(event.getServer());
+        RoomTerminationService.close(event.getServer());
         com.cdp.codpattern.app.match.management.MapDeletionCoordinator.close(event.getServer()); }
 }

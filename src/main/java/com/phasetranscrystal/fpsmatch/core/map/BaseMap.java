@@ -1,5 +1,6 @@
 package com.phasetranscrystal.fpsmatch.core.map;
 
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.tdm.service.WarmupMovementLockService;
 import com.cdp.codpattern.compat.fpsmatch.RoomTickDispatch;
 import com.cdp.codpattern.compat.fpsmatch.map.RoomRespawnStateRegistry;
@@ -112,38 +113,34 @@ public abstract class BaseMap {
     }
 
     public void join(String teamName, ServerPlayer player) {
-        if (!com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(serverLevel.getServer())
-                .canJoin(com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this), player.getUUID())) return;
+        var room = RoomTerminationService.id(this);
+        var termination = RoomTerminationService.get(serverLevel.getServer());
+        if (!termination.canJoin(room, player.getUUID()) || FPSMCore.isMemberOfOtherRoom(player, room)) return;
         if (!com.cdp.codpattern.config.storage.ServerMapStorage.canUse(getGameType())) {
             player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.codpattern.storage.locked"));
             return;
         }
-        FPSMCore.checkAndLeaveTeam(player);
-        com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(serverLevel.getServer())
-                .capture(com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this), player);
-        com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(serverLevel.getServer()).useAdventureRecovery(player);
+        termination.capture(room, player);
+        termination.useAdventureRecovery(player);
         player.setGameMode(GameType.ADVENTURE);
         mapTeams.joinTeam(teamName, player);
-        if (checkGameHasPlayer(player)) com.cdp.codpattern.app.match.service.ServerRoomViews.admitted(player,
-                com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this));
+        if (checkGameHasPlayer(player)) com.cdp.codpattern.app.match.service.ServerRoomViews.admitted(player, room);
     }
 
     public void joinSpec(ServerPlayer player) {
-        if (!com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(serverLevel.getServer())
-                .canJoin(com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this), player.getUUID())) return;
+        var room = RoomTerminationService.id(this);
+        var termination = RoomTerminationService.get(serverLevel.getServer());
+        if (!termination.canJoin(room, player.getUUID()) || FPSMCore.isMemberOfOtherRoom(player, room)) return;
         if (!com.cdp.codpattern.config.storage.ServerMapStorage.canUse(getGameType())) {
             player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.codpattern.storage.locked"));
             return;
         }
-        FPSMCore.checkAndLeaveTeam(player);
-        com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(serverLevel.getServer())
-                .capture(com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this), player);
-        com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(serverLevel.getServer()).useAdventureRecovery(player);
+        termination.capture(room, player);
+        termination.useAdventureRecovery(player);
         player.setGameMode(GameType.SPECTATOR);
         mapTeams.leaveTeam(player);
         mapTeams.getSpectatorTeam().join(player);
-        com.cdp.codpattern.app.match.service.ServerRoomViews.admitted(player,
-                com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this));
+        com.cdp.codpattern.app.match.service.ServerRoomViews.admitted(player, room);
         mapTeams.getSpectatorTeam().getSpawnPointsData(SpawnPointKind.INITIAL).stream().findFirst()
                 .ifPresent(point -> teleportToPoint(player, point));
     }

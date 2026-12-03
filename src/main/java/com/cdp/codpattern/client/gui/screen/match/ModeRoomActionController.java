@@ -17,10 +17,11 @@ import net.minecraft.network.chat.Component;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 public class ModeRoomActionController {
-    private static final long LEAVE_CONFIRM_WINDOW_MS = 3000L;
+    private static final long CONFIRM_WINDOW_MS = 3000L;
     private static final long ACTION_ACK_TIMEOUT_MS = 5000L;
     private static final long ROOM_NOTICE_DURATION_MS = 4500L;
     private static final long PREVIEW_ROSTER_REFRESH_MS = 2500L;
@@ -29,10 +30,10 @@ public class ModeRoomActionController {
     private final ModeRoomSessionState roomState;
     private final ModeRoomUiState uiState;
     private final Runnable buttonStateUpdater;
-    private String queuedJoinRoomAfterLeave = null;
     private RoomViewContext confirmView;
-    private String switchOriginRoom = null;
-    private String switchTargetRoom = null;
+    private UUID switchRequest;
+    private String switchTargetRoom;
+    private long switchReadyTimeout;
 
     public ModeRoomActionController(ModeRoomSessionState roomState, ModeRoomUiState uiState, Runnable buttonStateUpdater) {
         this.roomState = roomState;
@@ -45,9 +46,25 @@ public class ModeRoomActionController {
         uiState.expireNotice(now);
 
         ModeRoomUiState.ConfirmAction expiredConfirm = uiState.consumeExpiredConfirm(now);
-        if (expiredConfirm != ModeRoomUiState.ConfirmAction.NONE) {
+        if (expiredConfirm == ModeRoomUiState.ConfirmAction.LEAVE_ROOM) {
             executeLeaveRoom();
             return;
+        }
+        if (expiredConfirm == ModeRoomUiState.ConfirmAction.SWITCH_ROOM) {
+            if (ModeRoomClientPackets.commitTransfer(switchRequest, switchTargetRoom)) {
+                switchRequest = null;
+            } else {
+                clearSwitchFlow();
+            }
+            buttonStateUpdater.run();
+            return;
+        }
+        if (switchRequest != null && !ClientRoomViews.isPendingJoin(switchRequest, switchTargetRoom)) {
+            cancelSwitch();
+        } else if (switchReadyTimeout > 0 && now >= switchReadyTimeout) {
+            cancelSwitch();
+            showRoomNotice(Component.translatable("screen.codpattern.room.notice.timeout.join_room").getString(),
+                    CodTheme.TEXT_DANGER);
         }
         if (uiState.hasConfirmPending(now)) {
             buttonStateUpdater.run();
@@ -79,45 +96,43 @@ public class ModeRoomActionController {
     }
 
     public void joinSelectedRoom() {
-        String selectedRoom = roomState.selectedRoom();
-        if (selectedRoom == null || selectedRoom.isEmpty() || uiState.hasPendingAction()) {
-            return;
-        }
-        clearPendingConfirm();
-        clearSwitchFlow();
-        clearRoomNotice();
-        ModeRoomClientPackets.joinRoom(selectedRoom);
-        startPendingAction(ModeRoomUiState.PendingAction.JOINING, selectedRoom);
-        buttonStateUpdater.run();
+        switchToRoom(roomState.selectedRoom());
     }
 
     public void switchToRoom(String targetRoom) {
-        if (targetRoom == null || targetRoom.isBlank() || uiState.hasPendingAction()) {
+        if (targetRoom == null || targetRoom.isBlank() || hasPendingAction()) {
             return;
         }
-        String joinedRoom = roomState.joinedRoom();
-        if (joinedRoom == null || joinedRoom.isBlank()) {
-            roomState.setSelectedRoom(targetRoom);
-            joinSelectedRoom();
-            return;
-        }
-        if (joinedRoom.equals(targetRoom)) {
-            return;
-        }
-
-        long now = System.currentTimeMillis();
-        if (uiState.isSwitchPending(now) && targetRoom.equals(uiState.confirmTargetRoom())) {
-            clearPendingConfirm();
-            clearSwitchFlow();
+        if (targetRoom.equals(switchTargetRoom)) {
+            cancelSwitch();
             buttonStateUpdater.run();
             return;
         }
-
+        cancelSwitch();
         clearPendingConfirm();
         clearRoomNotice();
-        startSwitchFlow(joinedRoom, targetRoom);
-        confirmView = roomState.joinedView();
-        uiState.startSwitchConfirm(targetRoom, now, LEAVE_CONFIRM_WINDOW_MS);
+        String joinedRoom = ClientRoomViews.currentRoomKey();
+        if (targetRoom.equals(joinedRoom)) return;
+        if (joinedRoom == null) {
+            ModeRoomClientPackets.joinRoom(targetRoom);
+            startPendingAction(ModeRoomUiState.PendingAction.JOINING, targetRoom);
+        } else {
+            switchTargetRoom = targetRoom;
+            switchRequest = ModeRoomClientPackets.beginTransfer(targetRoom);
+            switchReadyTimeout = System.currentTimeMillis() + ACTION_ACK_TIMEOUT_MS;
+        }
+        buttonStateUpdater.run();
+    }
+
+    public void transferReady(UUID requestId, String targetRoom) {
+        clearPendingConfirm();
+        clearPendingAction();
+        clearRoomNotice();
+        roomState.setSelectedRoom(targetRoom);
+        switchTargetRoom = targetRoom;
+        switchRequest = requestId;
+        switchReadyTimeout = 0L;
+        uiState.startSwitchConfirm(targetRoom, System.currentTimeMillis(), CONFIRM_WINDOW_MS);
         buttonStateUpdater.run();
     }
 
@@ -140,7 +155,7 @@ public class ModeRoomActionController {
     }
 
     public void leaveRoom() {
-        if (roomState.joinedRoom() == null || uiState.hasPendingAction()) {
+        if (roomState.joinedRoom() == null || hasPendingAction()) {
             return;
         }
         long now = System.currentTimeMillis();
@@ -151,9 +166,9 @@ public class ModeRoomActionController {
             return;
         }
         clearPendingConfirm();
-        clearSwitchFlow();
+        cancelSwitch();
         confirmView = roomState.joinedView();
-        uiState.startLeaveConfirm(now, LEAVE_CONFIRM_WINDOW_MS);
+        uiState.startLeaveConfirm(now, CONFIRM_WINDOW_MS);
         buttonStateUpdater.run();
     }
 
@@ -183,15 +198,10 @@ public class ModeRoomActionController {
         long now = System.currentTimeMillis();
         roomState.lobbySummaryState().applySnapshot(rooms, snapshotVersion, now);
         roomState.selectedRoomPreviewState().syncFromLobby(roomState.lobbySummaryState(), now);
-        if (uiState.isSwitchPending(now)) {
-            String pendingTarget = uiState.confirmTargetRoom();
-            if (pendingTarget == null || !roomState.rooms().containsKey(pendingTarget)) {
-                clearPendingConfirm();
-                clearSwitchFlow();
-                showRoomNotice(
-                        Component.translatable("screen.codpattern.room.error.map_not_found").getString(),
-                        CodTheme.TEXT_DANGER);
-            }
+        if (switchRequest != null && !roomState.rooms().containsKey(switchTargetRoom)) {
+            cancelSwitch();
+            showRoomNotice(Component.translatable("screen.codpattern.room.error.map_not_found").getString(),
+                    CodTheme.TEXT_DANGER);
         }
         String selectedRoom = roomState.selectedRoom();
         if (selectedRoom != null
@@ -233,7 +243,6 @@ public class ModeRoomActionController {
         roomState.setSelectedRoom(roomKey);
         roomState.selectedRoomPreviewState().clearRoster();
         roomState.refreshJoinedRoomLiveState();
-        clearSwitchFlow();
         clearPendingAction();
         buttonStateUpdater.run();
     }
@@ -241,7 +250,10 @@ public class ModeRoomActionController {
     public void roomViewChanged(String roomKey) {
         clearPendingConfirm();
         clearPendingAction();
-        clearSwitchFlow();
+        // A committed transfer delivers its view change immediately before its join result.
+        if (!ClientRoomViews.transferSubmitted() && (switchRequest != null || !Objects.equals(switchTargetRoom, roomKey))) {
+            cancelSwitch();
+        }
         roomState.setJoinedRoom(roomKey);
         roomState.clearTeamPlayers();
         if (roomKey != null && roomState.selectedRoom() == null) roomState.setSelectedRoom(roomKey);
@@ -249,8 +261,8 @@ public class ModeRoomActionController {
     }
 
     public void handleJoinResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
-        String pendingRoom = uiState.pendingRoomName();
-        boolean switchJoinAttempt = isSwitchJoinAttempt(pendingRoom);
+        boolean switchJoinAttempt = roomKey != null && roomKey.equals(switchTargetRoom);
+        if (switchJoinAttempt) clearPendingConfirm();
         if (uiState.pendingAction() == ModeRoomUiState.PendingAction.JOINING) {
             clearPendingAction();
         }
@@ -272,7 +284,7 @@ public class ModeRoomActionController {
         }
         String reason = resolveReasonText(reasonCode, reasonMessage);
         String message = switchJoinAttempt
-                ? Component.translatable("screen.codpattern.room.switch_failed_join_retry", reason).getString()
+                ? Component.translatable("screen.codpattern.room.error.switch_failed", reason).getString()
                 : Component.translatable("screen.codpattern.room.error.join_failed", reason).getString();
         clearSwitchFlow();
         showRoomNotice(message, CodTheme.TEXT_DANGER);
@@ -283,20 +295,9 @@ public class ModeRoomActionController {
         if (uiState.pendingAction() == ModeRoomUiState.PendingAction.LEAVING) {
             clearPendingAction();
         }
-        String queuedJoinTarget = queuedJoinRoomAfterLeave;
-        queuedJoinRoomAfterLeave = null;
         if (success) {
             roomState.setJoinedRoom(null);
             roomState.clearTeamPlayers();
-
-            if (queuedJoinTarget != null && !queuedJoinTarget.isBlank()) {
-                roomState.setSelectedRoom(queuedJoinTarget);
-                clearRoomNotice();
-                ModeRoomClientPackets.joinRoom(queuedJoinTarget);
-                startPendingAction(ModeRoomUiState.PendingAction.JOINING, queuedJoinTarget);
-                buttonStateUpdater.run();
-                return;
-            }
 
             showRoomNotice(Component.translatable("screen.codpattern.room.notice.left_room").getString(),
                     CodTheme.TEXT_SECONDARY);
@@ -306,9 +307,7 @@ public class ModeRoomActionController {
             }
         } else {
             String reason = resolveReasonText(reasonCode, reasonMessage);
-            String message = hasActiveSwitchFlow()
-                    ? Component.translatable("screen.codpattern.room.switch_failed_leave_retry", reason).getString()
-                    : Component.translatable("screen.codpattern.room.error.leave_failed", reason).getString();
+            String message = Component.translatable("screen.codpattern.room.error.leave_failed", reason).getString();
             clearSwitchFlow();
             showRoomNotice(message, CodTheme.TEXT_DANGER);
         }
@@ -320,7 +319,7 @@ public class ModeRoomActionController {
     }
 
     public boolean hasPendingAction() {
-        return uiState.hasPendingAction();
+        return uiState.hasPendingAction() || ClientRoomViews.transferSubmitted();
     }
 
     public boolean isLeavePending() {
@@ -328,11 +327,11 @@ public class ModeRoomActionController {
     }
 
     public boolean hasConfirmPending() {
-        return uiState.hasConfirmPending(System.currentTimeMillis());
+        return switchRequest != null || uiState.hasConfirmPending(System.currentTimeMillis());
     }
 
     public boolean isPreviewingOtherRoom() {
-        String joinedRoom = roomState.joinedRoom();
+        String joinedRoom = ClientRoomViews.currentRoomKey();
         String selectedRoom = roomState.selectedRoom();
         return joinedRoom != null
                 && !joinedRoom.isBlank()
@@ -357,7 +356,7 @@ public class ModeRoomActionController {
     }
 
     public boolean allows(ModeCapability capability) {
-        if (uiState.hasPendingAction() || roomState.joinedView() == null
+        if (hasPendingAction() || roomState.joinedView() == null
                 || !roomState.joinedView().equals(ClientRoomViews.current()) || !joinedRoomHasCapability(capability)) return false;
         var snapshot = ClientModeRuntimeState.snapshot(roomState.joinedRoom()).orElse(null);
         return ModeRoomStateEvaluator.actionAllowed(capability, currentRoomState(), snapshot);
@@ -368,11 +367,14 @@ public class ModeRoomActionController {
     }
 
     public String pendingSwitchTargetRoom() {
-        return uiState.confirmTargetRoom();
+        return switchRequest == null ? null : switchTargetRoom;
     }
 
     public String confirmHintText() {
         long now = System.currentTimeMillis();
+        if (switchReadyTimeout > 0L) {
+            return Component.translatable("screen.codpattern.room.switch_preparing", roomLabel(switchTargetRoom)).getString();
+        }
         if (!uiState.hasConfirmPending(now)) {
             return "";
         }
@@ -390,7 +392,7 @@ public class ModeRoomActionController {
     }
 
     public int confirmHintColor() {
-        return uiState.confirmAction() == ModeRoomUiState.ConfirmAction.SWITCH_ROOM
+        return switchRequest != null
                 ? CodTheme.SELECTED_BORDER
                 : 0xFFFFD75E;
     }
@@ -408,19 +410,12 @@ public class ModeRoomActionController {
     }
 
     public void reset() {
-        clearSwitchFlow();
+        cancelSwitch();
         uiState.reset();
     }
 
     public void selectRoom(String roomName) {
-        long now = System.currentTimeMillis();
-        if (uiState.isSwitchPending(now)) {
-            String pendingTarget = uiState.confirmTargetRoom();
-            if (roomName == null || !roomName.equals(pendingTarget)) {
-                clearPendingConfirm();
-                clearSwitchFlow();
-            }
-        }
+        if (switchRequest != null && !switchTargetRoom.equals(roomName)) cancelSwitch();
         roomState.setSelectedRoom(roomName);
         requestSelectedPreviewRosterIfNeeded(true);
         buttonStateUpdater.run();
@@ -483,34 +478,27 @@ public class ModeRoomActionController {
         ModeRoomClientPackets.requestRoomPreviewRoster(selectedRoom);
     }
 
-    private void startSwitchFlow(String originRoom, String targetRoom) {
-        switchOriginRoom = originRoom;
-        switchTargetRoom = targetRoom;
-        queuedJoinRoomAfterLeave = targetRoom;
-    }
-
     private void clearSwitchFlow() {
-        switchOriginRoom = null;
+        switchRequest = null;
         switchTargetRoom = null;
-        queuedJoinRoomAfterLeave = null;
+        switchReadyTimeout = 0L;
     }
 
-    private boolean hasActiveSwitchFlow() {
-        return switchTargetRoom != null && !switchTargetRoom.isBlank();
-    }
-
-    private boolean isSwitchJoinAttempt(String pendingRoom) {
-        return hasActiveSwitchFlow()
-                && pendingRoom != null
-                && switchTargetRoom.equals(pendingRoom)
-                && switchOriginRoom != null
-                && !switchOriginRoom.equals(switchTargetRoom);
+    public void cancelSwitch() {
+        if (switchRequest != null) ModeRoomClientPackets.cancelTransfer(switchRequest);
+        if (uiState.confirmAction() == ModeRoomUiState.ConfirmAction.SWITCH_ROOM) clearPendingConfirm();
+        clearSwitchFlow();
     }
 
     private String resolveReasonText(String reasonCode, String reasonMessage) {
         String code = reasonCode == null ? "" : reasonCode.trim();
         if (!code.isEmpty()) {
             return switch (code) {
+                case "TRANSFER_UNSUPPORTED" -> Component.translatable("screen.codpattern.room.error.transfer_unsupported").getString();
+                case "TRANSFER_BUSY" -> Component.translatable("screen.codpattern.room.error.transfer_busy").getString();
+                case "TRANSFER_FAILED" -> Component.translatable("screen.codpattern.room.error.transfer_failed").getString();
+                case "STALE" -> Component.translatable("message.codpattern.room.stale_action").getString();
+                case "RECOVERY_PENDING" -> Component.translatable("message.codpattern.force_end.pending").getString();
                 case "MAP_NOT_FOUND" -> Component.translatable("screen.codpattern.room.error.map_not_found")
                         .getString();
                 case "PHASE_LOCKED" -> Component.translatable("screen.codpattern.room.error.phase_locked")

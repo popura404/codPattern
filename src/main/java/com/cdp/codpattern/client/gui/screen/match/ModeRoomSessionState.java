@@ -1,6 +1,5 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
-import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
@@ -89,7 +88,7 @@ public class ModeRoomSessionState {
         if (joinedRoom != null && !joinedRoom.isBlank()) {
             return false;
         }
-        String clientRoomContext = ClientMatchState.roomContextName();
+        String clientRoomContext = ClientRoomViews.currentRoomKey();
         if (clientRoomContext == null || clientRoomContext.isBlank()) {
             return false;
         }

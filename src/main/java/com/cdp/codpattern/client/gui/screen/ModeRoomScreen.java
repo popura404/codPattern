@@ -4,7 +4,7 @@ import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
 import com.cdp.codpattern.app.match.model.RoomId;
-import com.cdp.codpattern.client.ClientMatchState;
+import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.client.extension.StartVotePresentationRule;
 import com.cdp.codpattern.client.gui.BackNavigation;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public class ModeRoomScreen extends Screen {
     private static final String LEGACY_KORTAC_TEAM = "kortac";
@@ -207,9 +208,10 @@ public class ModeRoomScreen extends Screen {
         if (membershipButton == null) {
             return;
         }
-        boolean hasJoinedRoom = roomState.joinedRoom() != null;
+        String membershipRoom = ClientRoomViews.currentRoomKey();
+        boolean hasJoinedRoom = membershipRoom != null;
         String target = displayedRoomKey();
-        boolean viewingJoined = hasJoinedRoom && roomState.joinedRoom().equals(target);
+        boolean viewingJoined = hasJoinedRoom && membershipRoom.equals(target);
         boolean showDetails = !compact || detailsOpen;
         boolean showCurrentRoomControls = showDetails && viewingJoined;
         boolean hasTeamSelection = actionController.joinedRoomHasCapability(ModeCapability.TEAM_SELECTION);
@@ -256,7 +258,8 @@ public class ModeRoomScreen extends Screen {
 
     private String displayedRoomKey() {
         String selected = roomState.selectedRoom();
-        return selected != null && roomState.rooms().containsKey(selected) ? selected : roomState.joinedRoom();
+        return selected != null && (roomState.rooms().containsKey(selected)
+                || selected.equals(actionController.pendingSwitchTargetRoom())) ? selected : roomState.joinedRoom();
     }
 
     private void activateMembership() {
@@ -264,11 +267,7 @@ public class ModeRoomScreen extends Screen {
         if (target == null || actionController.hasPendingAction()) {
             return;
         }
-        if (roomState.joinedRoom() != null) {
-            actionController.switchToRoom(target);
-        } else {
-            actionController.joinSelectedRoom();
-        }
+        actionController.switchToRoom(target);
     }
 
     private void layoutActions() {
@@ -387,7 +386,7 @@ public class ModeRoomScreen extends Screen {
                 roomState.lobbySummaryState(),
                 modeFilterGameType,
                 roomState.selectedRoom(),
-                roomState.joinedRoom(),
+                ClientRoomViews.currentRoomKey(),
                 roomListScrollOffset,
                 roomEnteredAtMs,
                 System.currentTimeMillis(),
@@ -496,11 +495,11 @@ public class ModeRoomScreen extends Screen {
         if (displayedRoomKey() == null) {
             return;
         }
-        if (!compact && roomState.joinedRoom() == null) {
+        if (!compact && ClientRoomViews.current() == null) {
             actionController.joinSelectedRoom();
             return;
         }
-        if (!compact && displayedRoomKey().equals(roomState.joinedRoom())) {
+        if (!compact && displayedRoomKey().equals(ClientRoomViews.currentRoomKey())) {
             actionController.leaveRoom();
             return;
         }
@@ -652,24 +651,44 @@ public class ModeRoomScreen extends Screen {
         sanitizeRoomStateForModeFilter();
     }
 
+    public boolean canDisplayTransfer(String target) {
+        return matchesModeFilter(target, roomState.rooms().get(target));
+    }
+
+    public boolean isSwitchingRooms() {
+        return actionController.pendingSwitchTargetRoom() != null || ClientRoomViews.transferSubmitted();
+    }
+
+    public void transferReady(UUID requestId, String target) {
+        detailsOpen = compact;
+        actionController.transferReady(requestId, target);
+        refreshInfoContextTransition(false);
+    }
+
     @Override
     public void onClose() {
         if (compact && detailsOpen) {
+            actionController.cancelSwitch();
             detailsOpen = false;
             updateButtonStates();
             setFocused(listFocus);
             return;
         }
-        pendingRoomListUpdate = null;
-        pendingRoomListSnapshotVersion = 0L;
-        roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
-        actionController.unsubscribeRoomList();
-        actionController.reset();
         if (this.minecraft != null && previousScreen != null) {
             this.minecraft.setScreen(previousScreen);
             return;
         }
         super.onClose();
+    }
+
+    @Override
+    public void removed() {
+        actionController.reset();
+        pendingRoomListUpdate = null;
+        pendingRoomListSnapshotVersion = 0L;
+        roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
+        if (minecraft != null && minecraft.getConnection() != null) actionController.unsubscribeRoomList();
+        super.removed();
     }
 
     @Override
@@ -706,7 +725,7 @@ public class ModeRoomScreen extends Screen {
             sanitizeRoomStateForModeFilter();
             return;
         }
-        String restoredJoinedRoom = ClientMatchState.roomContextName();
+        String restoredJoinedRoom = ClientRoomViews.currentRoomKey();
         if (restoredJoinedRoom == null || restoredJoinedRoom.isBlank()
                 || !matchesModeFilter(restoredJoinedRoom, roomState.rooms().get(restoredJoinedRoom))) {
             return;
@@ -728,7 +747,7 @@ public class ModeRoomScreen extends Screen {
             roomState.joinedRoomLiveState().clear();
             return;
         }
-        String clientRoomContext = ClientMatchState.roomContextName();
+        String clientRoomContext = ClientRoomViews.currentRoomKey();
         if (clientRoomContext != null
                 && !clientRoomContext.isBlank()
                 && !joinedRoom.equals(clientRoomContext)) {

@@ -116,16 +116,16 @@ public final class PvpModeBoundaryStaticContractCompatTest {
                 "if (!readPort.isWaitingPhase())",
                 "PVP room join and spectator admission remain phase-locked");
         requireContains(teamMatchRuntime,
-                "if (resolvedRequest.spectator())",
-                "explicit spectator join remains supported");
+                "if (request != null && request.spectator()) {\n                    actionPort.joinSpectator(player);",
+                "explicit spectator admission routes to the spectator roster");
         requireContains(teamMatchRuntime,
-                "actionPort.joinSpectator(player);",
-                "spectator join remains separate from team membership");
+                "if (!readPort.containsSpectator(player))",
+                "successful spectator admission requires confirmed spectator membership");
         requireContains(teamMatchRuntime,
-                "readPort.chooseAutoJoinTeam(maxTeamDifference)",
+                "readPort.chooseAutoJoinTeam(policy.configuration().maxTeamDifference())",
                 "automatic team join preserves balance policy");
         requireContains(teamMatchRuntime,
-                "if (!readPort.canJoinWithBalance(targetTeam, maxTeamDifference))",
+                "if (!readPort.canJoinWithBalance(team.get(), policy.configuration().maxTeamDifference()))",
                 "explicit team join preserves balance rejection");
         requireContains(teamMatchRuntime,
                 "actionPort.initializeReadyState(player);",

@@ -1,9 +1,16 @@
 package com.cdp.codpattern.client.network;
 
-import com.cdp.codpattern.app.match.model.RoomViewContext;
-
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
+import com.cdp.codpattern.client.ClientRoomViews;
+import com.cdp.codpattern.client.gui.screen.ModeRoomScreen;
+import com.cdp.codpattern.network.match.JoinRoomPacket;
 import com.cdp.codpattern.network.match.ModeRoomPacketFactory;
+import com.cdp.codpattern.network.match.RoomTransferDecisionPacket;
+import net.minecraft.client.Minecraft;
+
+import java.util.UUID;
 
 public final class ModeRoomClientPackets {
     private ModeRoomClientPackets() {
@@ -19,6 +26,52 @@ public final class ModeRoomClientPackets {
 
     public static void joinRoom(String roomKey) {
         ModNetworkChannel.sendToServer(ModeRoomPacketFactory.joinRoom(roomKey));
+    }
+
+    public static UUID beginTransfer(String target) {
+        UUID id = ClientRoomViews.beginJoin(target);
+        ModNetworkChannel.sendToServer(new JoinRoomPacket(target, null, id));
+        return id;
+    }
+
+    public static void transferReady(UUID id, RoomViewContext source, String target, boolean serverInitiated) {
+        if (!ClientRoomViews.acceptTransferReady(id, source, target, serverInitiated)) {
+            if (!ClientRoomViews.isPendingJoin(id, target)) sendTransferDecision(id, false);
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null) {
+            cancelTransfer(id);
+            return;
+        }
+        ModeRoomScreen screen;
+        if (minecraft.screen instanceof ModeRoomScreen current && current.canDisplayTransfer(target)) {
+            screen = current;
+        } else {
+            screen = new ModeRoomScreen(RoomId.decode(target).gameType(), minecraft.screen);
+            minecraft.setScreen(screen);
+            if (minecraft.screen != screen) {
+                cancelTransfer(id);
+                return;
+            }
+        }
+        screen.transferReady(id, target);
+    }
+
+    public static void cancelTransfer(UUID id) {
+        if (ClientRoomViews.cancelJoin(id)) sendTransferDecision(id, false);
+    }
+
+    public static boolean commitTransfer(UUID id, String target) {
+        if (!ClientRoomViews.submitTransfer(id, target)) return false;
+        sendTransferDecision(id, true);
+        return true;
+    }
+
+    private static void sendTransferDecision(UUID id, boolean commit) {
+        if (Minecraft.getInstance().getConnection() != null) {
+            ModNetworkChannel.sendToServer(new RoomTransferDecisionPacket(id, commit));
+        }
     }
 
     public static void leaveRoom() {

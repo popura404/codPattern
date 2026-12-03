@@ -244,7 +244,8 @@ public class ClientPacketHandler {
             } else if ("ENDED".equals(phase)) {
                 closeActiveVoteDialog(minecraft);
                 if (ClientMatchState.settlement() == null && BuiltInGameModes.isTeamMatchRoom(ClientMatchState.roomContextName()) &&
-                        (minecraft.screen instanceof BackpackCanvasScreen || minecraft.screen instanceof ModeRoomScreen
+                        (minecraft.screen instanceof BackpackCanvasScreen
+                                || minecraft.screen instanceof ModeRoomScreen roomScreen && !roomScreen.isSwitchingRooms()
                                 || minecraft.screen instanceof ModeSelectScreen || minecraft.screen instanceof AbstractContainerScreen<?>)) {
                     minecraft.setScreen(null);
                 }
@@ -422,6 +423,7 @@ public class ClientPacketHandler {
 
     private static void closeMatchStartScreens(Minecraft minecraft) {
         closeActiveVoteDialog(minecraft);
+        if (minecraft.screen instanceof ModeRoomScreen roomScreen && roomScreen.isSwitchingRooms()) return;
         if (minecraft.screen != null) {
             minecraft.setScreen(null);
         }

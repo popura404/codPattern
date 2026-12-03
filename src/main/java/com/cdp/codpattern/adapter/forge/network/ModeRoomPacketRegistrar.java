@@ -11,6 +11,8 @@ import com.cdp.codpattern.network.match.RequestRoomRosterResyncPacket;
 import com.cdp.codpattern.network.match.RoomListSyncPacket;
 import com.cdp.codpattern.network.match.RoomPlayerDeltaPacket;
 import com.cdp.codpattern.network.match.RoomPreviewRosterPacket;
+import com.cdp.codpattern.network.match.RoomTransferDecisionPacket;
+import com.cdp.codpattern.network.match.RoomTransferReadyPacket;
 import com.cdp.codpattern.network.match.SelectTeamPacket;
 import com.cdp.codpattern.network.match.SetReadyStatePacket;
 import com.cdp.codpattern.network.match.SubscribeRoomListPacket;
@@ -24,6 +26,19 @@ import net.minecraftforge.network.NetworkDirection;
 
 final class ModeRoomPacketRegistrar {
     private ModeRoomPacketRegistrar() {
+    }
+
+    static void registerRoomTransferPackets() {
+        ModNetworkChannel.CHANNEL.messageBuilder(RoomTransferReadyPacket.class, ModNetworkChannel.nextMessageId(), NetworkDirection.PLAY_TO_CLIENT)
+                .decoder(RoomTransferReadyPacket::decode)
+                .encoder(RoomTransferReadyPacket::encode)
+                .consumerMainThread(RoomTransferReadyPacket::handle)
+                .add();
+        ModNetworkChannel.CHANNEL.messageBuilder(RoomTransferDecisionPacket.class, ModNetworkChannel.nextMessageId(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(RoomTransferDecisionPacket::decode)
+                .encoder(RoomTransferDecisionPacket::encode)
+                .consumerMainThread(RoomTransferDecisionPacket::handle)
+                .add();
     }
 
     static void registerInitialRoomPackets() {

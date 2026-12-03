@@ -119,6 +119,12 @@ public class FPSMCore {
         return Optional.empty();
     }
 
+    /** Low-level admission must never detach a player from another registered room. */
+    public static boolean isMemberOfOtherRoom(Player player, RoomId target) {
+        return initialized() && getInstance().registeredRoomOf(player)
+                .filter(owner -> !owner.id().equals(target)).isPresent();
+    }
+
     public void registerMap(String type, BaseMap map) {
         if (!registry.containsKey(type) || map == null || isRegistered(type, map.getMapName())) {
             return;

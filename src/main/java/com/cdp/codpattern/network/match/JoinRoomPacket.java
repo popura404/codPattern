@@ -1,11 +1,10 @@
 package com.cdp.codpattern.network.match;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
-import com.cdp.codpattern.app.match.service.ModeRoomInteractionService;
+import com.cdp.codpattern.app.match.service.RoomTransferService;
 import com.cdp.codpattern.app.match.service.ServerRoomViews;
 import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
-import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
@@ -63,21 +62,15 @@ public class JoinRoomPacket {
             if (player == null) {
                 return;
             }
+            var transfers = RoomTransferService.get(player.server);
+            if (transfers.knownRequest(player, requestId)) return;
             if (!ServerRoomViews.acceptsJoin(player, previous, sequence)) {
                 ModNetworkChannel.sendToPlayer(new JoinRoomResultPacket(false, roomKey, "STALE",
                         net.minecraft.network.chat.Component.translatable("message.codpattern.room.stale_action").getString(),
                         requestId, null), player);
                 return;
             }
-            ServerRoomViews.request(player, () -> {
-                var result = ModeRoomInteractionService.joinRoom(player, roomKey, teamName);
-                var view = ServerRoomViews.refresh(player);
-                boolean admitted = result.success() && view != null && view.room().encode().equals(result.roomKey());
-                CodTdmRoomManager.getInstance().markRoomListDirty();
-                ModNetworkChannel.sendToPlayer(new JoinRoomResultPacket(admitted, roomKey, result.code(),
-                        result.message(), requestId, admitted ? view : null), player);
-                return admitted;
-            });
+            transfers.requestJoin(player, roomKey, teamName, requestId);
         });
         ctx.get().setPacketHandled(true);
     }

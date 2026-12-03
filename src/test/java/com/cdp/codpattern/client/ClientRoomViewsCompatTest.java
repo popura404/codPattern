@@ -6,6 +6,7 @@ import com.cdp.codpattern.app.match.model.RoomViewFrame;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomStateEvaluator;
+import com.cdp.codpattern.client.gui.screen.match.ModeRoomUiState;
 import com.cdp.codpattern.network.match.DeathCamPacket;
 import com.cdp.codpattern.network.match.GamePhasePacket;
 import com.cdp.codpattern.network.match.ScoreUpdatePacket;
@@ -17,6 +18,7 @@ import java.util.Map;
 
 public final class ClientRoomViewsCompatTest {
     public static void main(String[] args) {
+        checkRoomTransfers();
         UUID viewer = UUID.randomUUID();
         var a = new RoomViewContext(viewer, RoomId.of("frontline", "a"), UUID.randomUUID(), UUID.randomUUID());
         var b = new RoomViewContext(viewer, RoomId.of("snd", "b"), UUID.randomUUID(), UUID.randomUUID());
@@ -63,6 +65,66 @@ public final class ClientRoomViewsCompatTest {
             ClientRoomViews.clear();
         }
         System.out.println("PASS room view membership, acknowledgements and per-viewer ordering");
+    }
+
+    private static void checkRoomTransfers() {
+        UUID viewer = UUID.randomUUID();
+        var a = new RoomViewContext(viewer, RoomId.of("frontline", "a"), UUID.randomUUID(), UUID.randomUUID());
+        var b = new RoomViewContext(viewer, RoomId.of("frontline", "b"), UUID.randomUUID(), UUID.randomUUID());
+        var c = new RoomViewContext(viewer, RoomId.of("snd", "c"), UUID.randomUUID(), UUID.randomUUID());
+        String first = a.room().encode(), sameMode = b.room().encode(), otherMode = c.room().encode();
+        ClientRoomViews.bindViewer(viewer);
+        try {
+            require(ClientRoomViews.joinResult(ClientRoomViews.beginJoin(first), first, true, a), "first join is immediate");
+            UUID dropped = ClientRoomViews.beginJoin(sameMode);
+            require(ClientRoomViews.cancelJoin(dropped), "closing before READY cancels");
+            require(!ClientRoomViews.acceptTransferReady(dropped, a, sameMode, false), "late READY cannot reopen closed screen");
+
+            UUID id = ClientRoomViews.beginJoin(sameMode);
+            require(!ClientRoomViews.submitTransfer(id, sameMode), "no commit before READY");
+            require(!ClientRoomViews.acceptTransferReady(id, c, sameMode, false), "source view must still match");
+            require(ClientRoomViews.acceptTransferReady(id, a, sameMode, false), "same-mode transfer starts");
+            require(!ClientRoomViews.acceptTransferReady(id, a, sameMode, false), "duplicate READY cannot reset timer");
+            var timer = new ModeRoomUiState();
+            timer.startSwitchConfirm(sameMode, 1000, 3000);
+            require(timer.confirmSecondsRemaining(1000) == 3 && timer.confirmSecondsRemaining(3999) == 1
+                    && timer.consumeExpiredConfirm(3999) == ModeRoomUiState.ConfirmAction.NONE, "three cancellable seconds");
+            timer.clearConfirm();
+            require(ClientRoomViews.cancelJoin(id), "selecting another target cancels the countdown");
+            require(timer.consumeExpiredConfirm(4000) == ModeRoomUiState.ConfirmAction.NONE
+                    && !ClientRoomViews.submitTransfer(id, sameMode)
+                    && !ClientRoomViews.joinResult(id, sameMode, true, b), "cancelled request cannot commit or change membership");
+
+            UUID external = UUID.randomUUID();
+            require(ClientRoomViews.acceptTransferReady(external, a, otherMode, true), "server-initiated cross-mode transfer");
+            require(ClientRoomViews.cancelJoin(external)
+                    && !ClientRoomViews.acceptTransferReady(external, a, otherMode, true), "cancelled server request cannot reopen");
+            UUID fresh = ClientRoomViews.beginJoin(otherMode);
+            require(!ClientRoomViews.acceptTransferReady(UUID.randomUUID(), a, sameMode, true), "another offer cannot replace local choice");
+            require(ClientRoomViews.acceptTransferReady(fresh, a, otherMode, false), "cross-mode transfer starts");
+            timer.startSwitchConfirm(otherMode, 5000, 3000);
+            require(timer.consumeExpiredConfirm(8000) == ModeRoomUiState.ConfirmAction.SWITCH_ROOM
+                    && timer.consumeExpiredConfirm(8001) == ModeRoomUiState.ConfirmAction.NONE, "one switch at the deadline");
+            require(ClientRoomViews.submitTransfer(fresh, otherMode) && !ClientRoomViews.submitTransfer(fresh, otherMode),
+                    "only one COMMIT");
+            require(!ClientRoomViews.cancelJoin(fresh), "removing the screen after COMMIT cannot cancel");
+            ClientRoomViews.beginJoin(sameMode);
+            require(ClientRoomViews.transferSubmitted() && first.equals(ClientRoomViews.currentRoomKey()),
+                    "source remains current while commit or respawn is outstanding");
+            require(ClientRoomViews.change(a, null, 1) && ClientRoomViews.transferSubmitted(),
+                    "an authoritative intermediate lobby view preserves the committed request");
+            require(ClientRoomViews.joinResult(fresh, otherMode, true, c) && !ClientRoomViews.transferSubmitted()
+                    && otherMode.equals(ClientRoomViews.currentRoomKey()), "only the confirmed destination replaces the source");
+
+            UUID rejected = ClientRoomViews.beginJoin(sameMode);
+            require(ClientRoomViews.joinResult(rejected, sameMode, false, null)
+                    && otherMode.equals(ClientRoomViews.currentRoomKey()), "preflight rejection leaves membership intact");
+            UUID interrupted = ClientRoomViews.beginJoin(first);
+            require(ClientRoomViews.change(c, null, 2)
+                    && !ClientRoomViews.acceptTransferReady(interrupted, c, first, false), "lost membership retires the request");
+        } finally {
+            ClientRoomViews.clear();
+        }
     }
 
     private static void checkDefaultControls(RoomId room) {

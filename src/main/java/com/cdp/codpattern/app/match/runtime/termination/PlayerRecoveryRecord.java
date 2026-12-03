@@ -13,6 +13,7 @@ public final class PlayerRecoveryRecord {
     public boolean armed;
     public boolean recovered;
     public boolean recoveryPending;
+    public boolean leavingForTransfer;
     public boolean noPhysics;
     public boolean noGravity;
     public boolean invulnerable;

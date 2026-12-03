@@ -35,6 +35,11 @@ public final class ModeRoomInteractionService {
             return new JoinResult(false, "", CODE_MAP_NOT_FOUND, "");
         }
 
+        if (player != null) {
+            JoinResult transfer = RoomTransferService.get(player.server).routeJoin(player, roomId, teamName);
+            if (transfer != null) return transfer;
+        }
+
         if (player != null && com.cdp.codpattern.app.match.management.MapDeletionCoordinator.get(player.server).blocks(roomId))
             return new JoinResult(false, roomId.encode(), "ROOM_DELETING",
                     Component.translatable("screen.codpattern.map_admin.disabled.deletion_pending").getString());
@@ -130,14 +135,14 @@ public final class ModeRoomInteractionService {
                 .orElse(false);
     }
 
-    private static JoinRoomRequest joinRequest(String teamName) {
+    static JoinRoomRequest joinRequest(String teamName) {
         if (teamName == null || teamName.isBlank()) {
             return JoinRoomRequest.autoTeam();
         }
         return JoinRoomRequest.team(teamName.trim());
     }
 
-    private static JoinResult fromResult(JoinRoomResult result) {
+    static JoinResult fromResult(JoinRoomResult result) {
         RoomId roomId = result == null ? null : result.roomId();
         return new JoinResult(
                 result != null && result.success(),

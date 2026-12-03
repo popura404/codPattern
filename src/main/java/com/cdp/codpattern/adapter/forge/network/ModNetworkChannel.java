@@ -7,7 +7,7 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetworkChannel {
-    private static final String PROTOCOL_VERSION = "19";
+    private static final String PROTOCOL_VERSION = "20";
     static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath("codpattern", "main"),
             () -> PROTOCOL_VERSION,
@@ -45,6 +45,7 @@ public final class ModNetworkChannel {
                 .decoder(com.cdp.codpattern.network.match.RoomViewChangePacket::decode)
                 .consumerMainThread(com.cdp.codpattern.network.match.RoomViewChangePacket::handle)
                 .add();
+        ModeRoomPacketRegistrar.registerRoomTransferPackets();
     }
 
     public static <MSG> void sendToServer(MSG message) {

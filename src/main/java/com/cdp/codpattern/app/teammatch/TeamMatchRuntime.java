@@ -10,9 +10,11 @@ import com.cdp.codpattern.app.match.port.ModeMapEditPort;
 import com.cdp.codpattern.app.match.port.ModeRoomLifecyclePort;
 import com.cdp.codpattern.app.match.port.ModeRosterPort;
 import com.cdp.codpattern.app.match.port.TeamRoomPort;
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.tdm.port.CodTdmActionPort;
 import com.cdp.codpattern.app.tdm.port.CodTdmReadPort;
 import com.cdp.codpattern.app.tdm.service.RoomFoodLockService;
+import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnSelectionReason;
 import net.minecraft.network.chat.Component;
@@ -106,11 +108,22 @@ public final class TeamMatchRuntime {
             }
 
             @Override
-            public JoinRoomResult join(ServerPlayer player, JoinRoomRequest request) {
+            public JoinRoomResult checkTransferAdmission(ServerPlayer player, JoinRoomRequest request) {
+                return checkAdmission(player, request, targetTeam(request));
+            }
+
+            private Optional<String> targetTeam(JoinRoomRequest request) {
+                if (request != null && request.spectator()) return Optional.empty();
+                String preferred = request == null ? null : normalizeTeam(request.preferredTeamName().orElse(null));
+                return preferred == null ? readPort.chooseAutoJoinTeam(policy.configuration().maxTeamDifference())
+                        : Optional.of(preferred);
+            }
+
+            private JoinRoomResult checkAdmission(ServerPlayer player, JoinRoomRequest request, Optional<String> team) {
                 if (player == null) {
                     return JoinRoomResult.failure(roomId(), "PLAYER_MISSING", "");
                 }
-                if (!com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(player.server).canJoin(roomId(), player.getUUID()))
+                if (!RoomTerminationService.get(player.server).canJoin(roomId(), player.getUUID()))
                     return JoinRoomResult.failure(roomId(), "RECOVERY_PENDING", "message.codpattern.force_end.pending");
                 if (readPort.containsJoinedPlayer(player.getUUID()) || readPort.containsSpectator(player)) {
                     return JoinRoomResult.success(roomId(), "ALREADY_JOINED");
@@ -119,36 +132,39 @@ public final class TeamMatchRuntime {
                     return JoinRoomResult.failure(roomId(), CODE_PHASE_LOCKED, "");
                 }
 
-                JoinRoomRequest resolvedRequest = request == null ? JoinRoomRequest.autoTeam() : request;
-                if (resolvedRequest.spectator()) {
-                    actionPort.joinSpectator(player);
-                    actionPort.syncToClient();
+                if (request != null && request.spectator()) {
                     return JoinRoomResult.success(roomId(), "OK");
                 }
-
-                String requestedTeam = normalizeTeam(resolvedRequest.preferredTeamName().orElse(null));
-                if (requestedTeam != null && !readPort.hasTeam(requestedTeam)) {
+                if (team.isEmpty()) {
+                    return JoinRoomResult.failure(roomId(), CODE_BALANCE_EXCEEDED, "");
+                }
+                if (!readPort.hasTeam(team.get())) {
                     return JoinRoomResult.failure(roomId(), CODE_TEAM_NOT_FOUND, "");
                 }
-
-                int maxTeamDifference = policy.configuration().maxTeamDifference();
-                String targetTeam = requestedTeam;
-                if (targetTeam == null) {
-                    Optional<String> autoTeam = readPort.chooseAutoJoinTeam(maxTeamDifference);
-                    if (autoTeam.isEmpty()) {
-                        return JoinRoomResult.failure(roomId(), CODE_BALANCE_EXCEEDED, "");
-                    }
-                    targetTeam = autoTeam.get();
-                } else {
-                    if (readPort.isTeamFull(targetTeam)) {
-                        return JoinRoomResult.failure(roomId(), CODE_TEAM_FULL, "");
-                    }
-                    if (!readPort.canJoinWithBalance(targetTeam, maxTeamDifference)) {
-                        return JoinRoomResult.failure(roomId(), CODE_BALANCE_EXCEEDED, "");
-                    }
+                if (readPort.isTeamFull(team.get())) {
+                    return JoinRoomResult.failure(roomId(), CODE_TEAM_FULL, "");
                 }
+                if (!readPort.canJoinWithBalance(team.get(), policy.configuration().maxTeamDifference())) {
+                    return JoinRoomResult.failure(roomId(), CODE_BALANCE_EXCEEDED, "");
+                }
+                return JoinRoomResult.success(roomId(), "OK");
+            }
 
-                actionPort.joinTeam(targetTeam, player);
+            @Override
+            public JoinRoomResult join(ServerPlayer player, JoinRoomRequest request) {
+                Optional<String> team = targetTeam(request);
+                JoinRoomResult admission = checkAdmission(player, request, team);
+                if (!admission.success() || "ALREADY_JOINED".equals(admission.code())) return admission;
+                if (FPSMCore.isMemberOfOtherRoom(player, roomId())) {
+                    return JoinRoomResult.failure(roomId(), "ALREADY_IN_OTHER_ROOM", "");
+                }
+                if (request != null && request.spectator()) {
+                    actionPort.joinSpectator(player);
+                    if (!readPort.containsSpectator(player)) return JoinRoomResult.failure(roomId(), CODE_UNKNOWN, "");
+                    actionPort.syncToClient();
+                    return admission;
+                }
+                actionPort.joinTeam(team.orElseThrow(), player);
                 if (!readPort.containsJoinedPlayer(player.getUUID())) {
                     return JoinRoomResult.failure(roomId(), CODE_UNKNOWN, "");
                 }

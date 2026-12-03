@@ -2,6 +2,7 @@ package com.cdp.codpattern.app.match.runtime.termination;
 
 import com.cdp.codpattern.compat.fpsmatch.FpsMatchCoreGateway;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.service.RoomTransferRecord;
 import com.cdp.codpattern.app.match.runtime.RoomStartCoordinator;
 import com.cdp.codpattern.app.match.runtime.ModeEntityOwnershipRegistry;
 import com.mojang.logging.LogUtils;
@@ -16,6 +17,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.server.ServerLifecycleHooks;
 import java.util.*;
+import java.util.function.Supplier;
+import javax.annotation.Nullable;
 
 /** Server-owned termination authority. Modes supply data; shared cleanup executes independently. */
 public final class RoomTerminationService {
@@ -31,6 +34,7 @@ public final class RoomTerminationService {
     private final Map<String, Map<UUID, Runnable>> cancellations = new LinkedHashMap<>();
     private final PlayerRecoveryExecutor recovery;
     private final Set<UUID> recovering = new HashSet<>();
+    private final Map<UUID, Optional<PlayerRecoveryRecord.Target>> transferOrigins = new HashMap<>();
     private final Map<UUID, Integer> playerRetryAfter = new HashMap<>();
     private final Map<UUID, Integer> playerRetryDelay = new HashMap<>();
     private String loadFailure;
@@ -52,6 +56,13 @@ public final class RoomTerminationService {
             LogUtils.getLogger().error("Cannot load room recovery; admission is disabled", failure);
         }
         data = loaded;
+        data.transfers.forEach((player, transfer) -> {
+            var record = data.players.get(player);
+            if (record != null && transfer.target().encode().equals(record.room)
+                    && transfer.targetGeneration().equals(record.generation)
+                    && (transfer.stage() == RoomTransferRecord.Stage.ENTERING
+                        || transfer.stage() == RoomTransferRecord.Stage.ROLLING_BACK)) record.leavingForTransfer = true;
+        });
         recovery = new PlayerRecoveryExecutor(server, this::save);
         boolean recoveringRooms = data.rooms.values().stream().anyMatch(state -> state.active && !state.complete);
         data.rooms.values().forEach(ForceEndCoordinator.State::resumeAfterRestart);
@@ -179,6 +190,70 @@ public final class RoomTerminationService {
     }
     public boolean executing(RoomId room) { return state(room).executing; }
 
+    public Map<UUID, RoomTransferRecord> roomTransfers() {
+        thread();
+        return Map.copyOf(data.transfers);
+    }
+
+    public void saveRoomTransfer(UUID player, @Nullable RoomTransferRecord transfer) {
+        thread();
+        var previous = data.transfers.get(player);
+        var recoveryRecord = data.players.get(player);
+        boolean wasLeaving = recoveryRecord != null && recoveryRecord.leavingForTransfer;
+        if (transfer == null) {
+            data.transfers.remove(player);
+            if (previous != null && recoveryRecord != null && previous.source().room().encode().equals(recoveryRecord.room)
+                    && previous.source().generation().equals(recoveryRecord.generation)) recoveryRecord.leavingForTransfer = false;
+        } else {
+            if (!player.equals(transfer.source().viewer())) throw new IllegalArgumentException("Transfer owner mismatch");
+            data.transfers.put(player, transfer);
+            if (recoveryRecord != null && transfer.source().room().encode().equals(recoveryRecord.room)
+                    && transfer.source().generation().equals(recoveryRecord.generation)) recoveryRecord.leavingForTransfer = true;
+        }
+        try {
+            checkpoint();
+        } catch (RuntimeException failure) {
+            if (previous == null) data.transfers.remove(player);
+            else data.transfers.put(player, previous);
+            if (recoveryRecord != null) recoveryRecord.leavingForTransfer = wasLeaving;
+            throw failure;
+        }
+    }
+
+    public boolean finishTransferDeparture(RoomId source, UUID generation, ServerPlayer player) {
+        thread();
+        var record = data.players.get(player.getUUID());
+        if (record == null) return true;
+        if (!source.encode().equals(record.room) || !generation.equals(record.generation)) return false;
+        leave(player);
+        return true;
+    }
+
+    @Nullable
+    public PlayerRecoveryRecord.Target transferReturnTarget(RoomId source, UUID player) {
+        thread();
+        var record = data.players.get(player);
+        return record != null && source.encode().equals(record.room) ? record.returnTarget : null;
+    }
+
+    public boolean transferring(UUID player) {
+        return transferOrigins.containsKey(player);
+    }
+
+    /** Both halves of a committed switch use the outside location saved before the first admission. */
+    public <T> T withTransferReturnTarget(ServerPlayer player, @Nullable PlayerRecoveryRecord.Target target,
+                                          Supplier<T> operation) {
+        thread();
+        UUID id = player.getUUID();
+        var previous = transferOrigins.put(id, Optional.ofNullable(target));
+        try {
+            return operation.get();
+        } finally {
+            if (previous == null) transferOrigins.remove(id);
+            else transferOrigins.put(id, previous);
+        }
+    }
+
     /** Capture before changing modes, inventories, positions or respawn locations. */
     public void capture(RoomId room, ServerPlayer player) {
         thread();
@@ -194,6 +269,7 @@ public final class RoomTerminationService {
         state.active = true; // Waiting-room admission also changes player state and needs recovery.
         if (!acquireLease(room, state.generation)) throw new IllegalStateException("Map occupied by another attempt");
         var record = PlayerRecoveryRecord.capture(player, room.encode(), state.generation);
+        transferOrigins.getOrDefault(player.getUUID(), Optional.empty()).ifPresent(origin -> record.returnTarget = origin);
         record.armed = true;
         UUID currentGeneration = state.generation;
         record.endTarget = data.players.values().stream()
@@ -500,6 +576,7 @@ public final class RoomTerminationService {
         if (!recovering.add(record.player)) return;
         try {
             if (!player.isAlive()) {
+                if (record.leavingForTransfer) return;
                 // Use vanilla's respawn path so the connection and player replacement stay consistent.
                 player.connection.handleClientCommand(new net.minecraft.network.protocol.game.ServerboundClientCommandPacket(
                         net.minecraft.network.protocol.game.ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
@@ -529,6 +606,7 @@ public final class RoomTerminationService {
         var record = data.players.get(player.getUUID());
         if (record == null) return;
         if (record.armed && !record.recovered) {
+            if (transferOrigins.containsKey(player.getUUID())) record.leavingForTransfer = true;
             record.recoveryPending = true;
             try { checkpoint(); }
             catch (RuntimeException failure) { LogUtils.getLogger().error("Cannot persist leave recovery; attempting online recovery", failure); }

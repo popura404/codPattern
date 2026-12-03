@@ -8,6 +8,11 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.UUID;
 
 public interface ModeRoomLifecyclePort extends ModeRoomIdentityPort {
+    /** Read-only destination check while the player still belongs to the source room. */
+    default JoinRoomResult checkTransferAdmission(ServerPlayer player, JoinRoomRequest request) {
+        return JoinRoomResult.failure(roomId(), "TRANSFER_UNSUPPORTED", "");
+    }
+
     JoinRoomResult join(ServerPlayer player, JoinRoomRequest request);
 
     LeaveRoomResult leave(ServerPlayer player);

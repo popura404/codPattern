@@ -209,11 +209,13 @@ public final class FpsMatchCoreGateway implements FpsMatchGateway {
 
     @Override
     public void leaveCurrentMapIfDifferent(ServerPlayer player, String targetMapName) {
-        findPlayerRoomHandle(player).ifPresent(handle -> {
-            if (!handle.roomId().mapName().equals(targetMapName)) {
-                handle.lifecyclePort().leave(player);
-            }
-        });
+        var source = findPlayerRoomHandle(player);
+        if (source.isEmpty()) return;
+        var targets = listRoomSummaryPorts().stream().map(ModeRoomSummaryPort::roomId)
+                .filter(room -> room.mapName().equals(targetMapName)).distinct().limit(2).toList();
+        // Old callers provide a map name only. Ambiguous names cannot identify a destination across modes.
+        if (targets.size() == 1 && !targets.get(0).equals(source.get().roomId()))
+            com.cdp.codpattern.app.match.service.ModeRoomInteractionService.joinRoom(player, targets.get(0).encode(), null);
     }
 
     @Override

@@ -73,12 +73,10 @@ public final class CodTdmMapAccess {
     }
 
     public static void leaveCurrentMapIfDifferent(ServerPlayer player, String targetMapName) {
-        findAnyByPlayer(player).ifPresent(currentMap -> {
-            if (targetMapName.equals(mapNameOf(currentMap))) {
-                return;
-            }
-            leaveMap(currentMap, player);
-        });
+        var current = findAnyByPlayerIncludingSpectator(player);
+        findByName(targetMapName).filter(target -> current.isPresent() && current.get() != target).ifPresent(target ->
+                com.cdp.codpattern.app.match.service.ModeRoomInteractionService.joinRoom(player,
+                        com.cdp.codpattern.app.match.model.RoomId.of(target.getGameType(), target.getMapName()).encode(), null));
     }
 
     public static Optional<String> leaveCurrentMapIncludingSpectator(ServerPlayer player) {
@@ -105,10 +103,6 @@ public final class CodTdmMapAccess {
 
     private static Optional<CodTdmMap> findByPlayer(ServerPlayer player) {
         return asTdmMap(FPSMCore.getInstance().getMapByPlayer(player));
-    }
-
-    private static Optional<BaseMap> findAnyByPlayer(ServerPlayer player) {
-        return FPSMCore.getInstance().getMapByPlayer(player);
     }
 
     private static Optional<BaseMap> findAnyByPlayerIncludingSpectator(ServerPlayer player) {
