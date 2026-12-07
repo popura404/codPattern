@@ -79,6 +79,18 @@ public final class WeaponCatalog {
         public int left() { return Mth.floor(canvas.left() * scale); }
 
         public int width() { return Mth.ceil((canvas.left() + canvas.width()) * scale) - left(); }
+
+        /** Shared horizontal button edges in picker canvas units. Refit rows supply their own native Y and height. */
+        public ScreenRectangle buttonFrame(int top, int rowHeight) {
+            return LoadoutScale.buttonBounds(canvas.left(), top, canvas.width(), rowHeight);
+        }
+
+        public ScreenRectangle nativeButtonBounds(int top, int rowHeight) {
+            var frame = buttonFrame(top, rowHeight);
+            int left = Mth.floor(frame.left() * scale);
+            int right = Mth.ceil(frame.right() * scale);
+            return new ScreenRectangle(left, frame.top(), right - left, frame.height());
+        }
     }
 
     public static Header header(int width, int height, int categoryCount, WeaponFilterConfig filter) {

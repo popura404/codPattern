@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.util.Mth;
 
 /** One centered foreground transform for loadouts, the weapon picker and attachment controls. */
@@ -8,6 +9,13 @@ public final class LoadoutScale {
     public static final float FACTOR = 0.92f;
 
     private LoadoutScale() {}
+
+    /** Tighten the button around the center of its layout cell without scaling the cell's contents. */
+    public static ScreenRectangle buttonBounds(int x, int y, int width, int height) {
+        int dx = Math.min(4, Math.round(width * .04f));
+        int dy = Math.min(2, Math.round(height * .04f));
+        return new ScreenRectangle(x + dx, y + dy, width - 2 * dx, height - 2 * dy);
+    }
 
     public static double inset(double extent) {
         return extent * (1.0 - FACTOR) * 0.5;

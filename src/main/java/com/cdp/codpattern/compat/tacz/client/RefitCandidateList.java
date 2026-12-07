@@ -14,6 +14,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
@@ -41,6 +42,7 @@ final class RefitCandidateList {
     private RefitUnloadButton unload;
     private ScrollBar bar;
     private int left, top, width, bottom, rowHeight, barGap, barWidth, firstVisible;
+    private ScreenRectangle rowButton;
     private int installedSlot = -1, lastPressedSlot = -1;
     private double scroll, target, start;
     private long scrollTime;
@@ -74,16 +76,16 @@ final class RefitCandidateList {
         install = nativePress;
     }
 
-    void layout(int x, int y, int w, int endY, int h, ItemStack gun, RefitUnloadButton nativeUnload) {
+    void layout(WeaponCatalog.NativeCardColumn column, int y, int endY, int h, ItemStack gun, RefitUnloadButton nativeUnload) {
         unload = nativeUnload;
-        left = x;
+        left = column.left();
         top = y;
-        width = w;
-        float scale = WeaponCatalog.NativeCardColumn.current().scale();
-        barGap = Math.max(1, Math.round(BackpackUi.LOADOUT_CARD_GAP * scale));
+        width = column.width();
+        barGap = Math.max(1, Math.round(BackpackUi.LOADOUT_CARD_GAP * column.scale()));
         barWidth = barGap;
         bottom = Math.max(y + 1, endY);
         rowHeight = h;
+        rowButton = column.nativeButtonBounds(0, rowHeight);
         var gunItem = IGun.getIGunOrNull(gun);
         if (install != null && gunItem != null) {
             var installed = unload == null ? ItemStack.EMPTY : gunItem.getAttachment(gun, type);
@@ -184,8 +186,8 @@ final class RefitCandidateList {
 
     private void updateRows() {
         int pixels = (int) Math.round(scroll);
-        int first = Math.min(size(), (pixels + GAP) / step());
-        int end = Math.min(size(), Mth.positiveCeilDiv(pixels + bottom - top, step()));
+        int first = Math.min(size(), (pixels + step() - rowButton.bottom()) / step());
+        int end = Mth.clamp(Mth.positiveCeilDiv(pixels + bottom - top - rowButton.top(), step()), first, size());
         if (rows.size() != end - first || firstVisible != first) {
             rows.forEach(remove);
             rows.clear();
@@ -196,7 +198,7 @@ final class RefitCandidateList {
                 add.accept(row);
             }
         }
-        for (int i = 0; i < rows.size(); i++) rows.get(i).setY(top + (first + i) * step() - pixels);
+        for (int i = 0; i < rows.size(); i++) rows.get(i).setY(top + (first + i) * step() - pixels + rowButton.top());
     }
 
     /** Advance once per frame. Null is outside the list; an empty stack is the no-attachment row. */
@@ -214,8 +216,8 @@ final class RefitCandidateList {
         try {
             for (Button row : rows) {
                 boolean hot = row.isMouseOver(mx, my);
-                if (row instanceof Row item) RefitSlotPainter.candidate(g, item, item.stack, item.selected(), hot);
-                else if (row instanceof NoAttachmentRow empty) RefitSlotPainter.noAttachment(g, empty, empty.selected(), hot);
+                if (row instanceof Row item) RefitSlotPainter.candidate(g, item, item.stack, rowHeight, item.selected(), hot);
+                else if (row instanceof NoAttachmentRow empty) RefitSlotPainter.noAttachment(g, empty, rowHeight, empty.selected(), hot);
             }
             if (bar != null) bar.render(g, mx, my, partialTick);
         } finally {
@@ -225,7 +227,7 @@ final class RefitCandidateList {
 
     final class NoAttachmentRow extends Button {
         NoAttachmentRow() {
-            super(left, top, RefitCandidateList.this.width, rowHeight,
+            super(rowButton.left(), top + rowButton.top(), rowButton.width(), rowButton.height(),
                     Component.translatable("screen.codpattern.refit.no_attachment"),
                     button -> {
                         if (unload != null) unload.onPress();
@@ -247,11 +249,11 @@ final class RefitCandidateList {
         final ItemStack stack;
 
         Row(Entry entry) {
-            super(left, top, entry.slot(), inventory, install);
+            super(rowButton.left(), top + rowButton.top(), entry.slot(), inventory, install);
             stack = entry.stack();
             setMessage(Component.literal(ChatFormatting.stripFormatting(stack.getHoverName().getString())));
-            setHeight(rowHeight);
-            setWidth(RefitCandidateList.this.width);
+            setHeight(rowButton.height());
+            setWidth(rowButton.width());
         }
 
         public boolean selected() { return getSlotIndex() == installedSlot; }

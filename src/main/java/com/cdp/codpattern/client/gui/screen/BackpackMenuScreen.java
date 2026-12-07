@@ -8,6 +8,7 @@ import com.cdp.codpattern.client.gui.screen.backpack.BackpackCanvasScreen;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackContextMenuCoordinator;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.cdp.codpattern.compat.tacz.TaczGatewayProvider;
 import com.cdp.codpattern.config.backpack.BackpackClientCache;
 import com.cdp.codpattern.config.backpack.BackpackConfig;
@@ -25,6 +26,7 @@ import net.minecraft.client.InputType;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -44,6 +46,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     private static final int REFIT_PADDING = 6;
     private static final int REFIT_ICON_WIDTH = 12;
     private static final int REFIT_GAP = 6;
+    private static final int REFIT_HEIGHT = 27;
     private static final int TRANSITION_MS = 200;
     private static final float READ_ONLY_OPACITY = 0.64f;
     private static final int READ_ONLY_INK = 0xFFC2CCC7;
@@ -65,12 +68,13 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     private Button editButton;
     private Button createButton;
     private Button refitButton;
+    private int refitSlotWidth;
     private Button backButton;
     private double lastX, lastY;
     private boolean keyboardFocus;
     private boolean requestedData;
     private int pendingNewId;
-    private int scrollOffset, pageHeight;
+    private int scrollOffset, pageHeight, footerTop;
     private int margin, gap, titleY, headingY, rowsY, bagWidth, gearX, gearWidth, editWidth;
     private int stageX, stageY, stageWidth, stageHeight, captionY;
 
@@ -160,7 +164,8 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         gearX = margin + bagWidth + gap;
         editWidth = Mth.clamp(Math.round(bagWidth * .23f), px(22), px(32));
         var backBounds = BackNavigation.bounds(canvasWidth, canvasHeight);
-        int footerSpace = editing ? canvasHeight - backBounds.top() + px(4) : 9;
+        footerTop = backBounds.top();
+        int footerSpace = editing ? canvasHeight - footerTop + px(4) : 9;
         int bottom = rowsY;
         if (data != null) {
             int bagBottom = addBags();
@@ -179,10 +184,10 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         captionY = stageTop + stageArea * 93 / 100 - captionHeight();
 
         if (editing && !slotButtons.isEmpty()) {
-            backButton = addWidget(BackNavigation.button(backBounds, this::onClose));
-            int w = refitWidth();
-            int h = 27;
-            refitButton = addRenderableWidget(BackpackUi.button(0, 0, w, h, label("refit"), this::openRefit, this::drawRefit));
+            backButton = addWidget(BackNavigation.loadoutButton(backBounds, this::onClose));
+            refitSlotWidth = refitWidth();
+            refitButton = addRenderableWidget(insetButton(0, 0, refitSlotWidth, REFIT_HEIGHT,
+                    label("refit"), this::openRefit, this::drawRefit));
         }
         scrollTo(previousScroll);
         if (minecraft.getLastInputType().isKeyboard()) {
@@ -200,40 +205,46 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         return Math.max(lineHeight(1f) + 6, textWidth(REFIT_KEY, 1f) + 8);
     }
 
+    private static void placeButton(Button button, ScreenRectangle frame) {
+        button.setPosition(frame.left(), frame.top());
+        button.setWidth(frame.width());
+        button.setHeight(frame.height());
+    }
+
     private int addBags() {
         int h = bagRowHeight();
         int y = rowsY;
         for (int id : data.getBackpacks_MAP().keySet().stream().sorted().toList()) {
             Component name = BackpackNameHelper.displayNameComponent(data.getBackpacks_MAP().get(id), id);
             Component number = Component.literal(String.format(Locale.ROOT, "%02d", id));
-            Button button = BackpackUi.button(margin, y, bagWidth, h, name, () -> selectAndClose(id),
+            Button button = insetButton(margin, y, bagWidth, h, name, () -> selectAndClose(id),
                     (g, b) -> drawBag(g, b, id, number));
             button.active = !editing;
             bagButtons.put(id, addRenderableWidget(button));
             y += h + px(2);
         }
         if (!editing) {
-            editButton = addRenderableWidget(BackpackUi.button(margin + bagWidth - editWidth, rowsY, editWidth,
+            editButton = addRenderableWidget(insetButton(margin + bagWidth - editWidth, rowsY, editWidth,
                     h, label("edit"), () -> edit(editOwner), (g, b) -> {
                         int x = b.getX(), top = b.getY();
                         boolean hot = highlighted(b);
-                        BackpackUi.horizontalGradient(g, x, top, editWidth, h, hot ? 0xFF27342C : 0xFF222C26,
+                        BackpackUi.horizontalGradient(g, x, top, b.getWidth(), b.getHeight(), hot ? 0xFF27342C : 0xFF222C26,
                                 hot ? 0xFF384A3E : 0xFF303D33);
-                        g.renderOutline(x, top, editWidth, h, hot ? 0xFFC6ED83 : 0xFF6D7E69);
-                        centered(g, b.getMessage(), b, hot ? 0xFFFFFFFF : 0xFFE3E9DD);
+                        g.renderOutline(x, top, b.getWidth(), b.getHeight(), hot ? 0xFFC6ED83 : 0xFF6D7E69);
+                        centered(g, b.getMessage(), b, editWidth, hot ? 0xFFFFFFFF : 0xFFE3E9DD);
                     }));
         }
         if (data.getBackpackCount() < BackpackConfig.MAX_BACKPACKS) {
             var create = label("create");
-            createButton = addRenderableWidget(BackpackUi.button(margin, y + px(3), bagWidth, px(21), create, this::createBag,
+            createButton = addRenderableWidget(insetButton(margin, y + px(3), bagWidth, px(21), create, this::createBag,
                     (g, b) -> {
                         int top = b.getY();
                         boolean hot = b.active && highlighted(b);
                         int markInk = b.active ? ACCENT : readOnly(READ_ONLY_INK);
-                        if (hot) actionFace(g, margin, top, bagWidth, b.getHeight(), false, true);
+                        if (hot) actionFace(g, b.getX(), top, b.getWidth(), b.getHeight(), false, true);
                         int line = 0x3BACBBB0;
-                        g.fill(margin, top, margin + bagWidth, top + 1, b.active ? line : readOnly(line));
-                        if (compactBags()) centered(g, CREATE_MARK, b, markInk);
+                        g.fill(b.getX(), top, b.getX() + b.getWidth(), top + 1, b.active ? line : readOnly(line));
+                        if (compactBags()) centered(g, CREATE_MARK, b, bagWidth, markInk);
                         else {
                             int textY = top + (b.getHeight() - lineHeight(1f)) / 2;
                             int nameInset = bagWidth > px(110) ? px(27) : px(19);
@@ -255,7 +266,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             int h = loadoutCardHeight(slot);
             int w = loadoutCardWidth(gearWidth, slot);
             int x = slot == BackpackSlot.ITEM2 ? gearX + w + LOADOUT_CARD_GAP : gearX;
-            Button b = BackpackUi.button(x, y, w, h, slotLabel(slot), () -> pick(slot),
+            Button b = insetButton(x, y, w, h, slotLabel(slot), () -> pick(slot),
                     (g, widget) -> drawSlot(g, widget, slot));
             b.active = editing;
             slotButtons.put(slot, addRenderableWidget(b));
@@ -347,14 +358,11 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         rowsY = top;
         int y = top;
         for (Button button : bagButtons.values()) {
-            button.setWidth(width);
-            button.setHeight(rowHeight);
-            button.setY(y);
+            placeButton(button, LoadoutScale.buttonBounds(margin, y, width, rowHeight));
             y += rowHeight + px(2);
         }
         if (createButton != null) {
-            createButton.setWidth(width);
-            createButton.setY(y + px(3));
+            placeButton(createButton, LoadoutScale.buttonBounds(margin, y + px(3), width, px(21)));
         }
         for (Button button : slotButtons.values()) {
             button.setPosition(button.getX() + dx, button.getY() + dy);
@@ -420,10 +428,11 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
                 AttachmentConfigButton.open(bagId, previewSlot.key(), id, this));
     }
 
-    private void centered(GuiGraphics g, Component name, Button b, int color) {
-        int x = b.getX() + Math.max(0, (b.getWidth() - textWidth(name, 1f)) / 2);
+    private void centered(GuiGraphics g, Component name, Button b, int slotWidth, int color) {
+        int left = b.getX() - (slotWidth - b.getWidth()) / 2;
+        int x = left + Math.max(0, (slotWidth - textWidth(name, 1f)) / 2);
         int y = b.getY() + (b.getHeight() - lineHeight(1f)) / 2;
-        text(g, name, x, y, b.getX() + b.getWidth() - x, 1f, color);
+        text(g, name, x, y, left + slotWidth - x, 1f, color);
     }
 
     private boolean highlighted(Button b) {
@@ -451,16 +460,16 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             secondaryInk = readOnly(READ_ONLY_INK);
         }
         if (compactBags()) {
-            centered(g, number, b, ink);
+            centered(g, number, b, bagWidth, ink);
             return;
         }
-        int left = x + px(8);
+        int left = margin + px(8);
         float nameScale = 1.12f;
         if (bagWidth > px(110)) {
             text(g, number, left, y + (h - lineHeight(1f)) / 2, px(17), 1f, secondaryInk);
-            left = x + px(27);
+            left = margin + px(27);
         }
-        int remaining = x + bagWidth - editWidth - px(3) - left;
+        int remaining = margin + bagWidth - editWidth - px(3) - left;
         int nameHeight = lineHeight(nameScale);
         int statusHeight = deployed ? lineHeight(1f) + px(1) : 0;
         int top = y + (h - nameHeight - statusHeight) / 2;
@@ -469,14 +478,19 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     }
 
     private void drawSlot(GuiGraphics g, Button b, BackpackSlot slot) {
-        int x = b.getX(), y = b.getY(), h = b.getHeight(), w = b.getWidth();
+        var frame = b.getRectangle();
+        int w = loadoutCardWidth(gearWidth, slot), h = loadoutCardHeight(slot);
+        // Artwork and labels keep their layout slot as the hover and click frame contracts.
+        int x = frame.left() - (w - frame.width()) / 2;
+        int y = frame.top() - (h - frame.height()) / 2;
         ItemStack stack = equipment.get(slot);
         Component name = BackpackEquipmentRenderer.displayName(stack);
         boolean current = editing && previewSlot == slot;
-        if (editing) row(g, x, y, w, h, slot, 0, current);
-        else readOnlySlot(g, x, y, w, h, slot);
+        if (editing) row(g, frame.left(), frame.top(), frame.width(), frame.height(), slot, 0, current);
+        else readOnlySlot(g, frame.left(), frame.top(), frame.width(), frame.height(), slot);
         int padX = 8;
-        int padY = slot.isEquipmentSlot() ? 3 : 5;
+        int artPadding = 5;
+        int padY = slot == BackpackSlot.MELEE ? artPadding : 3;
         int left = x + padX, baselineBottom = y + h - padY;
         float nameScale = w < px(75) ? 1f : 1.12f;
         Component role = slotLabel(slot);
@@ -497,7 +511,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             return;
         }
         int nameY = baselineBottom - lineHeight(nameScale);
-        int labelBand = padY + lineHeight(nameScale) + px(1);
+        int labelBand = artPadding + lineHeight(nameScale) + px(1);
         if (slot == BackpackSlot.MELEE) {
             // A square item icon can extend beside short labels without covering them.
             int marginY = Math.round(h * .16f);
@@ -506,7 +520,9 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
                 labelBand = Math.min(labelBand, marginY);
             }
         }
-        BackpackEquipmentRenderer.renderCardIcon(g, stack, x, y, w, h, 68, labelBand);
+        int artHeight = slot.isGunSlot() ? WEAPON_ART_CELL_HEIGHT : h;
+        int artTop = y + (h - artHeight) / 2;
+        BackpackEquipmentRenderer.renderCardIcon(g, stack, x, artTop, w, artHeight, 68, labelBand);
         text(g, role, left, y + padY, w - 2 * padX, 1f, roleInk);
         Component type = slot.isGunSlot() ? BackpackEquipmentRenderer.category(stack) : Component.empty();
         if (!type.getString().isBlank()) {
@@ -525,7 +541,8 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         g.renderOutline(x, y, w, h, hot ? 0xFFFFE3B0 : 0xFF78837B);
         if (keyboardFocus && b.isFocused()) g.renderOutline(x + 2, y + 2, w - 4, h - 4, 0xFF655034);
 
-        int iconX = x + REFIT_PADDING, midY = y + h / 2;
+        int slotLeft = x - (refitSlotWidth - w) / 2;
+        int iconX = slotLeft + REFIT_PADDING, midY = y + h / 2;
         int iconInk = hot ? 0xFF443424 : 0xFFE5C088;
         // Two adjustment sliders on the canvas pixel grid.
         g.fill(iconX, midY - 3, iconX + REFIT_ICON_WIDTH, midY - 2, iconInk);
@@ -534,7 +551,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         g.fill(iconX + 8, midY + 1, iconX + 10, midY + 6, iconInk);
 
         int keyW = refitKeyWidth(), keyH = lineHeight(1f) + 6;
-        int keyX = x + w - REFIT_PADDING - keyW;
+        int keyX = slotLeft + refitSlotWidth - REFIT_PADDING - keyW;
         int labelX = iconX + REFIT_ICON_WIDTH + REFIT_GAP;
         text(g, b.getMessage(), labelX, y + (h - lineHeight(1f)) / 2,
                 keyX - REFIT_GAP - labelX, 1f, hot ? 0xFF211E19 : INK);
@@ -586,29 +603,32 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     }
 
     private boolean inRefitHoverArea(BackpackSlot slot, Button card, double x, double y) {
-        // Split the gap between rows so the two gun targets never overlap.
-        int above = slot == BackpackSlot.PRIMARY ? gap / 2 : LOADOUT_CARD_GAP / 2;
-        int below = LOADOUT_CARD_GAP - LOADOUT_CARD_GAP / 2;
-        int buttonRight = card.getX() + card.getWidth() + gap + refitButton.getWidth();
-        return x >= card.getX() - gap / 2 && x < buttonRight + gap
-                && y >= card.getY() - above && y < card.getY() + card.getHeight() + below
-                && canRefit(slot);
+        if (!canRefit(slot)) return false;
+        var action = refitBounds(slot, card);
+        // Keep the path from the gun to its action traversable without activating the adjacent margins.
+        return x >= card.getX() + card.getWidth() && x < action.right()
+                && y >= action.top() && y < action.bottom();
+    }
+
+    private ScreenRectangle refitBounds(BackpackSlot slot, Button card) {
+        int top = card.getY() - (loadoutCardHeight(slot) - card.getHeight()) / 2;
+        return LoadoutScale.buttonBounds(gearX + gearWidth + gap, top, refitSlotWidth, REFIT_HEIGHT);
     }
 
     private void positionActions() {
         if (editButton != null) {
             Button owner = bagButtons.get(editOwner);
             editButton.visible = owner != null;
-            if (owner != null) editButton.setY(owner.getY());
+            if (owner != null) {
+                editButton.setPosition(owner.getX() + owner.getWidth() - editButton.getWidth(), owner.getY());
+            }
         }
         if (refitButton != null) {
             boolean focused = keyboardFocus && (getFocused() == slotButtons.get(previewSlot) || getFocused() == refitButton);
             refitButton.visible = !isTransitioning() && (overGunCard || focused) && canRefit(previewSlot);
             if (refitButton.visible) {
                 Button owner = slotButtons.get(previewSlot);
-                int x = owner.getX() + owner.getWidth() + gap;
-                int y = owner.getY();
-                refitButton.setPosition(x, y);
+                placeButton(refitButton, refitBounds(previewSlot, owner));
             }
         }
     }
@@ -705,7 +725,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     }
 
     private int contentBottom() {
-        return backButton == null ? canvasHeight : backButton.getY() - px(4);
+        return backButton == null ? canvasHeight : footerTop - px(4);
     }
 
     private void reveal(AbstractWidget b) {

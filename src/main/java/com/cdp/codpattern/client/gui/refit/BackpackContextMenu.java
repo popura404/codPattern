@@ -1,12 +1,14 @@
 package com.cdp.codpattern.client.gui.refit;
 
 import com.cdp.codpattern.client.gui.CodTheme;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import org.jetbrains.annotations.NotNull;
@@ -151,9 +153,10 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
 
             // 悬停背景
             if (isHovered) {
-                graphics.fill(x + padding, itemY, x + width - padding, itemY + itemHeight, CodTheme.MENU_ITEM_HOVER);
+                var bounds = itemBounds(i);
+                graphics.fill(bounds.left(), bounds.top(), bounds.right(), bounds.bottom(), CodTheme.MENU_ITEM_HOVER);
                 // 左侧高亮条
-                graphics.fill(x + padding, itemY, x + padding + 2, itemY + itemHeight,
+                graphics.fill(bounds.left(), bounds.top(), bounds.left() + 2, bounds.bottom(),
                         CodTheme.MENU_ITEM_HOVER_BAR);
             }
 
@@ -186,9 +189,8 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
             return;
         }
 
-        int relativeY = mouseY - y - menuPadding();
-        int index = relativeY / menuItemHeight();
-        if (index >= 0 && index < items.size()) {
+        int index = itemAt(mouseX, mouseY);
+        if (index >= 0) {
             if (hoveredIndex != index) {
                 // 切换到新的菜单项时播放音效
                 if (hoveredIndex != -1) {
@@ -200,6 +202,20 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
         } else {
             hoveredIndex = -1;
         }
+    }
+
+    private ScreenRectangle itemBounds(int index) {
+        int padding = menuPadding();
+        return LoadoutScale.buttonBounds(x + padding, y + padding + index * menuItemHeight(),
+                width - 2 * padding, menuItemHeight());
+    }
+
+    private int itemAt(double mouseX, double mouseY) {
+        int index = (int) Math.floor((mouseY - y - menuPadding()) / menuItemHeight());
+        if (index < 0 || index >= items.size()) return -1;
+        var bounds = itemBounds(index);
+        return mouseX >= bounds.left() && mouseX < bounds.right()
+                && mouseY >= bounds.top() && mouseY < bounds.bottom() ? index : -1;
     }
 
     private void playHoverSound() {
@@ -236,9 +252,10 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
         }
 
         // 左键点击菜单项
-        if (button == 0 && hoveredIndex >= 0 && hoveredIndex < items.size()) {
+        int index = itemAt(mouseX, mouseY);
+        if (button == 0 && index >= 0) {
             playClickSound();
-            MenuItem item = items.get(hoveredIndex);
+            MenuItem item = items.get(index);
             hide();
             if (item.action != null) {
                 item.action.run();

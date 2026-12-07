@@ -24,6 +24,8 @@ public final class BackpackUi {
     public static final int LOADOUT_MARGIN = 35;
     public static final int LOADOUT_COLUMN_GAP = 12;
     public static final int LOADOUT_CARD_GAP = 3;
+    /** Reference height for equipment artwork, independent of the surrounding button. */
+    public static final int WEAPON_ART_CELL_HEIGHT = 90;
     public static final int INK = 0xFFF1F3EE;
     public static final int MUTED = 0xFFB3BEB8;
     public static final int ACCENT = TdmClientModePresentations.TEAM_DEATHMATCH_ACCENT_COLOR;
@@ -212,7 +214,7 @@ public final class BackpackUi {
 
     public static int loadoutCardHeight(BackpackSlot slot) {
         return switch (slot) {
-            case PRIMARY, SECONDARY -> 90;
+            case PRIMARY, SECONDARY -> 74;
             case MELEE -> 71;
             case ITEM1, ITEM2 -> 48;
         };
@@ -319,6 +321,11 @@ public final class BackpackUi {
 
     public static Button button(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
         return new PaintedButton(x, y, w, h, label, action, painter);
+    }
+
+    public static Button insetButton(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
+        var bounds = LoadoutScale.buttonBounds(x, y, w, h);
+        return button(bounds.left(), bounds.top(), bounds.width(), bounds.height(), label, action, painter);
     }
 
     private static final class PaintedButton extends Button {

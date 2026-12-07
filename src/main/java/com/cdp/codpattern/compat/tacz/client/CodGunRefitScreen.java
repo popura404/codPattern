@@ -52,10 +52,10 @@ public class CodGunRefitScreen extends GunRefitScreen {
             new RefitCandidateList(this::addWidget, this::removeWidget, this::setFocused, this::backToSlots);
     private final Map<AbstractWidget, Component> actions = new IdentityHashMap<>();
     private List<HSVSliderGroup.LaserColorSlider> sliders = List.of();
-    private int margin, headerY, listWidth, listY, headingY;
+    private int margin, headerY, listWidth, listY, headingY, rowHeight;
     private int statsX, statsY, statsWidth, statsHeight, statsScroll;
     private Button statsToggle, fireModeButton;
-    private float titleScale;
+    private float titleScale, fireModeTextScale;
     private boolean detailed;
     private int refreshTicks;
     private List<RefitStatsPanel.Row> statsRows = List.of();
@@ -106,23 +106,25 @@ public class CodGunRefitScreen extends GunRefitScreen {
         int available = backY - listY;
         int baseHeight = Mth.clamp((available - 20) / Math.max(8, categories.size()) - GAP, 10, 25);
         int maxSlotHeight = (available + GAP) / Math.max(1, categories.size()) - GAP;
-        int rowHeight = Math.max(1, Math.min(maxSlotHeight, Math.round(baseHeight * (compact ? 1.14f : 1.24f))));
+        rowHeight = Math.max(1, Math.min(maxSlotHeight, Math.round(baseHeight * (compact ? 1.14f : 1.24f))));
         boolean selectingSlot = type == AttachmentType.NONE;
         for (int i = 0; i < categories.size(); i++) {
             var tab = categories.get(i);
             tab.visible = selectingSlot;
             tab.setMessage(RefitSlotPainter.categoryName(tab.getType()));
-            position(tab, margin, listY + i * (rowHeight + GAP), listWidth, rowHeight);
+            var bounds = cardColumn.nativeButtonBounds(listY + i * (rowHeight + GAP), rowHeight);
+            position(tab, bounds.left(), bounds.top(), bounds.width(), bounds.height());
         }
         if (!selectingSlot) {
-            addRenderableWidget(BackpackUi.button(margin, headingY - 2, listWidth, listY - headingY,
+            var header = cardColumn.nativeButtonBounds(headingY - 2, listY - headingY);
+            addRenderableWidget(BackpackUi.button(header.left(), header.top(), header.width(), header.height(),
                     BACK_TO_SLOTS, this::backToSlots, (g, b) -> paintSlotHeader(g, b, type)));
         }
 
         var nativeUnloads = widgets(RefitUnloadButton.class);
         var unload = nativeUnloads.stream().filter(button -> button.active && button.visible).findFirst().orElse(null);
         nativeUnloads.forEach(this::removeWidget);
-        candidateList.layout(margin, listY, listWidth, backY - GAP, rowHeight,
+        candidateList.layout(cardColumn, listY, backY - GAP, rowHeight,
                 minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem(), unload);
         for (var button : widgets(FlatColorButton.class)) {
             if (button.getMessage().equals(Component.translatable("gui.tacz.gun_refit.property_diagrams.show"))
@@ -150,7 +152,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
             int w = Math.min(120, width / 4);
             position(sliders.get(i), width - margin - w, headerY + i * 18, w, 16);
         }
-        addRenderableWidget(BackNavigation.button(BackNavigation.bounds(width, height), this::onClose));
+        addRenderableWidget(BackNavigation.loadoutButton(BackNavigation.bounds(width, height), this::onClose));
     }
 
     private void backToSlots() {
@@ -188,7 +190,8 @@ public class CodGunRefitScreen extends GunRefitScreen {
         int bottom = belowTitle ? height - Math.max(1, gap / 2) : caption.bottom();
         int toggleY = bottom - buttonHeight;
         int toggleWidth = Math.min(buttonWidth, width - margin - statsX);
-        position(statsToggle, statsX, toggleY, toggleWidth, buttonHeight);
+        int fireX = statsX + toggleWidth + gap;
+        positionButton(statsToggle, statsX, toggleY, toggleWidth, buttonHeight);
         statsToggle.setMessage(detailed ? COLLAPSE : EXPAND);
         int bodyBottom = toggleY - GAP;
         int modelClearY = model.bottom() + gap;
@@ -204,8 +207,10 @@ public class CodGunRefitScreen extends GunRefitScreen {
                 : Math.max(1, Math.min(Math.round(35 * scale), bodyBottom - modelClearY));
         statsY = bodyBottom - statsHeight;
         fireModeButton.visible = detailed;
-        int fireX = statsToggle.getX() + toggleWidth + gap;
-        position(fireModeButton, fireX, toggleY, Math.max(1, Math.min(right - fireX, Math.round(120 * scale))), buttonHeight);
+        int fireWidth = Math.max(1, Math.min(right - fireX, Math.round(120 * scale)));
+        fireModeTextScale = Math.min(.85f, Math.min((fireWidth - 2f) / Math.max(1, BackpackUi.textWidth(fireModeButton.getMessage(), 1f)),
+                (buttonHeight - 2f) / BackpackUi.lineHeight(1f)));
+        positionButton(fireModeButton, fireX, toggleY, fireWidth, buttonHeight);
     }
 
     private void paintStatsToggle(GuiGraphics g, Button button) {
@@ -313,6 +318,11 @@ public class CodGunRefitScreen extends GunRefitScreen {
         widget.setHeight(h);
     }
 
+    private static void positionButton(AbstractWidget widget, int x, int y, int width, int height) {
+        var bounds = LoadoutScale.buttonBounds(x, y, width, height);
+        position(widget, bounds.left(), bounds.top(), bounds.width(), bounds.height());
+    }
+
     @Override
     public void render(@NotNull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         BackpackUi.background(g, width, height);
@@ -359,7 +369,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
         for (Renderable child : renderables) {
             if (child instanceof AbstractWidget w && !w.visible) continue;
             if (child instanceof GunAttachmentSlot slot) {
-                RefitSlotPainter.category(g, slot, gun, slot.isMouseOver(mouseX, mouseY));
+                RefitSlotPainter.category(g, slot, gun, rowHeight, slot.isMouseOver(mouseX, mouseY));
             } else if (child instanceof AbstractWidget w && actions.containsKey(w)) {
                 paintAction(g, w, mouseX, mouseY);
             } else {
@@ -372,10 +382,10 @@ public class CodGunRefitScreen extends GunRefitScreen {
         int x = w.getX(), y = w.getY(), width = w.getWidth(), height = w.getHeight();
         boolean hot = w.isMouseOver(mouseX, mouseY) || (w.isFocused() && minecraft.getLastInputType().isKeyboard());
         BackpackUi.actionFace(g, x, y, width, height, false, hot);
+        if (width <= 2 || fireModeTextScale <= 0) return;
         Component label = actions.get(w);
-        float scale = Math.min(.85f, Math.min((width - 2f) / BackpackUi.textWidth(label, 1f),
-                (height - 2f) / BackpackUi.lineHeight(1f)));
-        int textWidth = BackpackUi.textWidth(label, scale);
+        float scale = fireModeTextScale;
+        int textWidth = Math.min(width - 2, BackpackUi.textWidth(label, scale));
         BackpackUi.text(g, label, x + (width - textWidth) / 2, y + (height - BackpackUi.lineHeight(scale)) / 2,
                 textWidth, scale, BackpackUi.INK);
     }

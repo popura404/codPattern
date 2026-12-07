@@ -29,37 +29,40 @@ final class RefitSlotPainter {
         return Component.translatable("tooltip.tacz.attachment." + type.name().toLowerCase(Locale.ROOT));
     }
 
-    static void category(GuiGraphics g, GunAttachmentSlot slot, ItemStack gun, boolean highlight) {
+    static void category(GuiGraphics g, GunAttachmentSlot slot, ItemStack gun, int rowHeight, boolean highlight) {
         AttachmentType type = slot.getType();
         boolean available = slot.active && slot.isAllow();
         boolean selected = available && type == RefitTransform.getCurrentTransformType();
-        paint(g, slot, slot.getAttachmentItem(), gun, type, available, selected, highlight);
+        paint(g, slot, slot.getAttachmentItem(), gun, type, rowHeight, available, selected, highlight);
     }
 
-    static void candidate(GuiGraphics g, InventoryAttachmentSlot slot, ItemStack stack, boolean selected, boolean highlight) {
+    static void candidate(GuiGraphics g, InventoryAttachmentSlot slot, ItemStack stack, int rowHeight, boolean selected, boolean highlight) {
         IAttachment attachment = IAttachment.getIAttachmentOrNull(stack);
         boolean available = slot.active && attachment != null;
-        paint(g, slot, stack, ItemStack.EMPTY, null, available, selected, highlight);
+        paint(g, slot, stack, ItemStack.EMPTY, null, rowHeight, available, selected, highlight);
     }
 
-    static void noAttachment(GuiGraphics g, Button row, boolean selected, boolean highlight) {
-        paint(g, row, ItemStack.EMPTY, ItemStack.EMPTY, null, true, selected, highlight);
+    static void noAttachment(GuiGraphics g, Button row, int rowHeight, boolean selected, boolean highlight) {
+        paint(g, row, ItemStack.EMPTY, ItemStack.EMPTY, null, rowHeight, true, selected, highlight);
     }
 
     private static void paint(GuiGraphics g, Button slot, ItemStack icon, ItemStack gun, AttachmentType type,
-                              boolean available, boolean selected, boolean highlight) {
+                              int rowHeight, boolean available, boolean selected, boolean highlight) {
         var column = WeaponCatalog.NativeCardColumn.current();
-        int x = column.canvas().left();
-        int width = column.canvas().width();
-        int height = Math.max(1, Math.round(slot.getHeight() / column.scale()));
+        var frame = column.buttonFrame(0, rowHeight);
+        int width = frame.width();
+        int height = Math.max(1, Math.round(rowHeight / column.scale()));
         var pose = g.pose();
         pose.pushPose();
         try {
-            pose.translate(0, slot.getY(), 0);
-            pose.last().pose().scale(column.scale(), slot.getHeight() / (float) height, 1);
-            paintFace(g, slot, x, width, height, available, selected, highlight);
+            // Draw the exact picker width. The native hit box encloses these fractional X edges.
+            pose.translate(frame.left() * column.scale(), slot.getY(), 0);
+            pose.last().pose().scale(column.scale(), 1, 1);
+            paintFace(g, slot, width, available, selected, highlight);
+            pose.translate(0, (slot.getHeight() - rowHeight) * .5f, 0);
+            pose.last().pose().scale(1, rowHeight / (float) height, 1);
             int size = Math.min(Math.max(1, height - 2), Mth.clamp(Math.round(height * .6f), 12, 26));
-            int iconX = x + SIDE_INSET, iconY = (height - size) / 2;
+            int iconX = SIDE_INSET, iconY = (height - size) / 2;
             if (type != null) g.fill(iconX - 1, iconY - 1, iconX + size + 1, iconY + size + 1, 0xFF223438);
             if (!icon.isEmpty()) drawItem(g, icon, iconX, iconY, size);
             else if (type != null) drawCategoryIcon(g, gun, type, iconX, iconY, size, available);
@@ -70,10 +73,11 @@ final class RefitSlotPainter {
             }
 
             int nameX = iconX + size + ICON_GAP;
-            int nameWidth = x + width - SIDE_INSET - nameX;
+            int nameWidth = width - SIDE_INSET - nameX;
+            int slotNameWidth = column.canvas().width() - SIDE_INSET - nameX;
             Component name = slot.getMessage();
             float ideal = Mth.clamp(height / 27f, 1f, 1.28f);
-            float nameScale = Mth.clamp(nameWidth / (float) Math.max(1, BackpackUi.textWidth(name, 1f)), .82f, ideal);
+            float nameScale = Mth.clamp(slotNameWidth / (float) Math.max(1, BackpackUi.textWidth(name, 1f)), .82f, ideal);
             float scale = Math.min(nameScale, Math.max(1, height - 2) / (float) BackpackUi.lineHeight(1f));
             int color = selected ? BackpackUi.PRIMARY_INK : available ? BackpackUi.INK : MUTED_INK;
             BackpackUi.text(g, name, nameX, (height - BackpackUi.lineHeight(scale)) / 2, nameWidth, scale, color);
@@ -82,9 +86,8 @@ final class RefitSlotPainter {
         }
     }
 
-    private static void paintFace(GuiGraphics g, Button slot, int x, int width, int height,
-                                  boolean available, boolean selected, boolean highlight) {
-        int y = 0;
+    private static void paintFace(GuiGraphics g, Button slot, int width, boolean available, boolean selected, boolean highlight) {
+        int x = 0, y = 0, height = slot.getHeight();
         if (selected) {
             BackpackUi.horizontalGradient(g, x, y, width, height, 0xFFA5D8CF, 0xFF82BFB8);
             int inset = Math.min(4, height / 3);

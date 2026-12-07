@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui;
 
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -26,22 +27,38 @@ public final class BackNavigation {
     }
 
     public static Button button(ScreenRectangle bounds, Runnable action) {
+        return button(bounds, bounds, action);
+    }
+
+    public static Button loadoutButton(ScreenRectangle cell, Runnable action) {
+        return button(cell, LoadoutScale.buttonBounds(cell.left(), cell.top(), cell.width(), cell.height()), action);
+    }
+
+    private static Button button(ScreenRectangle cell, ScreenRectangle bounds, Runnable action) {
         return BackpackUi.button(bounds.left(), bounds.top(), bounds.width(), bounds.height(), LABEL, action,
-                (g, b) -> draw(g, bounds, b.isHovered() || (b.isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard())));
+                (g, b) -> draw(g, cell, bounds, b.isHovered() || (b.isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard())));
     }
 
     public static void draw(GuiGraphics g, ScreenRectangle bounds, boolean highlighted) {
+        draw(g, bounds, bounds, highlighted);
+    }
+
+    private static void draw(GuiGraphics g, ScreenRectangle cell, ScreenRectangle bounds, boolean highlighted) {
         int keyWidth = BackpackUi.textWidth(ESC, 1f) + 8;
-        int labelX = keyWidth + 5;
         int width = contentWidth();
+        float scaleX = cell.width() / (float) width;
+        float scaleY = cell.height() / (float) HEIGHT;
+        int dx = Math.round((bounds.left() - cell.left()) / scaleX);
+        int dy = Math.round((bounds.top() - cell.top()) / scaleY);
+        int labelX = keyWidth + 5 - dx;
         int color = highlighted ? BackpackUi.INK : 0xFFC1C9C7;
         g.pose().pushPose();
-        g.pose().translate(bounds.left(), bounds.top(), 0);
-        g.pose().scale(bounds.width() / (float) width, bounds.height() / (float) HEIGHT, 1);
-        KeycapRenderer.draw(g, Minecraft.getInstance().font, ESC, 0, 0, keyWidth, HEIGHT,
+        g.pose().translate(cell.left(), cell.top(), 0);
+        g.pose().scale(scaleX, scaleY, 1);
+        KeycapRenderer.draw(g, Minecraft.getInstance().font, ESC, dx, dy, keyWidth - dx, HEIGHT - 2 * dy,
                 BackpackUi.BODY_SCALE, color, highlighted ? BackpackUi.ACCENT : 0xFF788B89);
         BackpackUi.text(g, LABEL, labelX, (HEIGHT - BackpackUi.lineHeight(1f)) / 2,
-                width - labelX, 1f, color);
+                width - dx - labelX, 1f, color);
         g.pose().popPose();
     }
 }
