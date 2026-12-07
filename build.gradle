@@ -37,6 +37,9 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
+jarJar.enable()
+def modernUiRevision = "${minecraft_version}-${modernui_version}"
+
 println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
 minecraft {
 
@@ -87,6 +90,19 @@ mixin {
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 repositories {
+    // JarJar needs the signed player distribution. Upstream's development Maven
+    // artifact omits the libraries that are present in the universal JAR.
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'ModernUIRelease'
+                url = 'https://cdn.modrinth.com/data/3sjzyvGR/versions/6ksT8CWg/'
+                patternLayout { artifact '[artifact]-[revision]-universal.[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule 'icyllis.modernui', 'ModernUI-Forge' }
+    }
     maven {
         name = "Curse Maven"
         url = "https://www.cursemaven.com"
@@ -113,6 +129,10 @@ def withLrTactical = (findProperty('withLrTactical') ?: 'false').toString().toBo
 def withTaczAddon = (findProperty('withTaczAddon') ?: (!dedicatedServerRunRequested).toString()).toString().toBoolean()
 
 dependencies {
+    jarJar("icyllis.modernui:ModernUI-Forge:${modernUiRevision}") {
+        jarJar.ranged(it, "[${modernUiRevision}]")
+        transitive = false
+    }
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     implementation fg.deobf("curse.maven:timeless-and-classics-zero-1028108:6654541-sources-6654543")
     compileOnly fg.deobf("maven.modrinth:lr-tactical:0.3.0")
@@ -138,6 +158,7 @@ tasks.named('processResources', ProcessResources).configure {
             loader_version_range: loader_version_range,
             mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version,
             mod_authors: mod_authors, mod_description: mod_description,
+            modernui_version: modernui_version,
     ]
     inputs.properties replaceProperties
 
@@ -196,6 +217,7 @@ if (withDirectionFixture) {
 }
 
 tasks.named('jar', Jar).configure {
+    archiveClassifier.set('slim')
     manifest {
         attributes([
                 'Specification-Title'     : mod_id,
@@ -211,10 +233,15 @@ tasks.named('jar', Jar).configure {
     finalizedBy 'reobfJar'
 }
 
+tasks.named('jarJar').configure {
+    archiveClassifier.set('')
+    finalizedBy 'reobfJarJar'
+}
+
 publishing {
     publications {
         register('mavenJava', MavenPublication) {
-            artifact jar
+            artifact(tasks.named('jarJar')) { builtBy 'reobfJarJar' }
         }
     }
     repositories {

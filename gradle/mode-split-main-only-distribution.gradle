@@ -1,10 +1,12 @@
-import java.util.zip.ZipFile
+import java.util.jar.JarFile
+import java.security.MessageDigest
+import groovy.json.JsonSlurper
 
 // This script deliberately has no addon project references.  It is loaded
 // for every root build, including a checkout where the addon does not exist.
 def mainOnlyDistributionRoot = layout.buildDirectory.dir(
         "distributions/codpattern-main-${project.version}")
-def mainOnlyReobfJar = layout.buildDirectory.file('reobfJar/output.jar')
+def mainOnlyReobfJar = tasks.named('jarJar', Jar).flatMap { it.archiveFile }
 def mainOnlyArtifactName = "codpattern-${project.version}.jar"
 
 def normalizeMainOnlyModsDir = { Object rawValue ->
@@ -23,11 +25,15 @@ def validateMainOnlyJar = { File artifact, String label ->
     if (!artifact.isFile() || artifact.length() == 0L) {
         throw new GradleException("${label} is missing or empty: ${artifact}")
     }
-    ZipFile zip = new ZipFile(artifact)
+    JarFile zip = new JarFile(artifact)
     try {
         Set<String> entries = Collections.list(zip.entries())*.name.toSet()
         if (!entries.contains('META-INF/mods.toml')) {
             throw new GradleException("${label} is missing META-INF/mods.toml: ${artifact}")
+        }
+        if (zip.manifest?.mainAttributes?.getValue('MixinConfigs') != 'codpattern.mixins.json' ||
+                !entries.containsAll(['codpattern.mixins.json', 'codpattern.refmap.json'])) {
+            throw new GradleException("${label} is missing the CDP mixin configuration or refmap")
         }
         if (entries.any { entry ->
             entry.startsWith('com/cdp/codpattern/zombiesaddon/') ||
@@ -49,15 +55,33 @@ def validateMainOnlyJar = { File artifact, String label ->
         if (declaredModIds != ['codpattern']) {
             throw new GradleException("${label} does not contain only the codpattern mod metadata: ${artifact}")
         }
+        def metadata = zip.getEntry('META-INF/jarjar/metadata.json')
+        def libraries = metadata == null ? [] : zip.getInputStream(metadata).withCloseable {
+            new JsonSlurper().parse(it).jars
+        }
+        def mui = libraries.find { it.identifier.group == 'icyllis.modernui' && it.identifier.artifact == 'ModernUI-Forge' }
+        String revision = "${minecraft_version}-${modernui_version}"
+        if (libraries.size() != 1 || mui?.version?.artifactVersion != revision || mui.version.range != "[${revision}]") {
+            throw new GradleException("${label} must embed only the expected Modern UI release: ${libraries}")
+        }
+        def nested = zip.getEntry(mui.path)
+        def hash = nested == null ? null : zip.getInputStream(nested).withCloseable {
+            MessageDigest.getInstance('SHA-512').digest(it.readAllBytes()).encodeHex().toString()
+        }
+        if (hash != modernui_sha512) {
+            throw new GradleException("${label} does not contain the official Modern UI universal JAR")
+        }
     } finally {
         zip.close()
     }
 }
 
+tasks.named('check') { dependsOn 'verifyMainOnlyDistribution' }
+
 tasks.register('prepareMainOnlyDistribution', Sync) {
     group = 'distribution'
     description = 'Prepare a distribution containing only the reobfuscated main mod JAR.'
-    dependsOn tasks.named('reobfJar')
+    dependsOn 'reobfJarJar'
     from(mainOnlyReobfJar)
     into(mainOnlyDistributionRoot)
     rename { mainOnlyArtifactName }
@@ -68,6 +92,7 @@ tasks.register('verifyMainOnlyDistribution') {
     description = 'Verify the independent main-only distribution and its main mod JAR.'
     dependsOn tasks.named('prepareMainOnlyDistribution')
     inputs.file(mainOnlyReobfJar)
+    inputs.property('modernUiSha512', modernui_sha512)
     inputs.dir(mainOnlyDistributionRoot)
     doLast {
         File distribution = mainOnlyDistributionRoot.get().asFile

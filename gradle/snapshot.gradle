@@ -4,12 +4,12 @@
 // The local build date is captured once. Rebuilding on the same day replaces
 // that day's snapshot; snapshots from other days remain until clean is run.
 def snapshotDate = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
-def releaseJar = tasks.named('jar', Jar)
+def releaseJar = tasks.named('jarJar', Jar)
 
 tasks.register('buildSnapshot', Copy) {
     group = 'build'
     description = 'Build a reobfuscated snapshot JAR named <mod>-<version>-SNAPSHOT-yyyyMMdd.jar.'
-    dependsOn tasks.named('build'), 'reobfJar'
+    dependsOn tasks.named('build'), 'reobfJarJar'
     inputs.property('snapshotDate', snapshotDate)
 
     from releaseJar.flatMap { it.archiveFile }

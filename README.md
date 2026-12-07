@@ -12,6 +12,7 @@ COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 
 - 运行环境：Minecraft `1.20.1`、Java `17`、Forge；项目构建使用 Forge `47.4.0`。
 - 必需依赖：TaCZ `1.1.6+`。FPSM 兼容核心已内置，无需额外安装 `fpsmatch.jar`。
+- 本分支的正式 CDP.jar 内置 Forge 版 Modern UI `3.12.0.1`。保留原有 TaCZ，在 `mods/` 放入一个 CDP.jar 即可。运行 `gradlew verifyMainOnlyDistribution` 可生成并校验 `build/distributions/codpattern-main-<版本>/` 中的单包。
 - 地图目录：`<世界>/serverconfig/codpattern/maps/`。旧存储通过 `/cdp map migrate check`、`/cdp map migrate confirm` 手动迁移，完成后重启服务端或重新进入单人世界。
 
 - [项目功能、依赖与命令](docs/README.md)

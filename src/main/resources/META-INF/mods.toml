@@ -44,6 +44,14 @@ versionRange="[1.1.6,)"
 ordering="AFTER"
 side="BOTH"
 
+# The release embeds Modern UI. Source-only development runs can omit it.
+[[dependencies."${mod_id}"]]
+modId="modernui"
+mandatory=false
+versionRange="[${modernui_version}]"
+ordering="NONE"
+side="CLIENT"
+
 [[dependencies."${mod_id}"]]
 modId="lrtactical"
 mandatory=false
