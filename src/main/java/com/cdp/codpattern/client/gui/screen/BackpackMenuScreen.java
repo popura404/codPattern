@@ -266,9 +266,10 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         int y = rowsY;
         for (BackpackSlot slot : BackpackSlot.values()) {
             int h = loadoutCardHeight(slot);
-            int w = loadoutCardWidth(gearWidth, slot);
-            int x = slot == BackpackSlot.ITEM2 ? gearX + w + LOADOUT_CARD_GAP : gearX;
-            Button b = BackpackUi.cardButton(x, y, w, h, slotLabel(slot), () -> pick(slot),
+            var row = LoadoutScale.cardBounds(gearX, y, gearWidth, h);
+            int w = loadoutCardWidth(row.width(), slot);
+            int x = slot == BackpackSlot.ITEM2 ? row.right() - w : row.left();
+            Button b = BackpackUi.button(x, row.top(), w, row.height(), slotLabel(slot), () -> pick(slot),
                     (g, widget) -> drawSlot(g, widget, slot));
             b.active = editing;
             slotButtons.put(slot, addRenderableWidget(b));
