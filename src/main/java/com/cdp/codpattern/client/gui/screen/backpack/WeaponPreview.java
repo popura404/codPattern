@@ -96,15 +96,19 @@ public final class WeaponPreview {
 
     public static WeaponPreview layout(int width, int height, WeaponCatalog.Header header) {
         int margin = header.margin();
-        int x = margin + BackpackUi.loadoutColumnWidth(width) + Math.max(8, Math.round(width * .0125f));
-        int stageWidth = width - x - margin;
-        int stageTop = header.headingY();
-        int footer = BackNavigation.bounds(width, height).top();
-        int stageHeight = footer - stageTop;
+        // Keep the camera framing independent of the tighter margins around the visible UI.
+        int framingMargin = Math.round(width * .038f);
+        int stageWidth = width - 2 * framingMargin - BackpackUi.loadoutColumnWidth(width)
+                - Math.max(8, Math.round(width * .0125f));
+        int x = width - margin - stageWidth;
+        int referenceTop = Math.round(height * .035f) + header.headingY() - header.titleY();
+        int stageHeight = BackNavigation.bounds(width, height).top() - referenceTop;
+        int footer = BackNavigation.loadoutBounds(width, height).top();
         int captionY = footer - BackpackUi.captionHeight();
         int modelInset = Math.max(2, Math.round(stageWidth * .016f));
+        int stageTop = (header.headingY() + footer - stageHeight) / 2;
         int modelY = stageTop + Math.round(stageHeight * .04f);
-        int modelBottom = captionY - Math.max(6, Math.round(stageHeight * .045f));
+        int modelBottom = stageTop + stageHeight - BackpackUi.captionHeight() - Math.max(6, Math.round(stageHeight * .045f));
         var model = new ScreenRectangle(x + modelInset, modelY, stageWidth - 2 * modelInset, modelBottom - modelY);
         return new WeaponPreview(model, x, captionY, stageWidth);
     }

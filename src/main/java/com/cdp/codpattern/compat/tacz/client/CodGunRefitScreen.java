@@ -96,14 +96,16 @@ public class CodGunRefitScreen extends GunRefitScreen {
         sliders = widgets(HSVSliderGroup.LaserColorSlider.class);
         var cardColumn = WeaponCatalog.NativeCardColumn.current();
         margin = cardColumn.left();
-        headerY = Mth.clamp(height / 27, 8, 20);
+        headerY = BackpackUi.topMargin(height);
         boolean compact = height < 320;
         titleScale = compact ? 1.65f : 2.5f;
-        listWidth = cardColumn.width();
+        listWidth = cardColumn.nativeButtonBounds(0, 1).right() - margin;
         headingY = headerY + BackpackUi.lineHeight(titleScale) + (compact ? 10 : 16);
         listY = headingY + (compact ? 16 : 19);
-        int backY = BackNavigation.bounds(width, height).top();
-        int available = backY - listY;
+        var backBounds = BackNavigation.loadoutBounds(width, height);
+        // Anchor the list to the new edges while retaining the original density and thumbnail sizes.
+        int densityHeaderY = Mth.clamp(height / 27, 8, 20);
+        int available = BackNavigation.bounds(width, height).top() - densityHeaderY - (listY - headerY);
         int baseHeight = Mth.clamp((available - 20) / Math.max(8, categories.size()) - GAP, 10, 25);
         int maxSlotHeight = (available + GAP) / Math.max(1, categories.size()) - GAP;
         rowHeight = Math.max(1, Math.min(maxSlotHeight, Math.round(baseHeight * (compact ? 1.14f : 1.24f))));
@@ -124,7 +126,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
         var nativeUnloads = widgets(RefitUnloadButton.class);
         var unload = nativeUnloads.stream().filter(button -> button.active && button.visible).findFirst().orElse(null);
         nativeUnloads.forEach(this::removeWidget);
-        candidateList.layout(cardColumn, listY, backY - GAP, rowHeight,
+        candidateList.layout(cardColumn, listY, backBounds.top() - GAP, rowHeight,
                 minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem(), unload);
         for (var button : widgets(FlatColorButton.class)) {
             if (button.getMessage().equals(Component.translatable("gui.tacz.gun_refit.property_diagrams.show"))
@@ -152,7 +154,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
             int w = Math.min(120, width / 4);
             position(sliders.get(i), width - margin - w, headerY + i * 18, w, 16);
         }
-        addRenderableWidget(BackNavigation.loadoutButton(BackNavigation.bounds(width, height), this::onClose));
+        addRenderableWidget(BackNavigation.loadoutButton(backBounds, this::onClose));
     }
 
     private void backToSlots() {

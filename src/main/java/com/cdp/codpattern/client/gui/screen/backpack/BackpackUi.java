@@ -196,6 +196,14 @@ public final class BackpackUi {
         return referenceSize;
     }
 
+    public static int sideMargin(int width) {
+        return Math.round(width * .019f);
+    }
+
+    public static int topMargin(int height) {
+        return Math.round(height * .017f);
+    }
+
     /** Allow equal whole-pixel margins on both sides of a centered bitmap. */
     public static int centeredExtent(int target, int outer) {
         return target % 2 == outer % 2 ? target : target - 1;
@@ -325,6 +333,11 @@ public final class BackpackUi {
 
     public static Button insetButton(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
         var bounds = LoadoutScale.buttonBounds(x, y, w, h);
+        return button(bounds.left(), bounds.top(), bounds.width(), bounds.height(), label, action, painter);
+    }
+
+    public static Button cardButton(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
+        var bounds = LoadoutScale.cardBounds(x, y, w, h);
         return button(bounds.left(), bounds.top(), bounds.width(), bounds.height(), label, action, painter);
     }
 

@@ -17,6 +17,11 @@ public final class LoadoutScale {
         return new ScreenRectangle(x + dx, y + dy, width - 2 * dx, height - 2 * dy);
     }
 
+    public static ScreenRectangle cardBounds(int x, int y, int width, int height) {
+        var button = buttonBounds(x, y, width, height);
+        return new ScreenRectangle(button.left(), button.top(), Math.max(1, Math.round(button.width() * .93f)), button.height());
+    }
+
     public static double inset(double extent) {
         return extent * (1.0 - FACTOR) * 0.5;
     }

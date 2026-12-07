@@ -64,7 +64,7 @@ public final class WeaponCatalog {
 
     public record CardColumn(int left, int width) {
         public static CardColumn forCanvas(int width) {
-            return new CardColumn(Math.round(width * .038f),
+            return new CardColumn(BackpackUi.sideMargin(width),
                     BackpackUi.loadoutCardWidth(BackpackUi.loadoutColumnWidth(width), BackpackSlot.PRIMARY));
         }
     }
@@ -82,7 +82,7 @@ public final class WeaponCatalog {
 
         /** Shared horizontal button edges in picker canvas units. Refit rows supply their own native Y and height. */
         public ScreenRectangle buttonFrame(int top, int rowHeight) {
-            return LoadoutScale.buttonBounds(canvas.left(), top, canvas.width(), rowHeight);
+            return LoadoutScale.cardBounds(canvas.left(), top, canvas.width(), rowHeight);
         }
 
         public ScreenRectangle nativeButtonBounds(int top, int rowHeight) {
@@ -95,7 +95,7 @@ public final class WeaponCatalog {
 
     public static Header header(int width, int height, int categoryCount, WeaponFilterConfig filter) {
         int margin = CardColumn.forCanvas(width).left();
-        int titleY = Math.round(height * .035f);
+        int titleY = BackpackUi.topMargin(height);
         int tabY = titleY + Math.max(22, height / 15);
         if (categoryCount <= 1) return new Header(margin, titleY, tabY, 0, 0, 1, tabY);
 

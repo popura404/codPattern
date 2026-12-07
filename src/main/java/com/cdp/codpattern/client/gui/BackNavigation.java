@@ -30,6 +30,13 @@ public final class BackNavigation {
         return button(bounds, bounds, action);
     }
 
+    public static ScreenRectangle loadoutBounds(int width, int height) {
+        var cell = bounds(width, height);
+        double scale = Math.min(width / 960.0, height / 540.0);
+        return new ScreenRectangle((int) Math.round(8 * scale), height - cell.height() - (int) Math.round(4 * scale),
+                cell.width(), cell.height());
+    }
+
     public static Button loadoutButton(ScreenRectangle cell, Runnable action) {
         return button(cell, LoadoutScale.buttonBounds(cell.left(), cell.top(), cell.width(), cell.height()), action);
     }

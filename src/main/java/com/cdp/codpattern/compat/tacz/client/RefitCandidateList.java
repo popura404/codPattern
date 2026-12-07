@@ -78,14 +78,14 @@ final class RefitCandidateList {
 
     void layout(WeaponCatalog.NativeCardColumn column, int y, int endY, int h, ItemStack gun, RefitUnloadButton nativeUnload) {
         unload = nativeUnload;
-        left = column.left();
         top = y;
-        width = column.width();
         barGap = Math.max(1, Math.round(BackpackUi.LOADOUT_CARD_GAP * column.scale()));
         barWidth = barGap;
         bottom = Math.max(y + 1, endY);
         rowHeight = h;
         rowButton = column.nativeButtonBounds(0, rowHeight);
+        left = rowButton.left();
+        width = rowButton.width();
         var gunItem = IGun.getIGunOrNull(gun);
         if (install != null && gunItem != null) {
             var installed = unload == null ? ItemStack.EMPTY : gunItem.getAttachment(gun, type);
