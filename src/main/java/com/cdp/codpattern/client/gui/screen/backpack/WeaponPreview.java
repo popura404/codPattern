@@ -5,14 +5,11 @@ import com.cdp.codpattern.compat.tacz.client.RefitPreviewCamera;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterClientCache;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
-import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.locale.Language;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.opengl.GL11;
 
 /** Shared weapon model stage and caption in the backpack canvas coordinate space. */
 public final class WeaponPreview {
@@ -27,12 +24,8 @@ public final class WeaponPreview {
     }
 
     public void render(GuiGraphics g, BackpackSlot slot, ItemStack stack) {
-        drawModel(g, stack, RefitPreviewCamera.Pose.OVERVIEW);
+        BackpackEquipmentRenderer.renderModel(g, stack, model.left(), model.top(), model.width(), model.height());
         drawCaption(g, slot, stack);
-    }
-
-    private void drawModel(GuiGraphics g, ItemStack stack, RefitPreviewCamera.Pose camera) {
-        BackpackEquipmentRenderer.renderModel(g, stack, model.left(), model.top(), model.width(), model.height(), camera);
     }
 
     private void drawCaption(GuiGraphics g, BackpackSlot slot, ItemStack stack) {
@@ -73,11 +66,10 @@ public final class WeaponPreview {
             pose.pushPose();
             try {
                 pose.last().pose().scale(viewport.scale(), viewport.scale(), 1f);
-                BackpackUi.background(g, viewport.width(), viewport.height());
                 if (stack.isEmpty()) return;
-                preview.drawModel(g, stack, camera);
-                // The close-up uses the full framebuffer. Start the caption and controls with fresh depth.
-                RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+                var model = preview.model;
+                BackpackEquipmentRenderer.renderRefitModel(g, stack, model.left(), model.top(),
+                        model.width(), model.height(), camera);
                 preview.drawCaption(g, slot, stack);
             } finally {
                 g.flush();

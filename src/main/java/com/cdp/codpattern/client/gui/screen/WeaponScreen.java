@@ -291,6 +291,11 @@ public class WeaponScreen extends BackpackCanvasScreen {
     }
 
     @Override
+    public Screen getPreviousScreen() {
+        return parent;
+    }
+
+    @Override
     public void onClose() {
         minecraft.setScreen(parent);
     }
@@ -308,6 +313,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
     @Override
     protected void renderCanvas(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         advanceScroll(Util.getMillis());
+        if (!candidates.isEmpty()) drawPreview(graphics);
         BackpackUi.title(graphics, margin, titleY, canvasWidth - margin * 2, title);
         int headingY = listY - lineHeight(1f) - px(7);
         int right = margin + listWidth;
@@ -317,7 +323,6 @@ public class WeaponScreen extends BackpackCanvasScreen {
             int countWidth = Math.min(listWidth / 2, textWidth(count, 1f));
             headingWidth -= countWidth + px(6);
             BackpackUi.text(graphics, count, right - countWidth, headingY, countWidth, 1f, BackpackUi.MUTED);
-            drawPreview(graphics);
         } else {
             BackpackUi.text(graphics, Component.translatable("screen.codpattern.weapon.empty"),
                     margin + px(4), listY + px(6), listWidth - px(6), 1f, BackpackUi.MUTED);

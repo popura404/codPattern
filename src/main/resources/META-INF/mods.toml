@@ -44,10 +44,10 @@ versionRange="[1.1.6,)"
 ordering="AFTER"
 side="BOTH"
 
-# The release embeds Modern UI. Source-only development runs can omit it.
+# CDP's client screens implement the API supplied by the embedded Modern UI mod.
 [[dependencies."${mod_id}"]]
 modId="modernui"
-mandatory=false
+mandatory=true
 versionRange="[${modernui_version}]"
 ordering="NONE"
 side="CLIENT"

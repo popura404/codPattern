@@ -103,6 +103,34 @@ repositories {
         }
         filter { includeModule 'icyllis.modernui', 'ModernUI-Forge' }
     }
+    // The developer and player JARs share an upstream GAV but have different
+    // contents. This local group alias keeps Gradle's cache and FG remapping
+    // separate while the player JAR retains its official JarJar identifier.
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'ModernUIForgeDevelopment'
+                url = 'https://maven.izzel.io/releases/icyllis/modernui/'
+                patternLayout { artifact '[module]/[revision]/[artifact]-[revision](-[classifier]).[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        // ForgeGradle supplies the generated _mapped_ revision from its own repository.
+        filter { includeVersion 'icyllis.modernui.development', 'ModernUI-Forge', modernUiRevision }
+    }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'ModernUIDevelopmentLibraries'
+                url = 'https://maven.izzel.io/releases/'
+            }
+        }
+        filter {
+            includeModule 'icyllis.modernui', 'ModernUI-Core'
+            includeModule 'icyllis.modernui', 'ModernUI-Markflow'
+        }
+    }
+    mavenCentral { content { includeGroup 'org.commonmark' } }
     maven {
         name = "Curse Maven"
         url = "https://www.cursemaven.com"
@@ -133,6 +161,14 @@ dependencies {
         jarJar.ranged(it, "[${modernUiRevision}]")
         transitive = false
     }
+    add(dedicatedServerRunRequested ? 'compileOnly' : 'implementation',
+            fg.deobf("icyllis.modernui.development:ModernUI-Forge:${modernUiRevision}"))
+    // Core contains Arc3D. CommonMark is the single runtime dependency
+    // absent from both the framework JARs and Minecraft's own libraries.
+    def frameworkScope = dedicatedServerRunRequested ? 'compileOnly' : 'minecraftLibrary'
+    add(frameworkScope, "icyllis.modernui:ModernUI-Core:${modernui_framework_version}@jar")
+    add(frameworkScope, "icyllis.modernui:ModernUI-Markflow:${modernui_framework_version}@jar")
+    add(frameworkScope, 'org.commonmark:commonmark:0.25.0')
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     implementation fg.deobf("curse.maven:timeless-and-classics-zero-1028108:6654541-sources-6654543")
     compileOnly fg.deobf("maven.modrinth:lr-tactical:0.3.0")

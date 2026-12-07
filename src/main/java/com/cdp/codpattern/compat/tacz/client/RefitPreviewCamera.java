@@ -17,7 +17,7 @@ import javax.annotation.Nullable;
 import java.util.EnumMap;
 import java.util.Locale;
 
-/** Projects a pack's refit cameras into the loadout's orthographic FIXED-item preview. */
+/** Maps a pack's refit camera paths and attachment anchors into TaCZ's FIXED item coordinates. */
 public final class RefitPreviewCamera {
     private record View(Vector3f anchor, @Nullable Quaternionf itemRotation, float zoom) {
         private Quaternionf rotationOr(Quaternionf overviewRotation) {

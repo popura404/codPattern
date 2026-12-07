@@ -2,6 +2,7 @@ package com.cdp.codpattern.compat.tacz.client;
 
 import com.cdp.codpattern.client.gui.BackNavigation;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponPreview;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
@@ -261,6 +262,8 @@ public class CodGunRefitScreen extends GunRefitScreen {
     @Override
     public boolean mouseScrolled(double x, double y, double delta) {
         keyboardNavigation = false;
+        x = LoadoutScale.fromWindow(x, width);
+        y = LoadoutScale.fromWindow(y, height);
         if (candidateList.wheel(x, y, delta)) return true;
         if (detailed && x >= statsX && x < statsX + statsWidth && y >= statsY && y < statsY + statsHeight) {
             int max = RefitStatsPanel.maxScroll(statsRows, statsWidth, statsHeight);
@@ -273,19 +276,30 @@ public class CodGunRefitScreen extends GunRefitScreen {
     @Override
     public void mouseMoved(double x, double y) {
         keyboardNavigation = false;
-        super.mouseMoved(x, y);
+        super.mouseMoved(LoadoutScale.fromWindow(x, width), LoadoutScale.fromWindow(y, height));
     }
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         keyboardNavigation = false;
-        boolean handled = super.mouseClicked(x, y, button);
+        boolean handled = super.mouseClicked(LoadoutScale.fromWindow(x, width), LoadoutScale.fromWindow(y, height), button);
         // Vanilla assigns focus after the press callback, even when it rebuilt the list.
         if (getFocused() != null && !children().contains(getFocused())) {
             setFocused(null);
             setDragging(false);
         }
         return handled;
+    }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int button) {
+        return super.mouseReleased(LoadoutScale.fromWindow(x, width), LoadoutScale.fromWindow(y, height), button);
+    }
+
+    @Override
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        return super.mouseDragged(LoadoutScale.fromWindow(x, width), LoadoutScale.fromWindow(y, height), button,
+                dx / LoadoutScale.FACTOR, dy / LoadoutScale.FACTOR);
     }
 
     private <T> List<T> widgets(Class<T> type) {
@@ -301,6 +315,19 @@ public class CodGunRefitScreen extends GunRefitScreen {
 
     @Override
     public void render(@NotNull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        BackpackUi.background(g, width, height);
+        g.pose().pushPose();
+        try {
+            LoadoutScale.apply(g, width, height);
+            renderContent(g, Mth.floor(LoadoutScale.fromWindow(mouseX, width)),
+                    Mth.floor(LoadoutScale.fromWindow(mouseY, height)), partialTick);
+        } finally {
+            g.flush();
+            g.pose().popPose();
+        }
+    }
+
+    private void renderContent(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         ItemStack gun = minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem();
         weaponPreview.render(g, gun, camera.sample(gun));
         BackpackUi.text(g, TITLE, margin, headerY, listWidth, titleScale, BackpackUi.INK);

@@ -45,8 +45,9 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     private static final int REFIT_ICON_WIDTH = 12;
     private static final int REFIT_GAP = 6;
     private static final int TRANSITION_MS = 200;
-    private static final int READ_ONLY_INK = 0xA9C2CCC7;
-    private static final int READ_ONLY_CURRENT_INK = 0xD8BAE3CD;
+    private static final float READ_ONLY_OPACITY = 0.64f;
+    private static final int READ_ONLY_INK = 0xFFC2CCC7;
+    private static final int READ_ONLY_CURRENT_INK = 0xFFBAE3CD;
     private record Columns(int width, int top, int rowHeight) {}
     private record PreviewStage(BackpackSlot slot, int x, int y, int width, int height, int caption) {}
     private record Transition(long start, Columns from, Columns to, PreviewStage preview) {}
@@ -228,16 +229,17 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
                     (g, b) -> {
                         int top = b.getY();
                         boolean hot = b.active && highlighted(b);
-                        int markInk = b.active ? ACCENT : READ_ONLY_INK;
+                        int markInk = b.active ? ACCENT : readOnly(READ_ONLY_INK);
                         if (hot) actionFace(g, margin, top, bagWidth, b.getHeight(), false, true);
-                        g.fill(margin, top, margin + bagWidth, top + 1, b.active ? 0x3BACBBB0 : 0x20ACBBB0);
+                        int line = 0x3BACBBB0;
+                        g.fill(margin, top, margin + bagWidth, top + 1, b.active ? line : readOnly(line));
                         if (compactBags()) centered(g, CREATE_MARK, b, markInk);
                         else {
                             int textY = top + (b.getHeight() - lineHeight(1f)) / 2;
                             int nameInset = bagWidth > px(110) ? px(27) : px(19);
                             text(g, CREATE_MARK, margin + px(8), textY, px(10), 1f, markInk);
                             text(g, create, margin + nameInset, textY, bagWidth - nameInset, 1f,
-                                    b.active ? (hot ? INK : MUTED) : READ_ONLY_INK);
+                                    b.active ? (hot ? INK : MUTED) : readOnly(READ_ONLY_INK));
                         }
                     }));
             createButton.active = !editing;
@@ -380,9 +382,10 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             }
             return;
         }
-        // Reveal the editor model in the space opened by the cards, retaining its full final scale.
+        if (editing) return;
+        // The outgoing editor still closes with the cards. Its return animation consumes no input.
         int left = gearX + gearWidth + gap;
-        int right = Math.round(Mth.lerp(editing ? eased : 1f - eased, (float) left, canvasWidth));
+        int right = Math.round(Mth.lerp(1f - eased, (float) left, canvasWidth));
         if (right > left && equipment.containsKey(slide.preview.slot)) {
             renderCanvasClipped(g, left, 0, right, contentBottom(), () -> drawPreview(g, slide.preview));
         }
@@ -427,6 +430,10 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         return b.isHovered() || (keyboardFocus && b.isFocused());
     }
 
+    private static int readOnly(int color) {
+        return (Math.round((color >>> 24) * READ_ONLY_OPACITY) << 24) | (color & 0xFFFFFF);
+    }
+
     private void drawBag(GuiGraphics g, Button b, int id, Component number) {
         int x = b.getX(), y = b.getY(), h = b.getHeight();
         boolean deployed = id == data.getSelectedBackpack();
@@ -437,11 +444,11 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             bagFace(g, b, id, joined, editOwner == id);
         } else {
             boolean current = bagId == id;
-            g.fill(x, y, x + b.getWidth(), y + h, current ? 0x80374F47 : 0x660C1517);
-            buttonInlay(g, x, y, b.getWidth(), h, id - 1, .20f);
-            if (current) g.fill(x, y, x + px(2), y + h, 0x966EAE94);
-            ink = current ? READ_ONLY_CURRENT_INK : READ_ONLY_INK;
-            secondaryInk = READ_ONLY_INK;
+            g.fill(x, y, x + b.getWidth(), y + h, readOnly(current ? 0xB0374F47 : 0x8D0C1517));
+            buttonInlay(g, x, y, b.getWidth(), h, id - 1, .30f * READ_ONLY_OPACITY);
+            if (current) g.fill(x, y, x + px(2), y + h, readOnly(0xC86EAE94));
+            ink = readOnly(current ? READ_ONLY_CURRENT_INK : READ_ONLY_INK);
+            secondaryInk = readOnly(READ_ONLY_INK);
         }
         if (compactBags()) {
             centered(g, number, b, ink);
@@ -552,6 +559,9 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
 
     private void drawPage(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         boolean compact = compactBags();
+        if (editing && equipment.containsKey(previewSlot)) {
+            drawPreview(g, isTransitioning() ? transition.preview : previewStage());
+        }
         title(g, margin, titleY, canvasWidth - margin * 2, label(compact ? "editor" : "overview"));
         if (data == null) {
             text(g, Component.translatable("screen.codpattern.backpack_menu.loading"), margin, rowsY, canvasWidth / 2, 1f, MUTED);
@@ -567,7 +577,6 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         var bag = data.getBackpacks_MAP().get(bagId);
         if (bag != null) {
             heading(g, BackpackNameHelper.displayNameComponent(bag, bagId), gearX, headingY, gearWidth);
-            if (editing && !isTransitioning()) drawPreview(g, previewStage());
         }
         renderCanvasWidgets(g, mouseX, mouseY, partialTick);
     }

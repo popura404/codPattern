@@ -1,6 +1,7 @@
 package com.cdp.codpattern.compat.tacz.client;
 
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
 import com.tacz.guns.api.item.IAttachment;
 import com.tacz.guns.api.item.IGun;
@@ -209,7 +210,7 @@ final class RefitCandidateList {
 
     void render(GuiGraphics g, int mx, int my, float partialTick) {
         if (rows.isEmpty()) return;
-        g.enableScissor(left, top, left + width + barGap + barWidth, bottom);
+        LoadoutScale.scissor(g, left, top, left + width + barGap + barWidth, bottom);
         try {
             for (Button row : rows) {
                 boolean hot = row.isMouseOver(mx, my);

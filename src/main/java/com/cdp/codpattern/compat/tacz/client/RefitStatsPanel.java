@@ -1,6 +1,7 @@
 package com.cdp.codpattern.compat.tacz.client;
 
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.tacz.guns.api.GunProperties;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.entity.IGunOperator;
@@ -276,7 +277,7 @@ final class RefitStatsPanel {
         int offset = Mth.clamp(scroll, 0, max);
         int bottom = y + height;
         int top = y - offset;
-        g.enableScissor(x, y, x + width, bottom);
+        LoadoutScale.scissor(g, x, y, x + width, bottom);
         try {
             for (Row row : rows) {
                 int rowHeight = rowHeight(row, width);
