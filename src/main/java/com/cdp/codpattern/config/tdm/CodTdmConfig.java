@@ -2,8 +2,10 @@ package com.cdp.codpattern.config.tdm;
 
 import com.cdp.codpattern.app.match.runtime.MatchOpeningTiming;
 import com.cdp.codpattern.config.path.ConfigPath;
+import com.cdp.codpattern.config.storage.StorageFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,11 +19,13 @@ import java.nio.file.Path;
  * 存储于 serverconfig/codpattern/maps/builtin/rules/config.json
  */
 public class CodTdmConfig {
+    public static final int DEFAULT_MARKER_FOCUS_REQUIRED_TICKS = 8;
     private static final Logger LOGGER = LoggerFactory.getLogger(CodTdmConfig.class);
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static CodTdmConfig INSTANCE = new CodTdmConfig();
 
     // 游戏配置参数
+    private int rulesVersion = 1;
     private int timeLimitSeconds = 420; // 7分钟
     private int scoreLimit = 75; // 75击杀获胜
     private int invincibilityTicks = 30; // 1.5秒无敌
@@ -37,7 +41,7 @@ public class CodTdmConfig {
     private float combatRegenHalfHeartsPerSecond = 5.0f; // 每秒回复多少半颗心
     private int maxTeamDiff = 1; // 自动分队允许的最大人数差
     private float markerFocusHalfAngleDegrees = 30.0f; // 敌方血条判定半角（度）
-    private int markerFocusRequiredTicks = 20; // 视锥内累计显示敌方血条所需 tick
+    private int markerFocusRequiredTicks = DEFAULT_MARKER_FOCUS_REQUIRED_TICKS; // 连续处于视锥中所需 tick
     private double markerBarMaxDistance = 96.0D; // 敌方血条判定最远距离（格）
     private int markerVisibleGraceTicks = 3; // 敌方血条防闪烁缓冲 tick
 
@@ -211,9 +215,18 @@ public class CodTdmConfig {
 
             // 读取配置
             if (Files.exists(configFile)) {
-                String json = Files.readString(configFile);
+                JsonObject json = GSON.fromJson(Files.readString(configFile), JsonObject.class);
                 CodTdmConfig loaded = GSON.fromJson(json, CodTdmConfig.class);
                 INSTANCE = loaded == null ? new CodTdmConfig() : loaded;
+                if (json != null && !json.has("rulesVersion")) {
+                    // Older saves always wrote the former default. Stamp once so owners can select 20 again.
+                    if (INSTANCE.markerFocusRequiredTicks == 20) {
+                        INSTANCE.markerFocusRequiredTicks = DEFAULT_MARKER_FOCUS_REQUIRED_TICKS;
+                        json.addProperty("markerFocusRequiredTicks", INSTANCE.markerFocusRequiredTicks);
+                    }
+                    json.addProperty("rulesVersion", INSTANCE.rulesVersion);
+                    StorageFiles.write(configFile, GSON.toJson(json));
+                }
                 LOGGER.info("TDM配置已加载: {}", configFile);
             } else {
                 // 首次创建默认配置

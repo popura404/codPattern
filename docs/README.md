@@ -135,7 +135,7 @@ COD Pattern 是一个面向 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 | `combatRegenHalfHeartsPerSecond` | `5.0` | 每秒恢复的半颗心数量 |
 | `maxTeamDiff` | `1` | 自动分队、指定入队和换队允许的最大人数差 |
 | `markerFocusHalfAngleDegrees` | `30.0` | 敌方血条判定视锥半角 |
-| `markerFocusRequiredTicks` | `20` | 敌方血条显示所需判定时间 |
+| `markerFocusRequiredTicks` | `8` | 敌方血条显示所需判定时间 |
 | `markerBarMaxDistance` | `96.0` | 敌方血条最大判定距离 |
 | `markerVisibleGraceTicks` | `3` | 敌方血条防闪烁缓冲时间 |
 

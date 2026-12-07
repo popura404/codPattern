@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -27,6 +28,8 @@ public final class CombatMarkerWorldRenderer {
     private static final int BAR_HEIGHT_PX = 8;
     private static final int BAR_OUTLINE_PX = 1;
     private static final int BAR_Y_OFFSET_PX = 34;
+    private static final int PLAYER_BAR_WIDTH_PX = 200;
+    private static final int PLAYER_BAR_Y_OFFSET_PX = 40;
     private static final int TEXT_GAP_PX = 4;
     private static final float ENEMY_ID_TEXT_SCALE = 2.25f;
     private static final float TEAMMATE_ID_TEXT_SCALE = ENEMY_ID_TEXT_SCALE * 0.7f;
@@ -49,6 +52,22 @@ public final class CombatMarkerWorldRenderer {
             float health,
             float maxHealth,
             String idText) {
+        renderEnemyMarker(poseStack, bufferSource, font, minecraft, relative, pixelScale,
+                health, maxHealth, idText, BAR_WIDTH_PX, BAR_Y_OFFSET_PX);
+    }
+
+    public static void renderEnemyPlayerMarker(PoseStack poseStack,
+            MultiBufferSource.BufferSource bufferSource, Font font, Minecraft minecraft,
+            Vec3 relative, float pixelScale, Player player) {
+        renderEnemyMarker(poseStack, bufferSource, font, minecraft, relative, pixelScale,
+                player.getHealth(), Math.max(1.0f, player.getMaxHealth()), player.getScoreboardName(),
+                PLAYER_BAR_WIDTH_PX, PLAYER_BAR_Y_OFFSET_PX);
+    }
+
+    private static void renderEnemyMarker(PoseStack poseStack,
+            MultiBufferSource.BufferSource bufferSource, Font font, Minecraft minecraft,
+            Vec3 relative, float pixelScale, float health, float maxHealth, String idText,
+            int barWidth, int barYOffset) {
         float healthRatio = Math.max(0.0f, Math.min(1.0f, health / maxHealth));
 
         poseStack.pushPose();
@@ -56,13 +75,13 @@ public final class CombatMarkerWorldRenderer {
         poseStack.mulPose(minecraft.getEntityRenderDispatcher().cameraOrientation());
         poseStack.scale(-pixelScale, -pixelScale, pixelScale);
 
-        drawHealthBar(poseStack, healthRatio);
+        drawHealthBar(poseStack, healthRatio, barWidth, barYOffset);
         drawLabelText(
                 poseStack,
                 bufferSource,
                 font,
                 idText,
-                enemyTextTop(),
+                labelTop(barYOffset),
                 ENEMY_TEXT_COLOR,
                 ENEMY_ID_TEXT_SCALE);
 
@@ -86,7 +105,7 @@ public final class CombatMarkerWorldRenderer {
                 bufferSource,
                 font,
                 idText,
-                enemyTextTop(),
+                labelTop(BAR_Y_OFFSET_PX),
                 TEAMMATE_TEXT_COLOR,
                 TEAMMATE_ID_TEXT_SCALE);
 
@@ -105,10 +124,10 @@ public final class CombatMarkerWorldRenderer {
         return new Vec3(vector.x(), vector.y(), vector.z());
     }
 
-    private static void drawHealthBar(PoseStack poseStack, float healthRatio) {
-        int left = -(BAR_WIDTH_PX / 2);
-        int top = -BAR_Y_OFFSET_PX;
-        int right = left + BAR_WIDTH_PX;
+    private static void drawHealthBar(PoseStack poseStack, float healthRatio, int barWidth, int barYOffset) {
+        int left = -(barWidth / 2);
+        int top = -barYOffset;
+        int right = left + barWidth;
         int bottom = top + BAR_HEIGHT_PX;
 
         drawQuad(poseStack,
@@ -119,7 +138,7 @@ public final class CombatMarkerWorldRenderer {
                 BAR_OUTLINE_COLOR);
         drawQuad(poseStack, left, top, right, bottom, BAR_BACKGROUND_COLOR);
 
-        int fillWidth = Math.round(BAR_WIDTH_PX * healthRatio);
+        int fillWidth = Math.round(barWidth * healthRatio);
         if (fillWidth > 0) {
             drawQuad(poseStack, left, top, left + fillWidth, bottom, BAR_FILL_COLOR);
         }
@@ -157,8 +176,8 @@ public final class CombatMarkerWorldRenderer {
         poseStack.popPose();
     }
 
-    private static float enemyTextTop() {
-        int barBottom = -BAR_Y_OFFSET_PX + BAR_HEIGHT_PX;
+    private static float labelTop(int barYOffset) {
+        int barBottom = -barYOffset + BAR_HEIGHT_PX;
         return barBottom + TEXT_GAP_PX;
     }
 

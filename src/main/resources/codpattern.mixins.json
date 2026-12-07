@@ -21,6 +21,8 @@
     "accessor.EntityAccessor",
     "accessor.AbstractContainerScreenAccessor",
     "client.MouseHandlerMixin",
+    "client.MarkerSmokeEngineMixin",
+    "client.MarkerSmokeParticleMixin",
     "inventory.InventoryScreenMixin",
     "tacz.GunRefitScreenMixin",
     "tacz.HSVSliderGroupMixin",

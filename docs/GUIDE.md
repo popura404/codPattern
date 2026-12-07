@@ -197,7 +197,7 @@ FTL 与 TDM 正式对局中，准星外围的深红色弧线标出此次扣血�
 - 自定义 Forge 伤害可在 `ModeModule.damageDirectionResolvers()` 中返回 `DamageDirectionResolver`。只处理本附属认识的来源，其余返回 `Optional.empty()`。例如炮击命中时可返回 `Optional.of(blastCenter.subtract(victim.position()))`。解析器按 `order()`、`id()` 排序，首个提供方向的结果生效。
 - 附属自行结算生命值时，在服务端线程确认扣血后调用 `com.cdp.codpattern.adapter.forge.combat.DamageDirections.reportFromPoint(victim, blastCenter)`。若已掌握来袭方向，可调用 `reportDirection(victim, towardsSource)`，向量从受击者指向来源。这两个入口都会校验房间与参赛状态，再将方向单发给受击者。
 
-敌方血条要求目标存活、处于最大距离内且本地玩家能看到目标。准星直接命中敌人，或敌人持续处于视锥中达到阈值时显示。默认最大距离 96 格、视锥半角 30 度、持续判定 20 tick、可见缓冲 3 tick。
+敌方玩家的头顶血条为 200 × 8 屏幕像素。默认在 96 格内且没有方块阻挡时，准星直接指到敌人即显示，或在视线中心 30 度半角内连续观察 8 tick 后显示。烟雾遮住观察视线时，从头连续观察 80 tick 才显示，直接瞄准同样适用。烟散后立即恢复普通判定。移出视锥的可见缓冲默认为 3 tick。
 
 结算导出 JSON 战绩，包含地图、起止时间、持续时长、胜队、队伍比分，以及参赛玩家 UUID、名字、队伍、击杀、死亡和 K/D。客户端结算展示 MVP、SVP 与全员战绩。
 
@@ -354,7 +354,7 @@ MinimapClient.currentSession()
 | `combatRegenHalfHeartsPerSecond` | `5.0` | 每秒恢复的生命值，1 为半颗心 |
 | `maxTeamDiff` | `1` | 自动分队、指定入队和换队允许的最大人数差 |
 | `markerFocusHalfAngleDegrees` | `30.0` | 敌方血条判定视锥半角，度 |
-| `markerFocusRequiredTicks` | `20` | 持续处于视锥中的判定时间 |
+| `markerFocusRequiredTicks` | `8` | 持续处于视锥中的判定时间，旧配置中的 20 首次升级时调整为 8 |
 | `markerBarMaxDistance` | `96.0` | 敌方血条最大距离，格 |
 | `markerVisibleGraceTicks` | `3` | 血条可见缓冲时间 |
 | `warmupTimeTicks` | `300` | 兼容字段，当前传送后倒计时固定为 300 tick |

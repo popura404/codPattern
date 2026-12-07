@@ -135,7 +135,7 @@ The table lists code defaults for active settings in `builtin/rules/config.json`
 | `combatRegenHalfHeartsPerSecond` | `5.0` | Half-hearts restored per second |
 | `maxTeamDiff` | `1` | Maximum team-size difference allowed for automatic assignment, explicit joining, and team switching |
 | `markerFocusHalfAngleDegrees` | `30.0` | Enemy health-bar detection cone half-angle |
-| `markerFocusRequiredTicks` | `20` | Detection duration required to show an enemy health bar |
+| `markerFocusRequiredTicks` | `8` | Detection duration required to show an enemy health bar |
 | `markerBarMaxDistance` | `96.0` | Maximum enemy health-bar detection distance |
 | `markerVisibleGraceTicks` | `3` | Enemy health-bar anti-flicker grace period |
 

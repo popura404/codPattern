@@ -25,6 +25,7 @@ import java.util.UUID;
 @Mod.EventBusSubscriber(modid = CodPatternConstants.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class TdmCombatMarkerWorldRenderer {
     private static final double MIN_RENDER_DEPTH = 0.05D;
+    private static final double ENEMY_HEAD_CLEARANCE = 0.04D;
 
     private TdmCombatMarkerWorldRenderer() {
     }
@@ -98,7 +99,10 @@ public final class TdmCombatMarkerWorldRenderer {
                     continue;
                 }
 
-                Vec3 anchor = interpolatePlayerHeadPos(tracked, event.getPartialTick());
+                float partialTick = event.getPartialTick();
+                Vec3 anchor = teammate
+                        ? CombatMarkerWorldRenderer.interpolateHeadPos(tracked, partialTick)
+                        : tracked.getPosition(partialTick).add(0.0D, tracked.getBbHeight() + ENEMY_HEAD_CLEARANCE, 0.0D);
                 Vec3 relative = anchor.subtract(cameraPos);
                 double depth = relative.dot(cameraForward);
                 if (depth <= MIN_RENDER_DEPTH) {
@@ -122,16 +126,14 @@ public final class TdmCombatMarkerWorldRenderer {
                     continue;
                 }
 
-                CombatMarkerWorldRenderer.renderEnemyMarker(
+                CombatMarkerWorldRenderer.renderEnemyPlayerMarker(
                         poseStack,
                         bufferSource,
                         font,
                         minecraft,
                         relative,
                         pixelScale,
-                        tracked.getHealth(),
-                        Math.max(1.0f, tracked.getMaxHealth()),
-                        tracked.getScoreboardName());
+                        tracked);
             }
             bufferSource.endBatch();
         } finally {
@@ -139,9 +141,5 @@ public final class TdmCombatMarkerWorldRenderer {
             RenderSystem.enableDepthTest();
             RenderSystem.disableBlend();
         }
-    }
-
-    private static Vec3 interpolatePlayerHeadPos(Player player, float partialTick) {
-        return CombatMarkerWorldRenderer.interpolateHeadPos(player, partialTick);
     }
 }
