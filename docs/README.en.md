@@ -2,7 +2,7 @@
 
 [Repository README](../README.md) | [中文文档](README.md) | [Detailed Guide (Chinese)](GUIDE.md) | [Q&A (Chinese)](QANDA.md) | [Changelog](CHANGES.md)
 
-> Release status: Beta. This document covers `0.8.6b`. Before upgrading an existing world, back up the world save and the game directory's `fpsmatch/` folder. See [GUIDE.md](GUIDE.md) for migration steps.
+> Release status: Beta. This document covers `0.10.0b`. Before upgrading an existing world, back up the world save and the game directory's `fpsmatch/` folder. See [GUIDE.md](GUIDE.md) for migration steps.
 
 ## Overview
 
@@ -35,6 +35,7 @@ Loadouts, weapon filters, room state, map edits, and match phases are validated 
 
 - The pause menu provides a room entry for browsing maps, joining rooms, choosing a team, and readying up.
 - FTL/TDM rooms accept joins only during `WAITING`, with start votes, end votes, and synchronized match phases.
+- Players already in a room can switch to another room that supports transfers. Once the target passes validation, a three-second countdown starts. Click again to cancel. The server handles leaving the current room, restoring player state, and joining the target.
 - FTL and TDM use their respective respawn rules. TDM supports dynamic candidate spawn points and candidate merging.
 - Features include warmup, a pre-game countdown, scores and kill feed, death cam, respawn invincibility, combat regeneration, ally/enemy highlights, world-space enemy health bars, and a results screen.
 - Before a start vote, the room checks that an end point is configured. An unusable destination produces a failure message when the teleport is attempted.
@@ -153,6 +154,7 @@ The table lists code defaults for active settings in `builtin/rules/config.json`
 - Java: `17`.
 - Required dependency: TaCZ `1.1.6+` on both client and server.
 - Embedded component: The FPSM-compatible core requires no separate `fpsmatch.jar`.
+- The main mod's distribution JAR bundles Modern UI `3.12.0.1` for Forge. Clients load it from that JAR.
 - Optional integration: LR Tactical `0.3.0+`. FTL/TDM remain available without LR.
 - Optional mode: The `codpattern_zombies` addon. Main-mod metadata accepts `0.2.0b+`; the addon's own dependency requirements must also be satisfied. The main mod and addon are built and installed separately.
 - Physics Mod and `tacz-addon` appear in the client development runtime configuration. Neither is declared as a required dependency of the main mod.

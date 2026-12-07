@@ -236,4 +236,186 @@ For multiplayer, update both the client and the server.
 - Open the gunsmith from the loadout editor. Selecting a slot on the left moves the camera smoothly to its mounting point.
 - Scroll through compatible attachments or choose “No attachment” at the top to remove the fitted one. Hover over an option to see how its stats compare with the current loadout in either the compact or detailed view.
 
+### v0.9.4b
+
+#### 中文
+
+- 修正选配件后回到槽位页的行为。编辑背包时，左侧背包列表改为只读，避免误切换。
+- 调整 TDM 动态复活点的距离权重，从评分最高的最多十个可用点中随机选择复活位置。
+
+#### English
+
+- Fixed returning to the attachment slots after selecting an attachment. The loadout list is read-only while editing to prevent accidental switches.
+- Adjusted distance weights for dynamic TDM spawns. Respawns are chosen at random from up to ten of the highest-scoring valid points.
+
+### v0.9.5b
+
+#### 中文
+
+- 前线和团队死斗加入受伤方向提示。附属可使用内置提示，也可为自定义伤害来源提供方向。
+
+#### English
+
+- Added directional damage indicators to Frontline and Team Deathmatch. Addons can use the built-in indicator and supply directions for custom damage sources.
+
+### v0.9.6b
+
+#### 中文
+
+- 将玩家屏幕特效和本机玩家状态栏提取为可供其他玩法复用的绘制组件。
+
+#### English
+
+- Made player screen effects and the local player status HUD reusable by other modes.
+
+### v0.9.7b
+
+#### 中文
+
+- 提供可独立复用的武器与弹药 HUD 卡片布局。
+
+#### English
+
+- Added a reusable weapon and ammo HUD card layout.
+
+### v0.9.8b
+
+#### 中文
+
+- 开放共用房间页的开始投票按钮规则。附属可根据房间状态调整按钮的可用性与提示。
+
+#### English
+
+- Addons can control the availability and tooltip of the start-vote button in the shared room screen based on room state.
+
+### v0.9.9b
+
+#### 中文
+
+- 统一返回与军械改造按钮的快捷键提示样式。
+
+#### English
+
+- Unified the keyboard shortcut styling for the back and gunsmith buttons.
+
+### v0.9.10b
+
+#### 中文
+
+- 新增默认关闭的小地图 HUD。玩法模组可开启地图、提交标记并注册自定义标记类型。
+
+#### English
+
+- Added a minimap HUD that is off by default. Gameplay mods can show it, submit markers, and register custom marker types.
+
+### v0.9.11b
+
+#### 中文
+
+- 统一房间开局申请、逐房调度和对局恢复流程。服务端防止同一局重复开局，并隔离单个房间的故障。
+
+#### English
+
+- Unified room start requests, per-room ticking, and match recovery. The server guards against duplicate starts for the same match and isolates failures to the affected room.
+
+### v0.9.12b
+
+#### 中文
+
+- 前线和团队死斗的投票开局与直接开局共用一次部署，并接入统一的开局和结算流程。
+
+#### English
+
+- Frontline and Team Deathmatch now use the same deployment path for voted and direct starts, with shared match start and results handling.
+
+### v0.9.13b
+
+#### 中文
+
+- 房间状态和操作按本次入房的成员身份、局次和消息顺序校验，避免旧房间或旧对局的数据干扰当前界面。联机协议升级至 `19`。
+
+#### English
+
+- Room updates and actions are checked against current membership, match, and message order so stale updates do not affect the current room screen. Updated the network protocol to `19`.
+
+### v0.9.14b
+
+#### 中文
+
+- 修复同批房间状态更新误关闭搜摧附属投票弹窗的问题，按收到的顺序应用已通过校验的房间数据。
+
+#### English
+
+- Fixed the Search and Destroy addon's vote dialog closing when room updates arrived in the same batch. Validated room updates are applied in arrival order.
+
+### v0.9.15b
+
+#### 中文
+
+- 修复房间成员重连后首次请求完整名册时的同步问题。
+
+#### English
+
+- Fixed synchronization of the first full room roster requested by a reconnecting member.
+
+### v0.9.16b
+
+#### 中文
+
+- 前线和团队死斗的房间页根据服务端状态更新准备、换队与投票操作的可用性。
+
+#### English
+
+- Frontline and Team Deathmatch room screens now use server state to determine whether players can ready up, switch teams, or vote.
+
+### v0.9.17b
+
+#### 中文
+
+- 前线和团队死斗在开始投票通过 5 秒后传送，再准备 15 秒后开战。客户端与服务端在两个倒计时阶段均禁止开火。
+- 移除这两个模式开场时左下角的模式名。
+
+#### English
+
+- Frontline and Team Deathmatch teleport players five seconds after a start vote passes, followed by 15 seconds of preparation. Both client and server block firing during both countdowns.
+- Removed the mode name from the lower-left corner during the opening sequence in both modes.
+
+### v0.9.18b
+
+#### 中文
+
+- 服务端统一处理换房。目标房间通过检查后显示可取消的 3 秒倒计时，提交后的换房恢复可以在玩家重新上线后从已记录的步骤继续。
+- 联机协议升级至 `20`，客户端与服务端需同步更新。
+
+#### English
+
+- The server manages room transfers. Once the target room passes validation, a cancellable three-second countdown starts. If a committed transfer is interrupted, recovery can resume from the recorded step when the player reconnects.
+- Updated the network protocol to `20`. Update both client and server.
+
+### v0.9.19b
+
+#### 中文
+
+- TaCZ 原生改枪在房间外、候场和开局投票期间可用，从开局倒计时开始到结算完成期间关闭。背包预设通过「军械改造」编辑。
+- 调整敌方头顶血条的位置与尺寸。普通视锥判定默认为 8 tick，烟雾遮住视线时需连续观察 80 tick。
+
+#### English
+
+- TaCZ's native refit screen is available outside rooms, while waiting, and during start votes. It closes when the start countdown begins and becomes available again when players return to the waiting phase or leave the room. Use the gunsmith to edit loadout presets.
+- Adjusted the position and size of enemy health bars. Detection in the focus cone takes eight ticks by default. Smoke obscuring the line of sight requires 80 ticks of continuous focus.
+
+### v0.10.0b
+
+#### 中文
+
+- 主模组发行 JAR 内置 Forge 版 Modern UI `3.12.0.1`。构建任务 `verifyMainOnlyDistribution` 生成并校验发行包。
+- 统一背包、选枪和军械改造界面的缩放与卡片布局。选枪列表可显示五张完整卡片，两个道具按钮对齐到装备卡的左右边缘。
+- 调整军械改造的枪模透视与面板绘制层级。缩放后「展开数据」按钮仍显示完整文字，控件在实际显示的位置响应点击。
+
+#### English
+
+- The main mod's distribution JAR bundles Modern UI `3.12.0.1` for Forge. Run `verifyMainOnlyDistribution` to build and verify the distribution.
+- Unified scaling and card layout across the loadout editor, weapon picker, and gunsmith. The weapon list fits five complete cards, and the two equipment buttons align with the left and right edges of the equipment card.
+- Adjusted the gunsmith's weapon perspective and panel layering. After scaling, the stats toggle keeps its full label, and controls respond to clicks where they are drawn.
+
 ###### _**注意：0.5.5b 与其旧版本配置文件不再适用于新版本，需要手动移除，否则有可能导致崩溃。自 0.6.5b 及以后版本起，不再需要安装 fpsmatch 模组作为前置依赖。**_
