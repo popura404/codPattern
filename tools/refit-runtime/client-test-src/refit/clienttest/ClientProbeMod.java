@@ -1,6 +1,8 @@
 package refit.clienttest;
 
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackCanvasScreen;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
+import com.cdp.codpattern.compat.tacz.client.CodGunRefitScreen;
 import com.google.gson.GsonBuilder;
 import com.mojang.logging.LogUtils;
 import java.nio.file.Files;
@@ -132,13 +134,21 @@ public final class ClientProbeMod {
         return false;
     }
 
+    static double screenX(Screen screen, double localX) {
+        if (screen instanceof BackpackCanvasScreen canvas) return canvas.screenX(localX);
+        if (screen instanceof CodGunRefitScreen) return LoadoutScale.toWindow(localX, screen.width);
+        return localX;
+    }
+
+    static double screenY(Screen screen, double localY) {
+        if (screen instanceof BackpackCanvasScreen canvas) return canvas.screenY(localY);
+        if (screen instanceof CodGunRefitScreen) return LoadoutScale.toWindow(localY, screen.height);
+        return localY;
+    }
+
     static void click(Screen screen, AbstractWidget button) {
-        double x = button.getX() + button.getWidth() / 2.0;
-        double y = button.getY() + button.getHeight() / 2.0;
-        if (screen instanceof BackpackCanvasScreen canvas) {
-            x = canvas.screenX(x);
-            y = canvas.screenY(y);
-        }
+        double x = screenX(screen, button.getX() + button.getWidth() / 2.0);
+        double y = screenY(screen, button.getY() + button.getHeight() / 2.0);
         if (!screen.mouseClicked(x, y, 0)) {
             throw new IllegalStateException("Screen rejected button click: " + button.getMessage().getString());
         }

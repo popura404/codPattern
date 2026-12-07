@@ -220,17 +220,21 @@ public class CodGunRefitScreen extends GunRefitScreen {
         boolean hot = highlighted(button);
         BackpackUi.actionFace(g, x, y, w, h, false, hot);
         float scale = equipmentScale();
+        float textScale = .9f * scale;
         int step = Math.max(1, Math.round(scale));
-        int iconX = x + Math.max(2, Math.round(7 * scale));
+        int iconWidth = 5 * step;
+        int padding = w - iconWidth - BackpackUi.textWidth(button.getMessage(), textScale) - 1;
+        int iconPadding = Mth.clamp(padding / 2, 1, Math.max(2, Math.round(7 * scale)));
+        int iconX = x + iconPadding;
         int ink = hot ? BackpackUi.INK : BackpackUi.ACCENT;
         for (int i = -2; i <= 2; i++) {
             int dy = (detailed ? 1 - Math.abs(i) : Math.abs(i) - 1) * step;
             int dx = (i + 2) * step;
             g.fill(iconX + dx, y + h / 2 + dy, iconX + dx + step, y + h / 2 + dy + step, ink);
         }
-        int textX = iconX + 5 * step + Math.max(2, Math.round(4 * scale));
-        BackpackUi.text(g, button.getMessage(), textX, y + (h - BackpackUi.lineHeight(.9f * scale)) / 2,
-                x + w - textX - 1, .9f * scale, BackpackUi.INK);
+        int textX = iconX + iconWidth + Mth.clamp(padding - iconPadding, 1, Math.max(2, Math.round(4 * scale)));
+        BackpackUi.text(g, button.getMessage(), textX, y + (h - BackpackUi.lineHeight(textScale)) / 2,
+                x + w - textX - 1, textScale, BackpackUi.INK);
     }
 
     private void paintSlotHeader(GuiGraphics g, Button b, AttachmentType type) {
