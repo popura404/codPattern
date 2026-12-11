@@ -145,17 +145,10 @@ public class WeaponScreen extends BackpackCanvasScreen {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
         boolean keyboard = minecraft.getLastInputType().isKeyboard();
         boolean hovered = !keyboard && b.isHovered();
+        BackpackUi.choiceFace(g, b, x, y, w, h, b.active, selected, hovered || keyboard && b.isFocused());
         if (selected) {
-            BackpackUi.horizontalGradient(g, x, y, w, h, 0xFFA5D8CF, 0xFF82BFB8);
             int center = x + w / 2;
             g.fill(center - 6, y + h - 3, center + 6, y + h - 1, 0xFF325A56);
-        } else {
-            BackpackUi.horizontalGradient(g, x, y, w, h, 0xFF243236, 0xFF2D4043);
-            g.fill(x, y + h - 1, x + w, y + h, 0xFF52686A);
-        }
-        if (hovered) g.renderOutline(x, y, w, h, selected ? 0xFFE0FAF3 : 0xFF8FB6B3);
-        if (keyboard && b.isFocused()) {
-            g.renderOutline(x + 2, y + 2, w - 4, h - 4, selected ? 0xFF355E59 : 0xFFB7E5DE);
         }
 
         Component label = b.getMessage();
@@ -267,13 +260,13 @@ public class WeaponScreen extends BackpackCanvasScreen {
         @Override
         public void renderWidget(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             boolean selected = preview == index;
-            BackpackUi.candidateRow(graphics, getX(), getY(), getWidth(), getHeight(), slot, index, selected);
             int cellY = getY() - cardBounds.top();
             int padX = px(8);
             int padY = px(4);
             float nameScale = listWidth >= px(145) ? 1.25f : 1f;
             int nameHeight = lineHeight(nameScale);
             int captionY = cellY + rowHeight - padY - nameHeight;
+            BackpackUi.equipmentFace(graphics, this, slot, index, selected, true, captionY);
             int nameWidth = getWidth() - 2 * padX;
             int badgeWidth = index == equippedIndex ? Math.min(nameWidth / 2, textWidth(EQUIPPED_LABEL, 1f)) : 0;
             int artWidthPercent = slot.isGunSlot() ? 58 : 48;
@@ -286,10 +279,13 @@ public class WeaponScreen extends BackpackCanvasScreen {
             if (badgeWidth > 0) {
                 nameWidth -= badgeWidth + padX;
                 int badgeY = captionY + nameHeight - lineHeight(1f);
-                BackpackUi.text(graphics, EQUIPPED_LABEL, getX() + getWidth() - padX - badgeWidth,
-                        badgeY, badgeWidth, 1f, BackpackUi.JOINED_MINT);
+                int badgeX = getX() + getWidth() - padX - badgeWidth;
+                int badgeInk = selected ? BackpackUi.JOINED_MUTED : BackpackUi.JOINED_MINT;
+                int dotY = badgeY + (lineHeight(1f) - 3) / 2;
+                graphics.fill(badgeX - 5, dotY, badgeX - 2, dotY + 3, badgeInk);
+                BackpackUi.text(graphics, EQUIPPED_LABEL, badgeX, badgeY, badgeWidth, 1f, badgeInk);
             }
-            BackpackUi.text(graphics, getMessage(), getX() + padX, captionY, nameWidth, nameScale, BackpackUi.INK);
+            BackpackUi.itemName(graphics, getMessage(), getX() + padX, captionY, nameWidth, nameScale, selected);
         }
     }
 

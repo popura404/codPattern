@@ -218,7 +218,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
     private void paintStatsToggle(GuiGraphics g, Button button) {
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
         boolean hot = highlighted(button);
-        BackpackUi.actionFace(g, x, y, w, h, false, hot);
+        BackpackUi.actionFace(g, button, hot);
         float scale = equipmentScale();
         float textScale = .9f * scale;
         int step = Math.max(1, Math.round(scale));
@@ -387,7 +387,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
     private void paintAction(GuiGraphics g, AbstractWidget w, int mouseX, int mouseY) {
         int x = w.getX(), y = w.getY(), width = w.getWidth(), height = w.getHeight();
         boolean hot = w.isMouseOver(mouseX, mouseY) || (w.isFocused() && minecraft.getLastInputType().isKeyboard());
-        BackpackUi.actionFace(g, x, y, width, height, false, hot);
+        BackpackUi.actionFace(g, w, hot);
         if (width <= 2 || fireModeTextScale <= 0) return;
         Component label = actions.get(w);
         float scale = fireModeTextScale;

@@ -1,6 +1,7 @@
 package com.cdp.codpattern.compat.tacz.client;
 
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.tacz.guns.api.item.IAttachment;
@@ -9,7 +10,6 @@ import com.tacz.guns.client.animation.screen.RefitTransform;
 import com.tacz.guns.client.gui.GunRefitScreen;
 import com.tacz.guns.client.gui.components.refit.GunAttachmentSlot;
 import com.tacz.guns.client.gui.components.refit.InventoryAttachmentSlot;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
@@ -88,22 +88,11 @@ final class RefitSlotPainter {
 
     private static void paintFace(GuiGraphics g, Button slot, int width, boolean available, boolean selected, boolean highlight) {
         int x = 0, y = 0, height = slot.getHeight();
+        BackpackUi.choiceFace(g, slot, x, y, width, height, available, selected,
+                highlight || LoadoutFeedback.keyboardFocus(slot));
         if (selected) {
-            BackpackUi.horizontalGradient(g, x, y, width, height, 0xFFA5D8CF, 0xFF82BFB8);
             int inset = Math.min(4, height / 3);
             g.fill(x, y + inset, x + 2, y + height - inset, 0xFF325A56);
-        } else if (available) {
-            BackpackUi.horizontalGradient(g, x, y, width, height, 0xFF243236, 0xFF2D4043);
-            g.fill(x, y + height - 1, x + width, y + height, 0xFF52686A);
-        } else {
-            BackpackUi.horizontalGradient(g, x, y, width, height, 0xFF192326, 0xFF232F31);
-            g.fill(x, y + height - 1, x + width, y + height, 0xFF3B494A);
-        }
-
-        if (slot.isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard()) {
-            g.renderOutline(x + 1, y + 1, width - 2, height - 2, selected ? 0xFF355E59 : 0xFFB7E5DE);
-        } else if (highlight && available) {
-            g.renderOutline(x, y, width, height, selected ? 0xFFE0FAF3 : 0xFF8FB6B3);
         }
     }
 

@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.refit;
 
 import com.cdp.codpattern.client.gui.CodTheme;
+import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -137,13 +138,10 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
         updateHoveredIndex(mouseX, mouseY);
 
         // 绘制菜单背景
-        graphics.fill(x, y, x + width, y + height, CodTheme.MENU_BG);
+        BackpackUi.horizontalGradient(graphics, x, y, width, height, 0xFC253438, 0xFC1C282B);
 
         // 绘制边框
-        graphics.fill(x, y, x + width, y + 1, CodTheme.MENU_BORDER);
-        graphics.fill(x, y + height - 1, x + width, y + height, CodTheme.MENU_BORDER);
-        graphics.fill(x, y, x + 1, y + height, CodTheme.MENU_BORDER);
-        graphics.fill(x + width - 1, y, x + width, y + height, CodTheme.MENU_BORDER);
+        graphics.renderOutline(x, y, width, height, 0xFF536A6A);
 
         // 绘制菜单项
         int itemY = y + padding;
@@ -154,10 +152,11 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
             // 悬停背景
             if (isHovered) {
                 var bounds = itemBounds(i);
-                graphics.fill(bounds.left(), bounds.top(), bounds.right(), bounds.bottom(), CodTheme.MENU_ITEM_HOVER);
+                BackpackUi.horizontalGradient(graphics, bounds.left(), bounds.top(), bounds.width(), bounds.height(),
+                        0xFF354F50, 0xFF2A3D40);
                 // 左侧高亮条
                 graphics.fill(bounds.left(), bounds.top(), bounds.left() + 2, bounds.bottom(),
-                        CodTheme.MENU_ITEM_HOVER_BAR);
+                        BackpackUi.ACCENT);
             }
 
             // 绘制分隔线（除了最后一项）

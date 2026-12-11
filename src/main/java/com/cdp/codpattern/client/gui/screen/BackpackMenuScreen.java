@@ -8,6 +8,7 @@ import com.cdp.codpattern.client.gui.screen.backpack.BackpackCanvasScreen;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackContextMenuCoordinator;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.cdp.codpattern.compat.tacz.TaczGatewayProvider;
 import com.cdp.codpattern.config.backpack.BackpackClientCache;
@@ -227,11 +228,8 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         if (!editing) {
             editButton = addRenderableWidget(insetButton(margin + bagWidth - editWidth, rowsY, editWidth,
                     h, label("edit"), () -> edit(editOwner), (g, b) -> {
-                        int x = b.getX(), top = b.getY();
                         boolean hot = highlighted(b);
-                        BackpackUi.horizontalGradient(g, x, top, b.getWidth(), b.getHeight(), hot ? 0xFF27342C : 0xFF222C26,
-                                hot ? 0xFF384A3E : 0xFF303D33);
-                        g.renderOutline(x, top, b.getWidth(), b.getHeight(), hot ? 0xFFC6ED83 : 0xFF6D7E69);
+                        actionFace(g, b, hot);
                         centered(g, b.getMessage(), b, editWidth, hot ? 0xFFFFFFFF : 0xFFE3E9DD);
                     }));
         }
@@ -242,7 +240,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
                         int top = b.getY();
                         boolean hot = b.active && highlighted(b);
                         int markInk = b.active ? ACCENT : readOnly(READ_ONLY_INK);
-                        if (hot) actionFace(g, b.getX(), top, b.getWidth(), b.getHeight(), false, true);
+                        if (b.active) actionFace(g, b, hot);
                         int line = 0x3BACBBB0;
                         g.fill(b.getX(), top, b.getX() + b.getWidth(), top + 1, b.active ? line : readOnly(line));
                         if (compactBags()) centered(g, CREATE_MARK, b, b.getWidth(), markInk);
@@ -454,6 +452,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         int secondaryInk = joined ? JOINED_MUTED : MUTED;
         if (b.active) {
             bagFace(g, b, id, joined, editOwner == id);
+            if (keyboardFocus && b.isFocused()) LoadoutFeedback.focusRing(g, x, y, b.getWidth(), h, joined);
         } else {
             boolean current = bagId == id;
             g.fill(x, y, x + b.getWidth(), y + h, readOnly(current ? 0xB0374F47 : 0x8D0C1517));
@@ -469,7 +468,13 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         int left = margin + px(8);
         float nameScale = 1.12f;
         if (bagWidth > px(110)) {
-            text(g, number, left, y + (h - lineHeight(1f)) / 2, px(17), 1f, secondaryInk);
+            int numberInk = secondaryInk;
+            if (b.active) {
+                int tabWidth = margin + px(26) - x - 2;
+                cutPlate(g, x + 2, y + 2, tabWidth, h - 4, 0, 4, joined ? 0xFF294740 : 0xFF283B3D);
+                numberInk = joined ? 0xFFCFF1DB : MUTED;
+            }
+            text(g, number, left, y + (h - lineHeight(1f)) / 2, px(17), 1f, numberInk);
             left = margin + px(27);
         }
         int remaining = b.getX() + b.getWidth() - editWidth - px(3) - left;
@@ -489,14 +494,13 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         ItemStack stack = equipment.get(slot);
         Component name = BackpackEquipmentRenderer.displayName(stack);
         boolean current = editing && previewSlot == slot;
-        if (editing) row(g, frame.left(), frame.top(), frame.width(), frame.height(), slot, 0, current);
-        else readOnlySlot(g, frame.left(), frame.top(), frame.width(), frame.height(), slot);
         int designPadding = 8;
         int artPadding = 5;
         int padY = slot == BackpackSlot.MELEE ? artPadding : 3;
         int left = frame.left() + px(4), right = frame.right() - px(4);
         int baselineBottom = y + h - padY;
         float nameScale = w < px(75) ? 1f : 1.12f;
+        equipmentFace(g, b, slot, 0, current, false, baselineBottom - lineHeight(nameScale));
         Component role = slotLabel(slot);
         int roleInk = current ? 0xFFC2E6E2 : MUTED;
         if (slot.isEquipmentSlot()) {
@@ -512,7 +516,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             int nameWidth = compact ? lineW : lineW - iconW + iconInset;
             int designNameWidth = w - 2 * designPadding - (compact ? 0 : iconW - iconInset);
             if (textWidth(name, nameScale) > designNameWidth) nameScale = 1f;
-            text(g, name, left, baselineBottom - lineHeight(nameScale), nameWidth, nameScale, INK);
+            itemName(g, name, left, baselineBottom - lineHeight(nameScale), nameWidth, nameScale, current);
             return;
         }
         int nameY = baselineBottom - lineHeight(nameScale);
@@ -533,22 +537,27 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         if (!type.getString().isBlank()) {
             Component prefix = Component.translatable("screen.codpattern.loadout.type_prefix", type);
             int typeW = Math.min(textWidth(prefix, 1f), (right - left) / 2);
-            text(g, prefix, left, baselineBottom - lineHeight(1f), typeW, 1f, MUTED);
+            text(g, prefix, left, baselineBottom - lineHeight(1f), typeW, 1f, current ? JOINED_MUTED : MUTED);
             left += typeW;
         }
-        text(g, name, left, nameY, right - left, nameScale, INK);
+        itemName(g, name, left, nameY, right - left, nameScale, current);
     }
 
     private void drawRefit(GuiGraphics g, Button b) {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
         boolean hot = highlighted(b);
-        horizontalGradient(g, x, y, w, h, hot ? 0xFFF0D7A8 : 0xFF2C3C3E, hot ? 0xFFD5B079 : 0xFF202C2E);
-        g.renderOutline(x, y, w, h, hot ? 0xFFFFE3B0 : 0xFF78837B);
-        if (keyboardFocus && b.isFocused()) g.renderOutline(x + 2, y + 2, w - 4, h - 4, 0xFF655034);
-
+        float light = LoadoutFeedback.highlight(b, hot);
+        horizontalGradient(g, x, y, w, h, LoadoutFeedback.mix(light, 0xFF303A39, 0xFF534738),
+                LoadoutFeedback.mix(light, 0xFF202B2E, 0xFF37332F));
+        int amber = LoadoutFeedback.mix(light, 0xFFAB916B, 0xFFFFD89B);
+        g.fill(x, y + h - 1, x + w, y + h, amber);
         int slotLeft = x - (refitSlotWidth - w) / 2;
         int iconX = slotLeft + REFIT_PADDING, midY = y + h / 2;
-        int iconInk = hot ? 0xFF443424 : 0xFFE5C088;
+        int labelX = iconX + REFIT_ICON_WIDTH + REFIT_GAP;
+        cutPlate(g, x, y, labelX - x - 1, h, 0, REFIT_GAP - 2,
+                LoadoutFeedback.mix(light, 0xFFDCB782, 0xFFFFD89B));
+        if (keyboardFocus && b.isFocused()) LoadoutFeedback.focusRing(g, x, y, w, h, false);
+        int iconInk = 0xFF33291D;
         // Two adjustment sliders on the canvas pixel grid.
         g.fill(iconX, midY - 3, iconX + REFIT_ICON_WIDTH, midY - 2, iconInk);
         g.fill(iconX + 3, midY - 5, iconX + 5, midY, iconInk);
@@ -557,11 +566,10 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
 
         int keyW = refitKeyWidth(), keyH = lineHeight(1f) + 6;
         int keyX = slotLeft + refitSlotWidth - REFIT_PADDING - keyW;
-        int labelX = iconX + REFIT_ICON_WIDTH + REFIT_GAP;
         text(g, b.getMessage(), labelX, y + (h - lineHeight(1f)) / 2,
-                keyX - REFIT_GAP - labelX, 1f, hot ? 0xFF211E19 : INK);
+                keyX - REFIT_GAP - labelX, 1f, INK);
         keycap(g, REFIT_KEY, keyX, y + (h - keyH) / 2, keyW, keyH,
-                hot ? 0xFFFFE4B7 : 0xFFE5C088, hot ? 0xFF705734 : 0xFF90816B);
+                0xFFFFD89B, amber);
     }
 
     @Override

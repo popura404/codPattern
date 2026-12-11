@@ -12,7 +12,9 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
@@ -29,12 +31,14 @@ public final class BackpackUi {
     public static final int INK = 0xFFF1F3EE;
     public static final int MUTED = 0xFFB3BEB8;
     public static final int ACCENT = TdmClientModePresentations.TEAM_DEATHMATCH_ACCENT_COLOR;
-    public static final int JOINED_MINT = TdmClientModePresentations.FRONTLINE_ACCENT_COLOR;
+    public static final int JOINED_MINT = 0xFF96D8B8;
     public static final int JOINED_INK = 0xFF111414;
     public static final int JOINED_MUTED = 0xFF25302D;
     public static final int PRIMARY_INK = 0xFF111B19;
     private static final ResourceLocation STUDIO_WASH =
             new ResourceLocation("codpattern", "textures/gui/backpack/studio_wash.png");
+    private static final ResourceLocation CONTOURS =
+            new ResourceLocation("codpattern", "textures/gui/backpack/contours.png");
     private static final ResourceLocation SCULK_CORNER =
             new ResourceLocation("codpattern", "textures/gui/backpack/sculk_corner.png");
     private static final ResourceLocation SCULK_INLAY =
@@ -62,6 +66,10 @@ public final class BackpackUi {
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShaderColor(1f, 1f, 1f, .9f);
         g.blit(STUDIO_WASH, 0, 0, width, height, 0f, 0f, 192, 108, 192, 108);
+        // Anchor the contour sheet to the preview side at its printed aspect ratio.
+        int printWidth = Math.min(width, Math.round(height * 1.6f));
+        int printHeight = Math.round(printWidth / 1.6f);
+        g.blit(CONTOURS, width - printWidth, 0, printWidth, printHeight, 0f, 0f, 960, 600, 960, 600);
         // The baked corner lives in the lower-left quarter; sample it right-to-left at the screen edge.
         int cornerWidth = Math.round(width * .31f * .5f);
         int cornerHeight = cornerWidth / 2;
@@ -148,44 +156,78 @@ public final class BackpackUi {
         pose.popPose();
     }
 
-    public static void row(GuiGraphics g, int x, int y, int w, int h, BackpackSlot slot, int variation,
-                           boolean highlighted) {
-        drawRow(g, x, y, w, h, slot, variation, highlighted, false);
+    /** A printed plate with a raked leading or trailing edge. All four corners stay inside the widget. */
+    public static void cutPlate(GuiGraphics g, int x, int y, int w, int h,
+                                int topLeftInset, int bottomRightInset, int color) {
+        if (w <= 0 || h <= 0) return;
+        var pose = g.pose().last().pose();
+        var vertices = g.bufferSource().getBuffer(RenderType.gui());
+        vertices.vertex(pose, x + Mth.clamp(topLeftInset, 0, w), y, 0).color(color).endVertex();
+        vertices.vertex(pose, x, y + h, 0).color(color).endVertex();
+        vertices.vertex(pose, x + w - Mth.clamp(bottomRightInset, 0, w), y + h, 0).color(color).endVertex();
+        vertices.vertex(pose, x + w, y, 0).color(color).endVertex();
+        g.flush();
     }
 
-    public static void candidateRow(GuiGraphics g, int x, int y, int w, int h, BackpackSlot slot, int index,
-                                    boolean highlighted) {
-        drawRow(g, x, y, w, h, slot, index, highlighted, true);
+    public static void equipmentFace(GuiGraphics g, Button button, BackpackSlot slot, int variation,
+                                     boolean previewed, boolean catalog, int nameTop) {
+        int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
+        if (w <= 0 || h <= 0) return;
+        int seam = Mth.clamp(nameTop - 3, y, y + h - 1);
+        int artHeight = seam - y, stripHeight = y + h - seam;
+        float light = button.active ? LoadoutFeedback.highlight(button, previewed) : 0f;
+
+        horizontalGradient(g, x, y, w, h,
+                button.active ? LoadoutFeedback.mix(light, 0xE1152328, 0xFF213B3D) : 0x951D282D,
+                button.active ? LoadoutFeedback.mix(light, 0xED233438, 0xFF395754) : 0xAB283A3D);
+        // The enamel fold opens into the artwork on focus. Neither the icon nor the type moves.
+        int fold = Math.min(w, Math.round(artHeight * (1.12f + .75f * light)));
+        cutPlate(g, x + w - fold, y, fold, artHeight, artHeight / 2, 0,
+                LoadoutFeedback.mix(light, 0x344D706D, 0x8174A399));
+        slotInlay(g, x, y, w, artHeight, slot, variation, button.active ? .50f + .17f * light : .36f, catalog);
+
+        // Switch ink and paper together so rapid keyboard navigation never puts pale text on pale paper.
+        int paper = previewed ? 0xFFB9E1D1 : button.active ? 0xF02A3C3F : 0xD4223034;
+        g.fill(x, seam, x + w, y + h, paper);
+        int tail = Math.min(w / 3, stripHeight * 2);
+        cutPlate(g, x + w - tail, seam, tail, stripHeight, stripHeight / 2, 0,
+                previewed ? 0xFF99C9BC : 0x35597B74);
+        g.fill(x, seam, x + w, seam + 1, previewed ? 0xFFDBF0E5 : 0x574E6968);
+        if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h, false);
     }
 
-    private static void drawRow(GuiGraphics g, int x, int y, int w, int h, BackpackSlot slot, int variation,
-                                boolean highlighted, boolean catalog) {
-        horizontalGradient(g, x, y, w, h, highlighted ? 0xEA1C3235 : 0xD4172225,
-                highlighted ? 0xEF324E50 : 0xDD202D30);
-        slotInlay(g, x, y, w, h, slot, variation, highlighted ? .65f : .55f, catalog);
-        if (highlighted) {
-            int length = Math.min(px(20), Math.max(px(6), h / 3));
-            int top = y + (h - length) / 2;
-            g.fill(x, y, x + w, y + 1, 0x4C82ACA8);
-            g.fill(x, top, x + px(2), top + length, ACCENT);
+    public static void actionFace(GuiGraphics g, AbstractWidget button, boolean hot) {
+        int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
+        float light = LoadoutFeedback.highlight(button, hot);
+        horizontalGradient(g, x, y, w, h, LoadoutFeedback.mix(light, 0xEF243337, 0xFF354F50),
+                LoadoutFeedback.mix(light, 0xE91E292C, 0xFF2A3D40));
+        inlay(g, x, y, w, h, NEUTRAL_CELL, 0, .32f + .14f * light);
+        int tab = Math.min(w / 3, h);
+        cutPlate(g, x + w - tab, y, tab, h, tab / 2, 0,
+                LoadoutFeedback.mix(light, 0x354E706D, 0x80648C80));
+        g.fill(x, y + h - 1, x + w, y + h, LoadoutFeedback.mix(light, 0xFF536A6A, 0xFFABD8CC));
+        if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h, false);
+    }
+
+    /** A latched selection stays legible while its separate hover highlight fades. */
+    public static void choiceFace(GuiGraphics g, AbstractWidget button, int x, int y, int w, int h,
+                                  boolean enabled, boolean selected, boolean hot) {
+        float light = LoadoutFeedback.highlight(button, enabled && hot);
+        if (selected) {
+            horizontalGradient(g, x, y, w, h, LoadoutFeedback.mix(light, 0xFFA8D6CB, 0xFFBCE7DB), 0xFF80B5AF);
+        } else if (enabled) {
+            horizontalGradient(g, x, y, w, h, LoadoutFeedback.mix(light, 0xFF26363A, 0xFF365354),
+                    LoadoutFeedback.mix(light, 0xFF1F2C2F, 0xFF2B4043));
+        } else {
+            horizontalGradient(g, x, y, w, h, 0xFF192326, 0xFF232F31);
         }
-    }
-
-    public static void readOnlySlot(GuiGraphics g, int x, int y, int w, int h, BackpackSlot slot) {
-        horizontalGradient(g, x, y, w, h, 0x242D393A, 0x35435454);
-        slotInlay(g, x, y, w, h, slot, 0, .41f, false);
-        g.fill(x, y + h - 1, x + w, y + h, 0x247E918E);
-    }
-
-    public static void actionFace(GuiGraphics g, int x, int y, int w, int h, boolean primary, boolean highlighted) {
-        horizontalGradient(g, x, y, w, h, primary ? 0xFF73A5A2 : 0xCA233034,
-                primary ? 0xFF7DB2AF : 0xCA2C3B3E);
-        inlay(g, x, y, w, h, NEUTRAL_CELL, 0, highlighted ? .65f : .50f);
-        if (highlighted) {
-            g.fill(x, y, x + w, y + h, 0x20FFFFFF);
-            g.renderOutline(x, y, w, h, 0x9FBECFCD);
+        if (enabled) {
+            int tab = Math.min(w / 3, h);
+            cutPlate(g, x + w - tab, y, tab, h, tab / 2, 0, selected ? 0x5082B2A7 : 0x304E706D);
         }
-        if (!primary) g.fill(x, y + h - 1, x + w, y + h, 0x5A6F9798);
+        int edge = selected ? 0xFF527D77 : enabled ? LoadoutFeedback.mix(light, 0xFF43585A, 0xFFA2C9C2) : LINE;
+        g.fill(x, y + h - 1, x + w, y + h, edge);
+        if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h, selected);
     }
 
     // 1920x1080 at GUI scale 2 uses an 18-pixel body glyph and a 2.5-em title.
@@ -249,11 +291,28 @@ public final class BackpackUi {
     }
 
     public static void text(GuiGraphics g, Component label, int x, int y, int width, float scale, int color) {
+        drawText(g, label, x, y, width, scale, color, false);
+    }
+
+    public static void itemName(GuiGraphics g, Component label, int x, int y, int width, float scale, boolean onPaper) {
+        drawText(g, label, x, y, width, scale, onPaper ? PRIMARY_INK : INK, onPaper);
+    }
+
+    private static void drawText(GuiGraphics g, Component label, int x, int y, int width, float scale, int color,
+                                 boolean onPaper) {
         if (width <= 0) return;
         var font = Minecraft.getInstance().font;
         float glyphScale = BODY_SCALE * scale;
         var fitted = GuiTextHelper.ellipsizeFormatted(font, label, Math.max(1, (int) (width / glyphScale)));
-        GuiTextHelper.drawScaledString(g, font, fitted, x, y, glyphScale, color, false);
+        // Pack-authored names may supply per-glyph colors that override the draw call's ink.
+        FormattedCharSequence glyphs = onPaper ? sink -> fitted.accept((index, style, point) -> {
+            if (style.getColor() != null) {
+                int rgb = style.getColor().getValue();
+                style = style.withColor(LoadoutFeedback.mix(.8f, rgb, PRIMARY_INK) & 0xFFFFFF);
+            }
+            return sink.accept(index, style, point);
+        }) : fitted;
+        GuiTextHelper.drawScaledString(g, font, glyphs, x, y, glyphScale, color, false);
     }
 
     public static void title(GuiGraphics g, int x, int y, int width, Component label) {
@@ -306,6 +365,13 @@ public final class BackpackUi {
         var caption = captionText(category, stack, w);
         int right = x + w;
         int nameBottom = y + lineHeight(1f) + px(6) + lineHeight(weaponNameScale());
+        int start = right - Mth.ceil(caption.name.width);
+        int end = right - Mth.ceil(caption.category.width) - 6;
+        if (end - start >= 12) {
+            int seam = y + lineHeight(1f) / 2;
+            g.fill(start, seam, end, seam + 1, 0x9966817D);
+            cutPlate(g, start, seam - 1, 10, 3, 0, 2, ACCENT);
+        }
         caption.category.render(g, right, y, 0xFFA9C8C8);
         caption.name.render(g, right, nameBottom - lineHeight(caption.nameScale), INK);
         caption.origin.render(g, right, nameBottom + px(3), MUTED);
@@ -353,6 +419,13 @@ public final class BackpackUi {
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float tick) {
             painter.draw(graphics, this);
+            LoadoutFeedback.drawPress(graphics, this);
+        }
+
+        @Override
+        public void onPress() {
+            LoadoutFeedback.pressed(this);
+            super.onPress();
         }
     }
 }

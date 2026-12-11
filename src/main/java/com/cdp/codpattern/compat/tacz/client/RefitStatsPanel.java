@@ -247,7 +247,7 @@ final class RefitStatsPanel {
             g.pose().translate(x, y, 0);
             g.pose().scale(scale, scale, 1);
             int w = (int) (width / scale), h = (int) (height / scale);
-            BackpackUi.horizontalGradient(g, 0, 0, w, h, 0xE81B2A2D, 0xE8293A3D);
+            panelFace(g, 0, 0, w, h);
             for (int i = 0; i < rows.size(); i++) {
                 Row row = rows.get(i);
                 int cell = i * w / rows.size();
@@ -315,10 +315,15 @@ final class RefitStatsPanel {
         int titleWidth = wrap ? textWidth : textWidth - valueWidth - 8;
         int textY = y + 3;
         int valueY = wrap ? textY + BackpackUi.lineHeight(TEXT_SCALE) : textY;
-        BackpackUi.horizontalGradient(g, x, y, bodyWidth, height, 0xED1C2A2D, 0xE82B3D40);
+        panelFace(g, x, y, bodyWidth, height);
         BackpackUi.text(g, row.title(), left, textY, titleWidth, TEXT_SCALE, BackpackUi.MUTED);
         BackpackUi.text(g, row.value(), right - valueWidth, valueY, valueWidth, TEXT_SCALE, BackpackUi.INK);
         drawBar(g, row, left, right, y + height - 4);
+    }
+
+    private static void panelFace(GuiGraphics g, int x, int y, int w, int h) {
+        BackpackUi.horizontalGradient(g, x, y, w, h, 0xEF213135, 0xEB19272B);
+        g.fill(x, y, x + w, y + 1, 0x80566D6E);
     }
 
     private static void drawBar(GuiGraphics g, Row row, int left, int right, int y) {
@@ -327,7 +332,7 @@ final class RefitStatsPanel {
         int baseline = left + (int) Math.round((right - left) * base);
         int current = left + (int) Math.round((right - left) * Mth.clamp(row.baseBar() + row.changeBar(), 0, 1));
         g.fill(left, y, right, y + 2, 0xFF364A4C);
-        g.fill(left, y, baseline, y + 2, 0xFF719A94);
+        g.fill(left, y, baseline, y + 2, 0xFF86AEA5);
         if (current != baseline) g.fill(Math.min(current, baseline), y, Math.max(current, baseline), y + 2, row.changeColor());
     }
 }
