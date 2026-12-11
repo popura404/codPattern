@@ -28,7 +28,7 @@ final class TdmResultBackdrop {
     }
 
     static void draw(GuiGraphics g, int w, int h, float washOpacity, float growth, String outcome,
-                     int titleX, int titleY, int titleWidth, int titleHeight, boolean softenSculk) {
+                     int titleX, int titleY, int titleWidth, int titleHeight, boolean builtIn) {
         if (w <= 0 || h <= 0 || washOpacity <= 0f) return;
         float alpha = Math.min(washOpacity, 1f);
         TdmSculkField.Outcome theme = TdmSculkField.Outcome.from(outcome);
@@ -42,15 +42,14 @@ final class TdmResultBackdrop {
         RenderSystem.setShaderColor(1, 1, 1, 1);
         if (growth < 0 || titleWidth <= 0 || titleHeight <= 0) return;
 
-        // A texel stays at least two display pixels across on narrow windows.
-        // A larger viewport preserves the preview's approximately 290 x 160 working grid.
+        // Resolve the fine seams while keeping each fleck at least two display pixels across.
         double displayScale = Minecraft.getInstance().getWindow().getWidth() / (double) w;
-        double unit = Math.max(2.1 / Math.max(displayScale, .01), Math.min(w / 290.0, h / 160.0));
+        double gridUnit = builtIn ? Math.min(w / 400.0, h / 225.0) : Math.min(w / 290.0, h / 160.0);
+        double unit = Math.max(2.1 / Math.max(displayScale, .01), gridUnit);
         unit = Math.max(unit, Math.max(w, h) / 768.0);
         int cols = Math.max(1, (int) Math.round(w / unit));
         int rows = Math.max(1, (int) Math.round(h / unit));
-        var next = new TdmSculkField.Geometry(w, h, cols, rows, titleX, titleY, titleWidth, titleHeight, theme,
-                softenSculk);
+        var next = new TdmSculkField.Geometry(w, h, cols, rows, titleX, titleY, titleWidth, titleHeight, theme, builtIn);
         if (cached == null || !cached.geometry.equals(next) || cached.texture.getPixels() == null) {
             cached = new TdmResultBackdrop(next);
         }
@@ -65,15 +64,18 @@ final class TdmResultBackdrop {
         NativeImage pixels = texture.getPixels();
         if (pixels == null) return;
         double progress = step / 600.0;
+        boolean changed = false;
         for (TdmSculkField.Tile tile : tiles) {
             int alpha = tile.alphaAt(progress);
             if (tile.previousAlpha == alpha) continue;
             pixels.setPixelRGBA(tile.x, tile.y, tile.rgba(alpha));
             tile.previousAlpha = alpha;
+            changed = true;
         }
+        lastStep = step;
+        if (!changed) return;
         texture.upload();
         // Apply linear sampling only to the low-resolution sculk layer, never to the title or roster.
-        if (geometry.soften()) texture.setFilter(true, false);
-        lastStep = step;
+        if (geometry.builtIn()) texture.setFilter(true, false);
     }
 }
