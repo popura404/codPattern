@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.screen.backpack;
 import com.cdp.codpattern.app.tdm.model.TdmClientModePresentations;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.KeycapRenderer;
+import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.math.Axis;
@@ -12,11 +13,16 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** Shared typography, row surfaces and equipment stage for the loadout screens. */
 public final class BackpackUi {
@@ -32,6 +38,7 @@ public final class BackpackUi {
     public static final int JOINED_INK = 0xFF111414;
     public static final int JOINED_MUTED = 0xFF25302D;
     public static final int PRIMARY_INK = 0xFF111B19;
+    public static final int AMBER = 0xFFFFD89B;
     private static final ResourceLocation STUDIO_WASH =
             new ResourceLocation("codpattern", "textures/gui/backpack/studio_wash.png");
     private static final ResourceLocation CONTOURS =
@@ -57,8 +64,9 @@ public final class BackpackUi {
     public static void background(GuiGraphics g, int width, int height) {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, .9f);
+        RenderSystem.setShaderColor(1f, 1f, 1f, .97f);
         g.blit(STUDIO_WASH, 0, 0, width, height, 0f, 0f, 192, 108, 192, 108);
+        RenderSystem.setShaderColor(1f, 1f, 1f, .9f);
         // Anchor the contour sheet to the preview side at its printed aspect ratio.
         int printWidth = Math.min(width, Math.round(height * 1.6f));
         int printHeight = Math.round(printWidth / 1.6f);
@@ -66,19 +74,25 @@ public final class BackpackUi {
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
     }
 
+    public static void dialogPanel(GuiGraphics g, int x, int y, int w, int h) {
+        horizontalGradient(g, x, y, w, h, 0xF4122025, 0xF11C2C31);
+        horizontalGradient(g, x, y, w, 1, 0xFFA3CEBD, 0x405F847E);
+        cutPlate(g, x, y, Math.min(26, w), 3, 0, 2, JOINED_MINT);
+    }
+
     public static void bagFace(GuiGraphics g, Button b, boolean joined, boolean engaged) {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
         var feedback = LoadoutFeedback.update(b, engaged || LoadoutFeedback.keyboardFocus(b), b.isHovered());
         float light = feedback.highlight();
-        int left = joined ? LoadoutFeedback.mix(light, 0xFF284640, 0xFF35594F)
-                : LoadoutFeedback.mix(light, 0xFF1A2A2D, 0xFF2D4142);
-        int right = joined ? 0xAA29423F : 0x80213034;
-        int dots = LoadoutFeedback.mix(light, 0x29799C92, 0x969AC8B9);
-        LoadoutPlate.control(g, x, y, w, h, feedback.pointer(), left, right, dots);
+        int left = joined ? LoadoutFeedback.mix(light, 0xFF31584F, 0xFF3B695D)
+                : LoadoutFeedback.mix(light, 0xD4142127, 0xFF304F4E);
+        int right = joined ? 0x8C1D3736 : 0x6A1C2F33;
+        int dots = LoadoutFeedback.mix(light, joined ? 0x989FE8C8 : 0x46799C92, 0xFFBEF5DE);
+        LoadoutPlate.row(g, x, y, w, h, feedback, left, right, dots);
         if (joined || light > 0f) {
-            int length = Math.min(w, Math.round(h * (.45f + .65f * light)));
+            int length = Math.min(w, Math.round(h * .6f + (w - h * .6f) * light));
             int ink = joined ? JOINED_MINT : LoadoutFeedback.mix(light, 0x0094C2B7, 0xFF94C2B7);
-            g.fill(x, y + h - 1, x + length, y + h, ink);
+            horizontalGradient(g, x, y + h - 1, length, 1, ink, ink & 0x00FFFFFF);
         }
     }
 
@@ -160,23 +174,38 @@ public final class BackpackUi {
         if (w <= 0 || h <= 0) return;
         int seam = Mth.clamp(nameTop - 3, y, y + h - 1);
         int artHeight = seam - y, stripHeight = y + h - seam;
-        // Read-only gear is printed directly on the overview canvas.
-        if (!button.active) return;
+        // Overview slots share a quiet backing and have no button, focus or name plate.
+        if (!button.active) {
+            horizontalGradient(g, x, y, w, h, 0x55101D22, 0x20132028);
+            horizontalGradient(g, x, y, w, 1, 0x477A9A95, 0x097A9A95);
+            return;
+        }
         var feedback = LoadoutFeedback.update(button, previewed, button.isHovered());
         float light = feedback.highlight();
-        LoadoutPlate.artwork(g, x, y, w, artHeight, feedback.pointer(),
-                LoadoutFeedback.mix(light, 0xFF17262C, 0xFF32524F),
-                LoadoutFeedback.mix(light, 0xAB25363A, 0xCC304745),
-                LoadoutFeedback.mix(light, 0x317D9A97, 0xAAB7DFD0));
-        if (light > 0f) slotInlay(g, x, y, w / 2, artHeight, slot, variation, .12f * light, catalog);
+        LoadoutPlate.row(g, x, y, w, artHeight, feedback,
+                LoadoutFeedback.mix(light, 0xEE132229, 0xFF40695D),
+                LoadoutFeedback.mix(light, 0xAC24373C, 0xE821383A),
+                LoadoutFeedback.mix(light, 0x497D9A97, 0xDDB7DFD0));
+        if (light > 0f) {
+            slotInlay(g, x, y, w / 2, artHeight, slot, variation, .22f * light, catalog);
+            horizontalGradient(g, x, y, Math.round(w * light), 1, 0xC6C6F5DF, 0x00C6F5DF);
+        }
 
         // Size the printed name strip to its text, leaving the trailing status area on the dark face.
-        horizontalGradient(g, x, seam, w, stripHeight, 0xFF243539, 0xB51B292D);
+        horizontalGradient(g, x, seam, w, stripHeight, 0xFF1B2A31, 0xCE101E23);
         int printed = Mth.clamp(textEnd - x + 2, 0, w);
         int bevel = Math.min(stripHeight / 2, w - printed);
         int band = Math.min(w, printed + bevel + 3);
-        cutPlate(g, x, seam, band, stripHeight, 0, bevel, previewed ? 0xFFB4DFCD : 0xBC2C4043);
-        if (previewed) g.fill(x, seam, x + band, seam + 1, 0xFFDAF2E4);
+        if (previewed) {
+            cutPlate(g, x, seam, band, stripHeight, 0, bevel,
+                    LoadoutFeedback.mix(light, 0xFF94C7B7, 0xFFBCEAD2));
+            horizontalGradient(g, x, seam, band, 1, 0xDDFFFFFF, 0x33FFFFFF);
+            int tail = Math.min(w - band - 2, Math.round(light * (bevel + 3)));
+            if (!catalog && tail > bevel) cutPlate(g, x + band - bevel + 2, seam, tail + bevel, stripHeight,
+                    bevel, bevel, 0x9284C8AD);
+        } else {
+            cutPlate(g, x, seam, band, stripHeight, 0, bevel, 0xC5304346);
+        }
         if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
     }
 
@@ -184,9 +213,9 @@ public final class BackpackUi {
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
         var feedback = LoadoutFeedback.update(button, hot, hot);
         float light = feedback.highlight();
-        LoadoutPlate.control(g, x, y, w, h, feedback.pointer(), LoadoutFeedback.mix(light, 0xFF233337, 0xFF3B5652),
-                LoadoutFeedback.mix(light, 0x8B233337, 0xB12E4443), 0);
-        controlRule(g, x, y, w, h, light, false);
+        LoadoutPlate.control(g, x, y, w, h, feedback.pointer(), LoadoutFeedback.mix(light, 0xFF24363B, 0xFF3C6059),
+                LoadoutFeedback.mix(light, 0x8B233337, 0xC02E4443), 0x8FA8CABD);
+        controlRule(g, x, y, w, h, light);
         if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
     }
 
@@ -195,25 +224,25 @@ public final class BackpackUi {
                                   boolean enabled, boolean selected, boolean hot) {
         var feedback = LoadoutFeedback.update(button, enabled && hot, enabled && hot);
         float light = feedback.highlight();
-        if (enabled) {
-            int left = selected ? 0xFF365650 : 0xFF203035;
-            int right = selected ? 0xC52C4744 : 0x6925353A;
+        if (enabled && selected) {
+            LoadoutPlate.selected(g, x, y, w, h, light);
+        } else if (enabled) {
             LoadoutPlate.control(g, x, y, w, h, feedback.pointer(),
-                    LoadoutFeedback.mix(light, left, selected ? 0xFF41645A : 0xFF31494A),
-                    right, selected ? 0x6490B7A9 : 0);
-            controlRule(g, x, y, w, h, light, selected);
+                    LoadoutFeedback.mix(light, 0xE318292F, 0xFF33514F), 0x94213035, 0x7396B6A8);
+            if (light > 0f) controlRule(g, x, y, w, h, light);
         } else {
             LoadoutPlate.control(g, x, y, w, h, 0f, 0xA91A2528, 0x53232F31, 0);
         }
-        if (enabled && LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
+        if (enabled && LoadoutFeedback.keyboardFocus(button)) {
+            LoadoutFeedback.focusRing(g, x, y, w, h, selected ? PRIMARY_INK : 0xFFCEF2E9);
+        }
     }
 
-    private static void controlRule(GuiGraphics g, int x, int y, int w, int h, float light, boolean selected) {
+    private static void controlRule(GuiGraphics g, int x, int y, int w, int h, float light) {
         int bottom = y + h;
-        int reach = selected ? w : Math.round(w * (.18f + .53f * light));
-        int ink = selected ? 0xFF9CD5BF : LoadoutFeedback.mix(light, 0x98647E78, 0xFFB1D9C9);
-        int thickness = selected && h >= 12 ? 2 : 1;
-        cutPlate(g, x, bottom - thickness, reach, thickness, 0, selected ? thickness : 0, ink);
+        int reach = Math.round(w * (.14f + .86f * light));
+        int ink = LoadoutFeedback.mix(light, 0x98647E78, 0xFFB1D9C9);
+        g.fill(x, bottom - 1, x + reach, bottom, ink);
     }
 
     // 1920x1080 at GUI scale 2 uses an 18-pixel body glyph and a 2.5-em title.
@@ -302,29 +331,38 @@ public final class BackpackUi {
     }
 
     public static void title(GuiGraphics g, int x, int y, int width, Component label) {
-        text(g, label, x, y, width, TITLE_SCALE, INK);
+        title(g, x, y, width, label, TITLE_SCALE);
+    }
+
+    public static void title(GuiGraphics g, int x, int y, int width, Component label, float scale) {
+        int h = lineHeight(scale);
+        int cut = Math.min(5, Math.min(h / 4, x / 4));
+        if (cut > 0) {
+            cutPlate(g, x - 3 * cut, y + 1, cut + 3, h - 3, cut, cut, JOINED_MINT);
+            cutPlate(g, x - 4 * cut, y + 1, cut + 2, h - 3, cut, cut, 0x7775BFA9);
+        }
+        text(g, label, x, y, width, scale, INK);
     }
 
     public static void heading(GuiGraphics g, Component label, int x, int y, int width) {
         text(g, label, x, y, width, 1f, MUTED);
         int ruleY = y + lineHeight(1f) + px(4);
-        g.fill(x, ruleY, x + width, ruleY + 1, LINE);
+        headingRule(g, x, ruleY, width);
+    }
+
+    public static void headingRule(GuiGraphics g, int x, int y, int width) {
+        horizontalGradient(g, x, y, width, 1, 0xFF71908B, LINE);
     }
 
     public static void loadoutCaption(GuiGraphics g, BackpackSlot slot, ItemStack stack, int x, int y, int w) {
         var label = slotLabel(slot).copy();
         var category = BackpackEquipmentRenderer.category(stack);
         if (!category.getString().isBlank()) label.append("  /  ").append(category);
-        drawCaption(g, label, stack, x, y, w);
+        drawCaption(g, label, stack, x, y, w, false);
     }
 
-    public static void caption(GuiGraphics g, BackpackSlot slot, ItemStack stack, int x, int y, int w) {
-        drawCaption(g, captionCategory(slot, stack), stack, x, y, w);
-    }
-
-    static int captionTextWidth(BackpackSlot slot, ItemStack stack, int width) {
-        var caption = captionText(captionCategory(slot, stack), stack, width);
-        return Mth.ceil(Math.max(caption.category.width, Math.max(caption.name.width, caption.origin.width)));
+    static void caption(GuiGraphics g, BackpackSlot slot, ItemStack stack, int x, int y, int w, boolean leftAligned) {
+        drawCaption(g, captionCategory(slot, stack), stack, x, y, w, leftAligned);
     }
 
     private static Component captionCategory(BackpackSlot slot, ItemStack stack) {
@@ -335,8 +373,9 @@ public final class BackpackUi {
     private record CaptionText(CaptionLine category, CaptionLine name, CaptionLine origin, float nameScale) {}
 
     private record CaptionLine(FormattedCharSequence glyphs, float width, float glyphScale) {
-        void render(GuiGraphics g, int right, int y, int color) {
-            GuiTextHelper.drawScaledString(g, Minecraft.getInstance().font, glyphs, right - width, y, glyphScale, color, false);
+        void render(GuiGraphics g, int x, int y, int w, int color, boolean leftAligned) {
+            float start = leftAligned ? x : x + w - width;
+            GuiTextHelper.drawScaledString(g, Minecraft.getInstance().font, glyphs, start, y, glyphScale, color, false);
         }
     }
 
@@ -347,20 +386,67 @@ public final class BackpackUi {
                 captionLine(BackpackEquipmentRenderer.origin(stack), width, 1f), nameScale);
     }
 
-    private static void drawCaption(GuiGraphics g, Component category, ItemStack stack, int x, int y, int w) {
+    private static void drawCaption(GuiGraphics g, Component category, ItemStack stack, int x, int y, int w,
+                                    boolean leftAligned) {
         var caption = captionText(category, stack, w);
+        // Grow upwards from the footer, without moving the model or reserving blank lines.
+        int descriptionHeight = drawDescription(g, stack, x, y + captionHeight(), w, leftAligned);
+        y -= descriptionHeight;
         int right = x + w;
         int nameBottom = y + lineHeight(1f) + px(6) + lineHeight(weaponNameScale());
-        int start = right - Mth.ceil(caption.name.width);
-        int end = right - Mth.ceil(caption.category.width) - 6;
+        int nameWidth = Mth.ceil(caption.name.width);
+        int categoryWidth = Mth.ceil(caption.category.width) + 6;
+        int start = leftAligned ? x + categoryWidth : right - nameWidth;
+        int end = leftAligned ? x + nameWidth : right - categoryWidth;
         if (end - start >= 12) {
             int seam = y + lineHeight(1f) / 2;
             g.fill(start, seam, end, seam + 1, 0x9966817D);
-            cutPlate(g, start, seam - 1, 10, 3, 0, 2, ACCENT);
+            cutPlate(g, leftAligned ? end - 10 : start, seam - 1, 10, 3, 0, 2, ACCENT);
         }
-        caption.category.render(g, right, y, 0xFFA9C8C8);
-        caption.name.render(g, right, nameBottom - lineHeight(caption.nameScale), INK);
-        caption.origin.render(g, right, nameBottom + px(3), MUTED);
+        caption.category.render(g, x, y, w, JOINED_MINT, leftAligned);
+        caption.name.render(g, x, nameBottom - lineHeight(caption.nameScale), w, INK, leftAligned);
+        caption.origin.render(g, x, nameBottom + px(3), w, MUTED, leftAligned);
+    }
+
+    // Only one description is on screen. Cache the wrapped glyphs, never the player's stack.
+    private record Description(String key, Language language, int width, List<CaptionLine> lines) {}
+    private static Description lastDescription;
+
+    private static int drawDescription(GuiGraphics g, ItemStack stack, int x, int bottom, int w, boolean leftAligned) {
+        String key = TaczClientApi.gunDescriptionKey(stack);
+        if (key.isBlank()) return 0;
+        int width = Math.min(w, 330);
+        Language language = Language.getInstance();
+        if (lastDescription == null || lastDescription.language != language
+                || !lastDescription.key.equals(key) || lastDescription.width != width) {
+            lastDescription = new Description(key, language, width, wrapDescription(key, width));
+        }
+        var lines = lastDescription.lines;
+        int step = lineHeight(1f) + 2;
+        for (int i = 0; i < lines.size(); i++) {
+            lines.get(i).render(g, x, bottom - (lines.size() - i) * step, w, 0xFFCDD9D5, leftAligned);
+        }
+        return lines.isEmpty() ? 0 : lines.size() * step + 5;
+    }
+
+    private static List<CaptionLine> wrapDescription(String key, int width) {
+        if (!Language.getInstance().has(key)) return List.of();
+        String text = ChatFormatting.stripFormatting(Component.translatable(key).getString());
+        if (text == null || text.isBlank()) return List.of();
+        var font = Minecraft.getInstance().font;
+        int max = (int) (width / BODY_SCALE);
+        var lines = font.getSplitter().splitLines(Component.literal(text.strip()), max, Style.EMPTY);
+        var result = new ArrayList<CaptionLine>(3);
+        for (int i = 0; i < Math.min(lines.size(), 3); i++) {
+            var line = lines.get(i);
+            var glyphs = Language.getInstance().getVisualOrder(line);
+            if (i == 2 && lines.size() > 3) {
+                String prefix = font.plainSubstrByWidth(line.getString(), max - font.width("..."));
+                glyphs = Component.literal(prefix.stripTrailing() + "...").getVisualOrderText();
+            }
+            result.add(new CaptionLine(glyphs, font.width(glyphs) * BODY_SCALE, BODY_SCALE));
+        }
+        return result;
     }
 
     private static CaptionLine captionLine(Component label, int width, float scale) {

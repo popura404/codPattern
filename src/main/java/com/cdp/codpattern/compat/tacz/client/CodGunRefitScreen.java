@@ -2,6 +2,7 @@ package com.cdp.codpattern.compat.tacz.client;
 
 import com.cdp.codpattern.client.gui.BackNavigation;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponPreview;
@@ -16,6 +17,7 @@ import com.tacz.guns.client.gui.components.refit.HSVSliderGroup;
 import com.tacz.guns.client.gui.components.refit.InventoryAttachmentSlot;
 import com.tacz.guns.client.gui.components.refit.RefitTurnPageButton;
 import com.tacz.guns.client.gui.components.refit.RefitUnloadButton;
+import net.minecraft.Util;
 import net.minecraft.client.InputType;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -57,6 +59,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
     private Button statsToggle, fireModeButton;
     private float titleScale, fireModeTextScale;
     private boolean detailed;
+    private long expandedAt;
     private int refreshTicks;
     private List<RefitStatsPanel.Row> statsRows = List.of();
     @Nullable private ItemStack previewCandidate;
@@ -136,6 +139,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
 
         statsToggle = addRenderableWidget(BackpackUi.button(0, 0, 1, 1, EXPAND, () -> {
             detailed = !detailed;
+            if (detailed) expandedAt = Util.getMillis();
             statsScroll = 0;
             layoutStats();
             refreshStats();
@@ -173,23 +177,16 @@ public class CodGunRefitScreen extends GunRefitScreen {
     }
 
     private void layoutStats() {
-        ItemStack gun = minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem();
-        var caption = weaponPreview.captionBounds(gun);
+        var caption = weaponPreview.captionBounds();
         var model = weaponPreview.modelBounds();
         float scale = equipmentScale();
         int gap = Math.max(2, Math.round(8 * scale));
         int buttonHeight = Math.max(9, Math.round(16 * scale));
         int buttonWidth = Math.max(36, Math.round((Math.max(BackpackUi.textWidth(EXPAND, .9f),
                 BackpackUi.textWidth(COLLAPSE, .9f)) + 24) * scale));
-        statsX = margin + listWidth + gap;
-        int widthBesideTitle = caption.left() - gap - statsX;
-        // A long pack or gun name can fill the caption band. Use the strip below it in that case.
-        boolean belowTitle = widthBesideTitle < Math.round(217 * scale);
-        int right = belowTitle ? width - margin : caption.left() - gap;
-        int sideInset = Math.round((right - statsX) * .055f);
-        statsX += sideInset;
-        right -= sideInset;
-        int bottom = belowTitle ? height - Math.max(1, gap / 2) : caption.bottom();
+        int right = width - margin;
+        statsX = Math.max(caption.right() + 3 * gap, right - Math.round(340 * scale));
+        int bottom = caption.bottom();
         int toggleY = bottom - buttonHeight;
         int toggleWidth = Math.min(buttonWidth, width - margin - statsX);
         int fireX = statsX + toggleWidth + gap;
@@ -197,16 +194,9 @@ public class CodGunRefitScreen extends GunRefitScreen {
         statsToggle.setMessage(detailed ? COLLAPSE : EXPAND);
         int bodyBottom = toggleY - GAP;
         int modelClearY = model.bottom() + gap;
-        if (belowTitle && !detailed) {
-            statsX += toggleWidth + gap;
-            bodyBottom = bottom;
-            modelClearY = Math.max(modelClearY, caption.bottom() + GAP);
-        } else if (belowTitle) {
-            bodyBottom = caption.top() - gap;
-        }
         statsWidth = Math.max(1, right - statsX);
-        statsHeight = detailed ? Math.max(1, Math.min(Math.round(height * .47f), bodyBottom - headerY - gap))
-                : Math.max(1, Math.min(Math.round(35 * scale), bodyBottom - modelClearY));
+        statsHeight = detailed ? Math.max(1, Math.min(Math.round(height * .39f), bodyBottom - headerY - gap))
+                : Math.max(1, Math.min(Math.round(62 * scale), bodyBottom - modelClearY));
         statsY = bodyBottom - statsHeight;
         fireModeButton.visible = detailed;
         int fireWidth = Math.max(1, Math.min(right - fireX, Math.round(120 * scale)));
@@ -253,7 +243,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
     }
 
     private boolean highlighted(AbstractWidget widget) {
-        return widget.isHovered() || (widget.isFocused() && minecraft.getLastInputType().isKeyboard());
+        return LoadoutFeedback.hot(widget);
     }
 
     @Override
@@ -347,7 +337,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
     private void renderContent(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         ItemStack gun = minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem();
         weaponPreview.render(g, gun, camera.sample(gun));
-        BackpackUi.text(g, TITLE, margin, headerY, listWidth, titleScale, BackpackUi.INK);
+        BackpackUi.title(g, margin, headerY, listWidth, TITLE, titleScale);
         if (RefitTransform.getCurrentTransformType() == AttachmentType.NONE) {
             BackpackUi.heading(g, Component.translatable("screen.codpattern.refit.slots"), margin, headingY, listWidth);
         }
@@ -361,9 +351,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
             previewCandidate = hovered;
             refreshStats();
         }
-        if (detailed) RefitStatsPanel.render(g, statsRows, statsX, statsY, statsWidth, statsHeight,
-                previewCandidate == null ? statsScroll : 0);
-        else RefitStatsPanel.renderSummary(g, statsRows, statsX, statsY, statsWidth, statsHeight, equipmentScale());
+        drawStats(g);
         for (int i = 0; i < sliders.size(); i++) {
             var slider = sliders.get(i);
             var label = Component.translatable(i == 0 ? "screen.codpattern.refit.hue" : "screen.codpattern.refit.saturation");
@@ -385,9 +373,26 @@ public class CodGunRefitScreen extends GunRefitScreen {
         }
     }
 
+    private void drawStats(GuiGraphics g) {
+        if (!detailed) {
+            RefitStatsPanel.renderSummary(g, statsRows, statsX, statsY, statsWidth, statsHeight, equipmentScale());
+            return;
+        }
+        // Open from the toggle without changing its hit area or the list's scroll range.
+        float remaining = Mth.clamp(1f - (Util.getMillis() - expandedAt) / 180f, 0f, 1f);
+        int offset = Math.round(statsHeight * .7f * remaining * remaining * remaining);
+        if (offset > 0) LoadoutScale.scissor(g, statsX, statsY, statsX + statsWidth, statsY + statsHeight);
+        try {
+            RefitStatsPanel.render(g, statsRows, statsX, statsY + offset, statsWidth, statsHeight,
+                    previewCandidate == null ? statsScroll : 0);
+        } finally {
+            if (offset > 0) g.disableScissor();
+        }
+    }
+
     private void paintAction(GuiGraphics g, AbstractWidget w, int mouseX, int mouseY) {
         int x = w.getX(), y = w.getY(), width = w.getWidth(), height = w.getHeight();
-        boolean hot = w.isMouseOver(mouseX, mouseY) || (w.isFocused() && minecraft.getLastInputType().isKeyboard());
+        boolean hot = minecraft.getLastInputType().isKeyboard() ? w.isFocused() : w.isMouseOver(mouseX, mouseY);
         BackpackUi.actionFace(g, w, hot);
         if (width <= 2 || fireModeTextScale <= 0) return;
         Component label = actions.get(w);

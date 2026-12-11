@@ -1,8 +1,8 @@
 package com.cdp.codpattern.client.gui.screen;
 
-import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.refit.BackpackActionButton;
+import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.network.RenameBackpackPacket;
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import net.minecraft.client.Minecraft;
@@ -14,9 +14,12 @@ import org.jetbrains.annotations.NotNull;
 
 public class RenameBackpackScreen extends Screen {
 
+    private static final int BOX_WIDTH = 200;
+    private static final Component PROMPT = Component.translatable("screen.codpattern.rename_backpack.prompt");
     private final BackpackMenuScreen parent;
     private final int backpackId;
     private final String currentName;
+    private final Component header;
     private EditBox nameBox;
     private BackpackActionButton confirmButton;
 
@@ -25,18 +28,19 @@ public class RenameBackpackScreen extends Screen {
         this.parent = parent;
         this.backpackId = backpackId;
         this.currentName = currentName == null ? "" : currentName;
+        this.header = Component.translatable("screen.codpattern.rename_backpack.header", backpackId);
     }
 
     @Override
     protected void init() {
         int centerX = this.width / 2;
         int centerY = this.height / 2;
-        int boxWidth = 200;
-        int boxHeight = 20;
+        int left = centerX - BOX_WIDTH / 2;
 
-        nameBox = new EditBox(this.font, centerX - boxWidth / 2, centerY - 20, boxWidth, boxHeight,
+        nameBox = new EditBox(this.font, left, centerY - 20, BOX_WIDTH, 20,
                 Component.translatable("screen.codpattern.rename_backpack.name_label"));
         nameBox.setMaxLength(32);
+        nameBox.setTextColor(BackpackUi.INK);
         nameBox.setValue(currentName);
         nameBox.setFocused(true);
         nameBox.setResponder(value -> confirmButton.active = !value.trim().isEmpty());
@@ -44,26 +48,27 @@ public class RenameBackpackScreen extends Screen {
         setInitialFocus(nameBox);
 
         confirmButton = new BackpackActionButton(
-                centerX - boxWidth / 2,
+                left,
                 centerY + 10,
                 98,
                 20,
                 Component.translatable("screen.codpattern.common.confirm"),
                 btn -> submit(),
-                CodTheme.TEXT_PRIMARY,
-                CodTheme.TEXT_HOVER
+                BackpackUi.PRIMARY_INK,
+                BackpackUi.PRIMARY_INK,
+                true
         );
         confirmButton.active = !currentName.trim().isEmpty();
 
         BackpackActionButton cancelButton = new BackpackActionButton(
-                centerX - boxWidth / 2 + 102,
+                left + 102,
                 centerY + 10,
                 98,
                 20,
                 Component.translatable("screen.codpattern.common.cancel"),
                 btn -> onClose(),
-                CodTheme.TEXT_PRIMARY,
-                CodTheme.TEXT_HOVER
+                BackpackUi.INK,
+                BackpackUi.JOINED_MINT
         );
 
         addRenderableWidget(confirmButton);
@@ -84,26 +89,24 @@ public class RenameBackpackScreen extends Screen {
 
     @Override
     public void render(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        this.renderBackground(graphics);
+        int centerX = width / 2, centerY = height / 2;
+        BackpackUi.background(graphics, width, height);
+        BackpackUi.dialogPanel(graphics, centerX - BOX_WIDTH / 2 - 12, centerY - 62, BOX_WIDTH + 24, 104);
+        drawLine(graphics, header, centerY - 50, BackpackUi.INK);
+        drawLine(graphics, PROMPT, centerY - 35, BackpackUi.MUTED);
         super.render(graphics, mouseX, mouseY, partialTick);
-        GuiTextHelper.drawReferenceCenteredString(
-                graphics,
-                this.font,
-                Component.translatable("screen.codpattern.rename_backpack.header", backpackId),
-                this.width / 2,
-                this.height / 2 - 50,
-                0xFFFFFF,
-                false
-        );
-        GuiTextHelper.drawReferenceCenteredString(
-                graphics,
-                this.font,
-                Component.translatable("screen.codpattern.rename_backpack.prompt"),
-                this.width / 2,
-                this.height / 2 - 35,
-                0xAAAAAA,
-                false
-        );
+        // Repaint the native border without changing EditBox text insets, selection or cursor placement.
+        graphics.renderOutline(nameBox.getX() - 1, nameBox.getY() - 1, nameBox.getWidth() + 2, nameBox.getHeight() + 2,
+                nameBox.isFocused() ? BackpackUi.JOINED_MINT : 0xFF526E6C);
+    }
+
+    private void drawLine(GuiGraphics graphics, Component line, int y, int ink) {
+        // Keep the original 15 px line pitch at GUI scale 1 and fit long translations.
+        int textWidth = font.width(line);
+        float scale = Math.min(GuiTextHelper.referenceScale(),
+                Math.min(13f / font.lineHeight, BOX_WIDTH / (float) Math.max(1, textWidth)));
+        GuiTextHelper.drawScaledString(graphics, font, line.getVisualOrderText(), width / 2 - textWidth * scale / 2f,
+                y, scale, ink, false);
     }
 
     private void submit() {
@@ -126,7 +129,7 @@ public class RenameBackpackScreen extends Screen {
             onClose();
             return true;
         }
-        if (keyCode == 257 || keyCode == 335) {
+        if (getFocused() == nameBox && (keyCode == 257 || keyCode == 335)) {
             submit();
             return true;
         }

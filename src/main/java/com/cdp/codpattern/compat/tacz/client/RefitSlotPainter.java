@@ -70,7 +70,7 @@ final class RefitSlotPainter {
             else {
                 int inset = size / 4;
                 g.fill(iconX + inset, height / 2, iconX + size - inset, height / 2 + 1,
-                        selected ? BackpackUi.JOINED_MINT : BackpackUi.MUTED);
+                        selected ? BackpackUi.PRIMARY_INK : BackpackUi.MUTED);
             }
 
             int nameX = iconX + size + ICON_GAP;
@@ -80,7 +80,7 @@ final class RefitSlotPainter {
             float ideal = Mth.clamp(height / 27f, 1f, 1.28f);
             float nameScale = Mth.clamp(slotNameWidth / (float) Math.max(1, BackpackUi.textWidth(name, 1f)), .82f, ideal);
             float scale = Math.min(nameScale, Math.max(1, height - 2) / (float) BackpackUi.lineHeight(1f));
-            int color = selected ? 0xFFD2ECDE : available ? BackpackUi.INK : MUTED_INK;
+            int color = selected ? BackpackUi.PRIMARY_INK : available ? BackpackUi.INK : MUTED_INK;
             BackpackUi.text(g, name, nameX, (height - BackpackUi.lineHeight(scale)) / 2, nameWidth, scale, color);
         } finally {
             pose.popPose();

@@ -11,6 +11,7 @@ import com.tacz.guns.api.item.gun.AbstractGunItem;
 import com.tacz.guns.client.resource.ClientAssetsManager;
 import com.tacz.guns.client.resource.GunDisplayInstance;
 import com.tacz.guns.client.resource.pojo.PackInfo;
+import com.tacz.guns.item.GunTooltipPart;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import com.tacz.guns.resource.pojo.data.gun.GunData;
 import com.tacz.guns.util.AttachmentDataUtils;
@@ -120,6 +121,14 @@ public final class TaczClientApi {
         }
         Optional<GunDisplayInstance> display = TimelessAPI.getGunDisplay(weapon);
         return display.map(GunDisplayInstance::getHUDTexture).orElse(null);
+    }
+
+    /** Respect the pack's tooltip visibility when rendering a separate description. */
+    public static String gunDescriptionKey(ItemStack stack) {
+        if (stack.isEmpty() || !(stack.getItem() instanceof IGun gun)
+                || (GunTooltipPart.getHideFlags(stack) & GunTooltipPart.DESCRIPTION.getMask()) != 0) return "";
+        return TimelessAPI.getCommonGunIndex(gun.getGunId(stack))
+                .map(index -> index.getPojo().getTooltip()).orElse("");
     }
 
     public static Component getGunPackName(ItemStack weapon) {

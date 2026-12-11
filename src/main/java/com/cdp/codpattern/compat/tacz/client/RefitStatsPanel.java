@@ -250,17 +250,27 @@ final class RefitStatsPanel {
             g.pose().translate(x, y, 0);
             g.pose().scale(scale, scale, 1);
             int w = (int) (width / scale), h = (int) (height / scale);
-            panelFace(g, 0, 0, w, h);
+            // Keep the same left-to-right reading order as the expanded comparison.
+            int rowHeight = Math.max(2, h / rows.size());
+            int inset = 5;
+            int labelWidth = w / 3;
+            int valueWidth = w / 4;
+            int barStart = inset + labelWidth + 4;
+            int barEnd = w - inset - valueWidth - 4;
             for (int i = 0; i < rows.size(); i++) {
                 Row row = rows.get(i);
-                int cell = i * w / rows.size();
-                int left = cell + 5, right = (i + 1) * w / rows.size() - 5;
-                int textWidth = right - left;
-                float labelScale = Math.min(.88f, textWidth / (float) Math.max(1, BackpackUi.textWidth(row.title(), 1f)));
-                float valueScale = Math.min(1.18f, textWidth / (float) Math.max(1, BackpackUi.textWidth(row.value(), 1f)));
-                BackpackUi.text(g, row.title(), left, 2, textWidth, labelScale, BackpackUi.MUTED);
-                BackpackUi.text(g, row.value(), left, h - 5 - BackpackUi.lineHeight(valueScale), textWidth, valueScale, BackpackUi.INK);
-                drawBar(g, row, left, right, h - 3);
+                int mid = (2 * i + 1) * h / (2 * rows.size());
+                float fit = (rowHeight - 1f) / BackpackUi.lineHeight(1f);
+                float labelScale = Math.min(fit, Mth.clamp(labelWidth / (float) Math.max(1,
+                        BackpackUi.textWidth(row.title(), 1f)), .8f, .95f));
+                float valueScale = Math.min(fit, Mth.clamp(valueWidth / (float) Math.max(1,
+                        BackpackUi.textWidth(row.value(), 1f)), .8f, 1.04f));
+                int value = Math.min(valueWidth, BackpackUi.textWidth(row.value(), valueScale));
+                BackpackUi.text(g, row.title(), inset, mid - BackpackUi.lineHeight(labelScale) / 2,
+                        labelWidth, labelScale, BackpackUi.MUTED);
+                BackpackUi.text(g, row.value(), w - inset - value, mid - BackpackUi.lineHeight(valueScale) / 2,
+                        value, valueScale, BackpackUi.INK);
+                drawBar(g, row, barStart, barEnd, mid - 1);
             }
         } finally {
             g.pose().popPose();
@@ -325,7 +335,9 @@ final class RefitStatsPanel {
     }
 
     private static void panelFace(GuiGraphics g, int x, int y, int w, int h) {
-        if (w > 0 && h > 0) BackpackUi.horizontalGradient(g, x, y, w, h, 0xBD192629, 0xAB172427);
+        if (w <= 0 || h <= 0) return;
+        BackpackUi.horizontalGradient(g, x, y, w, h, 0xEB142328, 0xDE132127);
+        BackpackUi.headingRule(g, x, y, w);
     }
 
     private static void drawBar(GuiGraphics g, Row row, int left, int right, int y) {
@@ -333,8 +345,8 @@ final class RefitStatsPanel {
         double base = Mth.clamp(row.baseBar(), 0, 1);
         int baseline = left + (int) Math.round((right - left) * base);
         int current = left + (int) Math.round((right - left) * Mth.clamp(row.baseBar() + row.changeBar(), 0, 1));
-        g.fill(left, y, right, y + 2, 0xFF364A4C);
-        g.fill(left, y, baseline, y + 2, 0xFF86AEA5);
+        g.fill(left, y, right, y + 2, 0xFF455B5D);
+        if (baseline > left) BackpackUi.horizontalGradient(g, left, y, baseline - left, 2, 0xFF82B4AC, 0xFFB0E0CB);
         if (current != baseline) g.fill(Math.min(current, baseline), y, Math.max(current, baseline), y + 2, row.changeColor());
     }
 }

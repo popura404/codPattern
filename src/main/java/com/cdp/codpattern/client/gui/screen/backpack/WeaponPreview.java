@@ -25,11 +25,7 @@ public final class WeaponPreview {
 
     public void render(GuiGraphics g, BackpackSlot slot, ItemStack stack) {
         BackpackEquipmentRenderer.renderModel(g, stack, model.left(), model.top(), model.width(), model.height());
-        drawCaption(g, slot, stack);
-    }
-
-    private void drawCaption(GuiGraphics g, BackpackSlot slot, ItemStack stack) {
-        BackpackUi.caption(g, slot, stack, captionX, captionY, captionWidth);
+        BackpackUi.caption(g, slot, stack, captionX, captionY, captionWidth, false);
     }
 
     public static NativeView nativeView(BackpackSlot slot, NativeView previous) {
@@ -70,18 +66,29 @@ public final class WeaponPreview {
                 var model = preview.model;
                 BackpackEquipmentRenderer.renderRefitModel(g, stack, model.left(), model.top(),
                         model.width(), model.height(), camera);
-                preview.drawCaption(g, slot, stack);
+                var caption = captionColumn();
+                // A close-up can extend past the stage. Shade its lower edge behind both text columns.
+                int bleedX = Mth.ceil(viewport.width() * (1f - LoadoutScale.FACTOR));
+                int bleedY = Mth.ceil(viewport.height() * (1f - LoadoutScale.FACTOR));
+                int seam = caption.top() - 8;
+                g.fillGradient(-bleedX, seam - 92, viewport.width() + bleedX, seam, 0x000C171C, 0xB80C171C);
+                g.fillGradient(-bleedX, seam, viewport.width() + bleedX, viewport.height() + bleedY,
+                        0xB80C171C, 0xEF0C171C);
+                BackpackUi.caption(g, slot, stack, caption.left(), caption.top(), caption.width(), true);
             } finally {
                 g.flush();
                 pose.popPose();
             }
         }
 
-        public ScreenRectangle captionBounds(ItemStack stack) {
-            int width = BackpackUi.captionTextWidth(slot, stack, preview.captionWidth);
-            var caption = new ScreenRectangle(preview.captionX + preview.captionWidth - width, preview.captionY,
-                    width, BackpackUi.captionHeight());
-            return toNative(caption, viewport.scale());
+        private ScreenRectangle captionColumn() {
+            // A fixed split keeps the neighbouring stats and their buttons still across name changes.
+            return new ScreenRectangle(preview.captionX, preview.captionY, preview.captionWidth / 2,
+                    BackpackUi.captionHeight());
+        }
+
+        public ScreenRectangle captionBounds() {
+            return toNative(captionColumn(), viewport.scale());
         }
 
         public ScreenRectangle modelBounds() {

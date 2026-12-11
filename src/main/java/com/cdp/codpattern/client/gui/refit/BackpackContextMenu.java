@@ -1,8 +1,11 @@
 package com.cdp.codpattern.client.gui.refit;
 
 import com.cdp.codpattern.client.gui.CodTheme;
+import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
@@ -10,8 +13,10 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -31,7 +36,7 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
     private boolean visible = false;
     private final List<MenuItem> items = new ArrayList<>();
     private int hoveredIndex = -1;
-    private int lastHoveredIndex = -1;
+    private long hoverStartedAt;
     private Consumer<BackpackContextMenu> onClose;
 
     public static class MenuItem {
@@ -41,7 +46,7 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
         public final int hoverTextColor;
 
         public MenuItem(net.minecraft.network.chat.Component label, Runnable action) {
-            this(label, action, CodTheme.TEXT_PRIMARY, CodTheme.TEXT_HOVER);
+            this(label, action, BackpackUi.INK, BackpackUi.JOINED_MINT);
         }
 
         public MenuItem(net.minecraft.network.chat.Component label, Runnable action, int textColor, int hoverTextColor) {
@@ -103,7 +108,6 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
         this.y = y;
         this.visible = true;
         this.hoveredIndex = -1;
-        this.lastHoveredIndex = -1;
     }
 
     /**
@@ -112,7 +116,6 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
     public void hide() {
         this.visible = false;
         this.hoveredIndex = -1;
-        this.lastHoveredIndex = -1;
         if (onClose != null) {
             onClose.accept(this);
         }
@@ -130,77 +133,68 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
     public void render(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (!visible || items.isEmpty()) return;
 
-        Minecraft minecraft = Minecraft.getInstance();
+        var font = Minecraft.getInstance().font;
         int itemHeight = menuItemHeight();
         int padding = menuPadding();
 
-        // 更新悬停状态
         updateHoveredIndex(mouseX, mouseY);
-
-        // 绘制菜单背景
-        BackpackUi.horizontalGradient(graphics, x, y, width, height, 0xFC253438, 0xFC1C282B);
-
-        // 绘制边框
-        graphics.renderOutline(x, y, width, height, 0xFF536A6A);
-
-        // 绘制菜单项
+        BackpackUi.dialogPanel(graphics, x, y, width, height);
         int itemY = y + padding;
         for (int i = 0; i < items.size(); i++) {
             MenuItem item = items.get(i);
-            boolean isHovered = (i == hoveredIndex);
-
-            // 悬停背景
-            if (isHovered) {
-                var bounds = itemBounds(i);
-                BackpackUi.horizontalGradient(graphics, bounds.left(), bounds.top(), bounds.width(), bounds.height(),
-                        0xFF354F50, 0xFF2A3D40);
-                // 左侧高亮条
-                graphics.fill(bounds.left(), bounds.top(), bounds.left() + 2, bounds.bottom(),
-                        BackpackUi.ACCENT);
-            }
-
-            // 绘制分隔线（除了最后一项）
-            if (i < items.size() - 1) {
-                graphics.fill(x + 8, itemY + itemHeight - 1,
-                        x + width - 8, itemY + itemHeight,
-                        CodTheme.DIVIDER);
-            }
-
-            // 绘制文本
-            int textColor = isHovered ? item.hoverTextColor : item.textColor;
+            boolean danger = item.textColor == CodTheme.TEXT_DANGER;
+            int ink = danger ? 0xFFFF988E : item.textColor;
             int textX = x + 10;
-            int textY = itemY + (itemHeight - minecraft.font.lineHeight) / 2;
-            graphics.drawString(minecraft.font, item.label, textX, textY, textColor, false);
-
+            int iconX = x + width - 20;
+            var label = GuiTextHelper.ellipsizeFormatted(font, item.label, iconX - textX - 6);
+            if (i == hoveredIndex) {
+                var bounds = itemBounds(i);
+                float remaining = 1f - Mth.clamp((Util.getMillis() - hoverStartedAt) / 110f, 0f, 1f);
+                float light = 1f - remaining * remaining * remaining;
+                int face = danger ? 0xFF503236 : 0xFF294B46;
+                ink = LoadoutFeedback.mix(light, ink, danger ? 0xFFFFB5AA : item.hoverTextColor);
+                BackpackUi.cutPlate(graphics, bounds.left(), bounds.top(), bounds.width(), bounds.height(),
+                        0, 5, face);
+                int reach = Math.round(font.width(label) * (.25f + .75f * light));
+                graphics.fill(textX, bounds.bottom() - 2, textX + reach, bounds.bottom() - 1, ink);
+            }
+            if (i < items.size() - 1) {
+                graphics.fill(x + 8, itemY + itemHeight - 1, x + width - 8, itemY + itemHeight, 0x553F6260);
+            }
+            graphics.drawString(font, label, textX, itemY + (itemHeight - font.lineHeight) / 2, ink, false);
+            drawIcon(graphics, item, iconX, itemY + (itemHeight - 9) / 2,
+                    danger || i == hoveredIndex ? ink : BackpackUi.MUTED);
             itemY += itemHeight;
         }
     }
 
-    private void updateHoveredIndex(int mouseX, int mouseY) {
-        if (!visible) {
-            hoveredIndex = -1;
-            return;
-        }
-
-        if (mouseX < x || mouseX > x + width || mouseY < y || mouseY > y + height) {
-            hoveredIndex = -1;
-            lastHoveredIndex = -1;
-            return;
-        }
-
-        int index = itemAt(mouseX, mouseY);
-        if (index >= 0) {
-            if (hoveredIndex != index) {
-                // 切换到新的菜单项时播放音效
-                if (hoveredIndex != -1) {
-                    playHoverSound();
-                }
-                hoveredIndex = index;
+    private static void drawIcon(GuiGraphics g, MenuItem item, int x, int y, int ink) {
+        if (!(item.label.getContents() instanceof TranslatableContents key)) return;
+        switch (key.getKey()) {
+            case "screen.codpattern.backpack.context.rename" -> {
+                BackpackUi.cutPlate(g, x + 1, y, 7, 7, 5, 5, ink);
+                g.fill(x, y + 8, x + 9, y + 9, ink);
             }
-            lastHoveredIndex = hoveredIndex;
-        } else {
-            hoveredIndex = -1;
+            case "screen.codpattern.backpack.context.clone" -> {
+                g.renderOutline(x + 2, y + 2, 7, 7, ink);
+                g.fill(x, y, x + 7, y + 1, ink);
+                g.fill(x, y + 1, x + 1, y + 7, ink);
+            }
+            case "screen.codpattern.backpack.context.delete" -> {
+                g.fill(x + 3, y, x + 6, y + 1, ink);
+                g.fill(x, y + 1, x + 9, y + 2, ink);
+                g.renderOutline(x + 1, y + 3, 7, 6, ink);
+                g.fill(x + 4, y + 4, x + 5, y + 8, ink);
+            }
         }
+    }
+
+    private void updateHoveredIndex(int mouseX, int mouseY) {
+        int index = itemAt(mouseX, mouseY);
+        if (index == hoveredIndex) return;
+        if (index >= 0 && hoveredIndex >= 0) playHoverSound();
+        hoverStartedAt = Util.getMillis();
+        hoveredIndex = index;
     }
 
     private ScreenRectangle itemBounds(int index) {
