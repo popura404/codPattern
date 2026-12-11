@@ -2,14 +2,23 @@ package com.cdp.codpattern.compat.tacz.client;
 
 import com.cdp.codpattern.compat.tacz.TaczGatewayProvider;
 import com.tacz.guns.api.TimelessAPI;
+import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.item.GunTabType;
+import com.tacz.guns.api.item.IAmmo;
+import com.tacz.guns.api.item.IAmmoBox;
+import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.gun.AbstractGunItem;
 import com.tacz.guns.client.resource.ClientAssetsManager;
 import com.tacz.guns.client.resource.GunDisplayInstance;
 import com.tacz.guns.client.resource.pojo.PackInfo;
+import com.tacz.guns.resource.pojo.data.gun.Bolt;
+import com.tacz.guns.resource.pojo.data.gun.GunData;
+import com.tacz.guns.util.AttachmentDataUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -33,6 +42,51 @@ public final class TaczClientApi {
 
     public static int resolveMaxReserveAmmo(ItemStack stack) {
         return TaczGatewayProvider.gateway().resolveMaxReserveAmmo(stack);
+    }
+
+    public record WeaponCard(ResourceLocation gunId, ResourceLocation texture, int rounds,
+                             String reserve, boolean warning) {}
+
+    public static boolean supportsWeaponCard(ItemStack stack) {
+        return weaponCardData(stack).isPresent();
+    }
+
+    private static Optional<GunData> weaponCardData(ItemStack stack) {
+        // Inventory-fed guns depend on TaCZ's overlay to update their current ammo.
+        if (stack.isEmpty() || !(stack.getItem() instanceof IGun gun) || gun.useInventoryAmmo(stack)) {
+            return Optional.empty();
+        }
+        return TimelessAPI.getClientGunIndex(gun.getGunId(stack)).map(index -> index.getGunData());
+    }
+
+    public static Optional<WeaponCard> weaponCard(Player player) {
+        ItemStack stack = player.getMainHandItem();
+        return weaponCardData(stack).map(data -> {
+            IGun gun = (IGun) stack.getItem();
+            int chambered = gun.hasBulletInBarrel(stack) && data.getBolt() != Bolt.OPEN_BOLT ? 1 : 0;
+            int rounds = Math.max(0, gun.getCurrentAmmoCount(stack)) + chambered;
+            int capacity = AttachmentDataUtils.getAmmoCountWithAttachment(stack, data);
+            boolean warning = rounds <= Math.ceil(capacity / 5f)
+                    || (data.hasHeatData() && gun.isOverheatLocked(stack));
+            String reserve = !IGunOperator.fromLivingEntity(player).needCheckAmmo() || data.getReloadData().isInfinite() ? "∞"
+                    : gun.useDummyAmmo(stack) ? Integer.toString(resolveReserveAmmo(stack))
+                    : inventoryReserve(player.getInventory(), stack);
+            return new WeaponCard(gun.getGunId(stack), getGunHudTexture(stack), rounds, reserve, warning);
+        });
+    }
+
+    private static String inventoryReserve(Inventory inventory, ItemStack gun) {
+        int rounds = 0;
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack item = inventory.getItem(i);
+            if (item.getItem() instanceof IAmmo ammo && ammo.isAmmoOfGun(gun, item)) {
+                rounds += item.getCount();
+            } else if (item.getItem() instanceof IAmmoBox box && box.isAmmoBoxOfGun(gun, item)) {
+                if (box.isCreative(item) || box.isAllTypeCreative(item)) return "∞";
+                rounds += Math.max(0, box.getAmmoCount(item));
+            }
+        }
+        return Integer.toString(rounds);
     }
 
     private static GunTabType gunTabType(String tabName) {

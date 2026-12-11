@@ -59,6 +59,14 @@ public final class TdmSettlementRenderer {
     public static void render(GuiGraphics graphics, Font font, int width, int height, double elapsedSeconds,
                               int kortacScore, int specgruScore, String localTeam, UUID localId,
                               Map<String, List<PlayerInfo>> rosters, String modeName) {
+        // Existing add-ons share this entry point and keep the original presentation.
+        render(graphics, font, width, height, elapsedSeconds, kortacScore, specgruScore, localTeam, localId,
+                rosters, modeName, false);
+    }
+
+    static void render(GuiGraphics graphics, Font font, int width, int height, double elapsedSeconds,
+                       int kortacScore, int specgruScore, String localTeam, UUID localId,
+                       Map<String, List<PlayerInfo>> rosters, String modeName, boolean builtIn) {
         boolean isKortac = TdmTeamNames.KORTAC.equalsIgnoreCase(localTeam);
         boolean affiliated = isKortac || TdmTeamNames.SPECGRU.equalsIgnoreCase(localTeam);
         int homeScore = isKortac ? kortacScore : specgruScore;
@@ -84,7 +92,7 @@ public final class TdmSettlementRenderer {
         try {
             graphics.pose().scale(scale, scale, 1);
             TdmResultBackdrop.draw(graphics, w, h, ease(elapsedSeconds / INTRO_END), growth,
-                    verdict.id, titleX, titleY, titleWidth, titleHeight);
+                    verdict.id, titleX, titleY, titleWidth, titleHeight, builtIn);
             if (elapsedSeconds < SCORES_START) {
                 int ink = verdict.ink;
                 float opacity = ease((SCORES_START - elapsedSeconds) / .19);
@@ -112,14 +120,16 @@ public final class TdmSettlementRenderer {
                         drawTitle(graphics, verdict, titleX, titleY, titleWidth, titleHeight, ink, glyphOpacity);
                     }
                     if (elapsedSeconds >= INTRO_END) {
-                        String caption = neutralWin ? winningTeam.toUpperCase(java.util.Locale.ROOT) : verdict.caption;
+                        String caption = !neutralWin ? verdict.caption : builtIn
+                                ? I18n.get("hud.codpattern.tdm.team." + winningTeam)
+                                : winningTeam.toUpperCase(java.util.Locale.ROOT);
                         drawCaption(graphics, font, w, titleY + titleHeight + captionGap,
                                 captionScale, caption, verdict.accent, opacity);
                     }
                 }
             } else {
                 TdmSettlementScoreboard.draw(graphics, font, w, h, elapsedSeconds - SCORES_START,
-                        homeScore, awayScore, isKortac, affiliated, localId, rosters);
+                        homeScore, awayScore, isKortac, affiliated, localId, rosters, builtIn);
             }
             float modeAlpha = ease((elapsedSeconds - INTRO_END) / .22);
             if (modeAlpha >= .016f && modeName != null) {

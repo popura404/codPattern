@@ -75,7 +75,7 @@ final class CodTdmClientSyncCoordinator {
                 ModeCapability.READY_STATE, waiting,
                 ModeCapability.START_VOTE, waiting,
                 ModeCapability.END_VOTE, phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING));
-        GamePhasePacket phasePacket = new GamePhasePacket(roomView);
+        GamePhasePacket phasePacket = new GamePhasePacket(roomView, config.getScoreLimit());
         ScoreUpdatePacket scorePacket = new ScoreUpdatePacket(teamScores, gameTimeTicks);
         CombatMarkerConfigPacket markerConfigPacket = new CombatMarkerConfigPacket(
                 config.getMarkerFocusHalfAngleDegrees(),

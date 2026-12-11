@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.app.match.model.RoomViewFrame;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
+import com.cdp.codpattern.app.tdm.model.TdmScoreGoal;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomStateEvaluator;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomUiState;
 import com.cdp.codpattern.network.match.DeathCamPacket;
@@ -234,6 +235,21 @@ public final class ClientRoomViewsCompatTest {
             require(wire.readableBytes() == 5 && actions.equals(wire.readMap(
                     buf -> buf.readEnum(ModeCapability.class), FriendlyByteBuf::readBoolean)) && !wire.isReadable(),
                     "compact action hints preserve both enabled and disabled values");
+            require(TdmScoreGoal.limit(current.roomView()) == 75, "older servers retain the default score target");
+            wire.clear();
+            current.encode(wire);
+            wire.writeVarInt(120);
+            var withGoal = GamePhasePacket.decode(wire);
+            require(!wire.isReadable() && TdmScoreGoal.limit(withGoal.roomView()) == 120,
+                    "a custom target travels with the phase");
+            wire.clear();
+            withGoal.encode(wire);
+            var view = GamePhasePacket.decode(wire).roomView();
+            require(!wire.isReadable() && view.actionAvailability(ModeCapability.READY_STATE).orElse(false)
+                    && TdmScoreGoal.limit(view) == 120, "score target preserves room controls on round-trip");
+            require(TdmScoreGoal.progress(30, 120) == 0.25f && TdmScoreGoal.progress(60, 120) == 0.5f
+                    && TdmScoreGoal.progress(-1, 120) == 0 && TdmScoreGoal.progress(121, 120) == 1,
+                    "each score uses the full target and stays inside its own track");
         } finally {
             wire.release();
         }

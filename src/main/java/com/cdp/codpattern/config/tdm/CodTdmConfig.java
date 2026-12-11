@@ -1,6 +1,7 @@
 package com.cdp.codpattern.config.tdm;
 
 import com.cdp.codpattern.app.match.runtime.MatchOpeningTiming;
+import com.cdp.codpattern.app.tdm.model.TdmScoreGoal;
 import com.cdp.codpattern.config.path.ConfigPath;
 import com.cdp.codpattern.config.storage.StorageFiles;
 import com.google.gson.Gson;
@@ -27,7 +28,7 @@ public class CodTdmConfig {
     // 游戏配置参数
     private int rulesVersion = 1;
     private int timeLimitSeconds = 420; // 7分钟
-    private int scoreLimit = 75; // 75击杀获胜
+    private int scoreLimit = TdmScoreGoal.DEFAULT_LIMIT;
     private int invincibilityTicks = 30; // 1.5秒无敌
     private int respawnDelayTicks = 40; // 2秒复活延迟
     private int warmupTimeTicks = MatchOpeningTiming.afterTeleportTicks();

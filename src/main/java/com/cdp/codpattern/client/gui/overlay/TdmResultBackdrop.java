@@ -28,7 +28,7 @@ final class TdmResultBackdrop {
     }
 
     static void draw(GuiGraphics g, int w, int h, float washOpacity, float growth, String outcome,
-                     int titleX, int titleY, int titleWidth, int titleHeight) {
+                     int titleX, int titleY, int titleWidth, int titleHeight, boolean softenSculk) {
         if (w <= 0 || h <= 0 || washOpacity <= 0f) return;
         float alpha = Math.min(washOpacity, 1f);
         TdmSculkField.Outcome theme = TdmSculkField.Outcome.from(outcome);
@@ -49,7 +49,8 @@ final class TdmResultBackdrop {
         unit = Math.max(unit, Math.max(w, h) / 768.0);
         int cols = Math.max(1, (int) Math.round(w / unit));
         int rows = Math.max(1, (int) Math.round(h / unit));
-        var next = new TdmSculkField.Geometry(w, h, cols, rows, titleX, titleY, titleWidth, titleHeight, theme);
+        var next = new TdmSculkField.Geometry(w, h, cols, rows, titleX, titleY, titleWidth, titleHeight, theme,
+                softenSculk);
         if (cached == null || !cached.geometry.equals(next) || cached.texture.getPixels() == null) {
             cached = new TdmResultBackdrop(next);
         }
@@ -71,6 +72,8 @@ final class TdmResultBackdrop {
             tile.previousAlpha = alpha;
         }
         texture.upload();
+        // Apply linear sampling only to the low-resolution sculk layer, never to the title or roster.
+        if (geometry.soften()) texture.setFilter(true, false);
         lastStep = step;
     }
 }

@@ -39,7 +39,8 @@ final class TdmSettlementScoreboard {
     private TdmSettlementScoreboard() {}
 
     static void draw(GuiGraphics g, Font font, int w, int h, double age, int homeScore, int awayScore,
-                     boolean homeIsKortac, boolean affiliated, UUID localId, Map<String, List<PlayerInfo>> rosters) {
+                     boolean homeIsKortac, boolean affiliated, UUID localId, Map<String, List<PlayerInfo>> rosters,
+                     boolean builtIn) {
         float alpha = ease(age / .25);
         if (alpha < .016f) return;
         if (!lastRoster.equals(rosters)) {
@@ -87,9 +88,9 @@ final class TdmSettlementScoreboard {
             int dotY = y + numberH * i / 3;
             g.fill(middle - dot / 2, dotY, middle - dot / 2 + dot, dotY + dot, argb(0x92a5a8, alpha));
         }
-        faction(g, font, home, true, boardX, leftX - gap, y + numberH / 2f, w, alpha);
+        faction(g, font, home, true, boardX, leftX - gap, y + numberH / 2f, w, alpha, builtIn);
         faction(g, font, away, false, rightX + font.width(right) * scoreScale + gap,
-                boardX + reportW, y + numberH / 2f, w, alpha);
+                boardX + reportW, y + numberH / 2f, w, alpha, builtIn);
 
         int boardY = y + numberH + scoreGap;
         int first = page * pageSize;
@@ -104,12 +105,12 @@ final class TdmSettlementScoreboard {
     }
 
     private static void faction(GuiGraphics g, Font font, String team, boolean home, float x0, float x1,
-                                float centerY, int w, float alpha) {
+                                float centerY, int w, float alpha, boolean builtIn) {
         String code = team.toUpperCase(Locale.ROOT), name = I18n.get("hud.codpattern.tdm.team." + team);
         float available = Math.max(1, x1 - x0);
         float size = Math.min(Mth.clamp(w * .022f, 8, 19) / font.lineHeight, available / font.width(name));
         float small = Math.min(Mth.clamp(w * .0105f, 6, 9) / font.lineHeight, available / font.width(code));
-        boolean bilingual = !code.equalsIgnoreCase(name);
+        boolean bilingual = !builtIn && !code.equalsIgnoreCase(name);
         float linesH = font.lineHeight * size + (bilingual ? font.lineHeight * small + 2 : 0);
         float y = centerY - linesH / 2;
         if (bilingual) {

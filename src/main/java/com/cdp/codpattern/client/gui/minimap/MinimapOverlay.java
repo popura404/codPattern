@@ -64,7 +64,8 @@ public final class MinimapOverlay {
         int side = bounds.side();
         float centerX = bounds.x() + side / 2f, centerY = bounds.y() + side / 2f;
         int originX = Mth.floor(position.x), originZ = Mth.floor(position.z);
-        var projection = new MinimapProjection(position.x, position.z, centerX, centerY, rotation);
+        float pixelsPerBlock = MinimapClient.pixelsPerBlock();
+        var projection = new MinimapProjection(position.x, position.z, centerX, centerY, rotation, pixelsPerBlock);
         graphics.enableScissor(bounds.x() + 1, bounds.y() + 1, bounds.x() + side - 1, bounds.bottom() - 1);
         try {
             graphics.fill(bounds.x(), bounds.y(), bounds.x() + side, bounds.bottom(), MinimapTerrain.BELOW);
@@ -73,6 +74,8 @@ public final class MinimapOverlay {
             try {
                 pose.translate(centerX, centerY, 0);
                 pose.mulPose(Axis.ZP.rotationDegrees(rotation));
+                // The terrain cache stays in blocks. Marker positions share this scale, glyphs stay in GUI pixels.
+                pose.scale(pixelsPerBlock, pixelsPerBlock, 1);
                 pose.translate(originX - position.x, originZ - position.z, 0);
                 TERRAIN.draw(graphics, originX, originZ);
                 drawScanLines(graphics, arena, originX, originZ, side, client.level.getGameTime(), partialTick);

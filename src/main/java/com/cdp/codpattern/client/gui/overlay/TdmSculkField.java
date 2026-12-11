@@ -5,6 +5,8 @@ import java.util.Objects;
 
 /** Low-resolution, deterministic sculk mask rooted at the edges of the result glyphs. */
 final class TdmSculkField {
+    private static final double[] SOFT_TONE_OPACITY = {.90, .89, .86, .78};
+
     enum Outcome {
         VICTORY(88, 40, 0x3A8CD4, new int[][] {{2,14},{15,1},{25,38},{63,0},{87,22},{79,39}},
                 0x2B4E5B, 0x356B7B, 0x5095A2, 0x7EBFC9),
@@ -44,6 +46,7 @@ final class TdmSculkField {
         final int x, y;
         private double birth = Double.POSITIVE_INFINITY;
         private double opacity;
+        private int tone;
         private int pigment;
         int previousAlpha = -1;
 
@@ -64,7 +67,7 @@ final class TdmSculkField {
     }
 
     record Geometry(int width, int height, int columns, int rows, int titleX, int titleY,
-                    int titleWidth, int titleHeight, Outcome outcome) {}
+                    int titleWidth, int titleHeight, Outcome outcome, boolean soften) {}
 
     private final Geometry geometry;
     private final Tile[] grid;
@@ -86,7 +89,12 @@ final class TdmSculkField {
                     route.x * geometry.columns(), route.y * geometry.rows(), route.firstBend, route.lastBend,
                     -.055 + i % 3 * .009, .94 + i % 2 * .04, route.radius, 31 + i * 43, true);
         }
-        return Arrays.stream(field.grid).filter(Objects::nonNull).toArray(Tile[]::new);
+        Tile[] tiles = Arrays.stream(field.grid).filter(Objects::nonNull).toArray(Tile[]::new);
+        if (geometry.soften()) {
+            // Keep the winning pigment at intersections, then subdue the brightest flecks most.
+            for (Tile tile : tiles) tile.opacity *= SOFT_TONE_OPACITY[tile.tone];
+        }
+        return tiles;
     }
 
     private static double noise(int x, int y, int seed) {
@@ -118,6 +126,7 @@ final class TdmSculkField {
                     int tone = coarse > .67 ? 2 : coarse > .25 ? 1 : 0;
                     if (coarse > .85 && grain > .77 && distance < .95) tone = 3;
                     tile.opacity = opacity;
+                    tile.tone = tone;
                     int rgb = geometry.outcome().palette[tone];
                     tile.pigment = ((rgb & 255) << 16) | (rgb & 0xFF00) | (rgb >>> 16);
                 }

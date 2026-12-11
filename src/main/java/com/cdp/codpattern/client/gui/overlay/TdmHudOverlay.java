@@ -3,22 +3,21 @@ package com.cdp.codpattern.client.gui.overlay;
 import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.tdm.model.TdmScoreGoal;
 import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.client.ClientMatchState;
+import com.cdp.codpattern.client.ClientModeRuntimeState;
 import com.cdp.codpattern.client.ClientTdmState;
 import com.cdp.codpattern.client.TdmCombatMarkerTracker;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.minimap.MinimapClient;
-import com.cdp.codpattern.client.input.ThrowableKeyMappings;
 import com.cdp.codpattern.client.state.KillFeedEntry;
 import com.cdp.codpattern.client.state.TdmSettlementState;
-import com.cdp.codpattern.config.weaponfilter.WeaponFilterClientCache;
-import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
-import com.cdp.codpattern.core.throwable.ThrowableInventoryService;
-import com.cdp.codpattern.core.throwable.ThrowableInventoryState;
-import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
+import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.math.Axis;
+import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -55,32 +54,51 @@ public class TdmHudOverlay implements IGuiOverlay {
     private static final int KILL_FEED_FALLBACK_BASE_WIDTH = 22;
     private static final int KILL_FEED_FALLBACK_BASE_HEIGHT = 9;
     private static final int KILL_FEED_MIN_ROW_HEIGHT = 14;
-    private static final int KILL_FEED_START_OFFSET = 42;
+    private static final int HUD_MARGIN = 8;
+    private static final int SCORE_PANEL_HEIGHT = 58;
+    private static final int SCORE_TRACK_WIDTH = 68;
+    private static final int KILL_FEED_START_OFFSET = 9;
     private static final int KILL_FEED_ROW_GAP = 1;
     private static final int KILL_FEED_BACKGROUND_LEFT_PADDING = 4;
     private static final int KILL_FEED_BACKGROUND_VERTICAL_PADDING = 1;
     private static final int KILL_FEED_TEXT_GAP = 5;
-    private static final int KILL_FEED_BACKGROUND_SEGMENTS = 18;
-    private static final float KILL_FEED_TEXT_SCALE_MULTIPLIER = 1.0f;
-    private static final int DEATH_CAM_PANEL_WIDTH = 240;
-    private static final int DEATH_CAM_PANEL_HEIGHT = 56;
-    private static final int DEATH_CAM_PANEL_SIDE_MARGIN = 16;
-    private static final int DEATH_CAM_PANEL_BOTTOM_MARGIN = 40;
-    private static final int DEATH_CAM_PANEL_MIN_CENTER_OFFSET = 18;
-    private static final int DEATH_CAM_PANEL_TEXT_PADDING = 12;
     private static final double INVINCIBILITY_MARKER_HEAD_OFFSET = 0.92D;
-    private static final int THROWABLE_HUD_ICON_SIZE = 16;
-    private static final int THROWABLE_HUD_SLOT_GAP = 14;
-    private static final int THROWABLE_HUD_TEXT_GAP = 2;
-    private static final int THROWABLE_HUD_BOTTOM_MARGIN = 10;
-    private static final int THROWABLE_HUD_RIGHT_RESERVED_WIDTH = 116;
-    private static final int THROWABLE_HUD_RIGHT_GAP = 10;
     private static final int COUNTDOWN_ACTION_BAR_Y_OFFSET = 68;
     private static final int WARMUP_MAP_MARGIN_LEFT = 20;
     private static final int WARMUP_MAP_INFO_BOTTOM_OFFSET = 62;
     private static final int WARMUP_MAP_INFO_LINE_GAP = 28;
     private static final float WARMUP_MAP_NAME_SCALE = 2.0f;
     public static final TdmHudOverlay INSTANCE = new TdmHudOverlay();
+    private final TdmEquipmentHud equipment = new TdmEquipmentHud();
+    private final ScoreTrack kortacTrack = new ScoreTrack();
+    private final ScoreTrack specgruTrack = new ScoreTrack();
+
+    private static final class ScoreTrack {
+        private float from, target;
+        private long changedAt, lastFrame;
+
+        float update(float progress, long now) {
+            if (lastFrame == 0 || now - lastFrame > 500 || progress < target) {
+                from = target = progress;
+                changedAt = 0;
+            } else if (progress != target) {
+                from = value(now);
+                target = progress;
+                changedAt = now;
+            }
+            lastFrame = now;
+            return value(now);
+        }
+
+        float pulse(long now) {
+            return 1 - Mth.clamp((now - changedAt) / 210f, 0, 1);
+        }
+
+        private float value(long now) {
+            float remaining = pulse(now);
+            return target + (from - target) * remaining * remaining;
+        }
+    }
 
     private record ScreenProjection(int x, int y, double depth) {
     }
@@ -136,26 +154,22 @@ public class TdmHudOverlay implements IGuiOverlay {
             TdmSettlementRenderer.render(graphics, font, screenWidth, screenHeight,
                     settlement.elapsedSeconds(System.nanoTime(), minecraft.isPaused()),
                     settlement.kortacScore(), settlement.specgruScore(), settlement.teamOf(localId), localId,
-                    settlement.rosters(), resolveModeName(resolveRoomDisplayInfo().gameType()));
+                    settlement.rosters(), resolveModeName(resolveRoomDisplayInfo().gameType()), true);
             return;
         }
         renderCountdownOverlay(graphics, font, screenWidth, screenHeight);
         if (ClientTdmState.isBlackoutActive()) {
             return;
         }
-        int centerX = screenWidth / 2;
-
         PlayerScreenEffects.render(graphics, partialTick, screenWidth, screenHeight, shouldReplaceVanillaPlayerHud());
-        int defaultScoreY = screenHeight >= 500 ? 92 : 70;
-        int scoreY = Math.max(defaultScoreY, MinimapClient.visibleBounds(screenHeight)
-                .map(bounds -> bounds.bottom() + 4).orElse(0));
-        renderLeftScorePanel(graphics, font, screenWidth, screenHeight, scoreY);
-        renderKillFeed(graphics, font, screenWidth, scoreY);
-        renderPhaseAnnouncement(graphics, font, centerX, screenHeight);
-        renderThrowableSlots(graphics, font, screenWidth, screenHeight);
-        renderPlayerStatusHud(graphics, font, screenWidth, screenHeight);
-        renderCombatMarkers(graphics, partialTick, screenWidth, screenHeight);
-        renderDeathCamPanel(graphics, font, centerX, screenWidth, screenHeight);
+        if (isLocalCombatant(minecraft.player)) {
+            String teamName = resolveLocalTeamName(minecraft.player);
+            renderLeftScorePanel(graphics, font, screenWidth, screenHeight, teamName);
+            equipment.render(graphics, font, screenWidth, screenHeight, minecraft.player,
+                    teamNameLabel(teamName), teamAccent(teamName));
+            renderCombatMarkers(graphics, partialTick, screenWidth, screenHeight);
+        }
+        renderDeathCamPanel(graphics, font, screenWidth, screenHeight);
     }
 
     private static boolean isMatchHudPhase(String phase) {
@@ -165,11 +179,16 @@ public class TdmHudOverlay implements IGuiOverlay {
                 || "ENDED".equals(phase);
     }
 
-    private boolean shouldRenderPlayerStatusHud() {
-        if (!shouldReplaceVanillaPlayerHud()) {
-            return false;
-        }
-        return !"ENDED".equals(ClientTdmState.currentPhase());
+    private static boolean isLocalCombatant(LocalPlayer player) {
+        return "PLAYING".equals(ClientTdmState.currentPhase()) && !ClientTdmState.isDead()
+                && player != null && !player.isSpectator();
+    }
+
+    public static boolean shouldReplaceTaczGunHud() {
+        if (!shouldReplaceVanillaPlayerHud()) return false;
+        LocalPlayer player = Minecraft.getInstance().player;
+        return ClientTdmState.isBlackoutActive() || !isLocalCombatant(player)
+                || TaczClientApi.supportsWeaponCard(player.getMainHandItem());
     }
 
     private boolean shouldRenderHud() {
@@ -179,13 +198,7 @@ public class TdmHudOverlay implements IGuiOverlay {
         if (ClientTdmState.isDead() || ClientTdmState.isBlackoutActive()) {
             return true;
         }
-        if (ClientTdmState.announcementTicks() > 0) {
-            return true;
-        }
-        return !("WAITING".equals(ClientTdmState.currentPhase())
-                && ClientTdmState.remainingTimeTicks() <= 0
-                && getKortacScore() == 0
-                && getSpecgruScore() == 0);
+        return isMatchHudPhase(ClientTdmState.currentPhase());
     }
 
     private void renderCountdownOverlay(GuiGraphics graphics, Font font, int screenWidth, int screenHeight) {
@@ -197,6 +210,20 @@ public class TdmHudOverlay implements IGuiOverlay {
         int blackoutAlpha = clamp((int) (ClientTdmState.getBlackoutAlpha() * 255.0f), 0, 255);
         if (blackoutAlpha > 0) {
             graphics.fill(0, 0, screenWidth, screenHeight, blackoutAlpha << 24);
+        }
+
+        // External modes also invoke this method. Only the two built-in team modes opt into the new opening.
+        if (hasCurrentTdmRoomContext()) {
+            RoomDisplayInfo info = resolveRoomDisplayInfo();
+            if ("COUNTDOWN".equals(phase)) {
+                LocalPlayer player = Minecraft.getInstance().player;
+                String team = player == null ? "" : resolveLocalTeamName(player);
+                TdmPhaseHud.deploy(graphics, font, screenWidth, screenHeight, info.mapName(),
+                        resolveModeName(info.gameType()), team.isBlank() ? "" : teamNameLabel(team));
+            } else {
+                TdmPhaseHud.warmup(graphics, font, screenWidth, screenHeight, info.mapName());
+            }
+            return;
         }
 
         if ("COUNTDOWN".equals(phase)) {
@@ -251,11 +278,8 @@ public class TdmHudOverlay implements IGuiOverlay {
         String worldTime = formatWorldTime(minecraft.level);
         int mapY = screenHeight - WARMUP_MAP_INFO_BOTTOM_OFFSET;
 
-        // Add-ons such as Hardpoint also call this renderer for their own opening.
-        if (!hasCurrentTdmRoomContext()) {
-            renderWarmupScaledMapInfoLine(graphics, font, resolveModeName(displayInfo.gameType()), screenWidth,
-                    mapY - WARMUP_MAP_INFO_LINE_GAP, withAlpha(0xFFFFFFFF, infoAlpha));
-        }
+        renderWarmupScaledMapInfoLine(graphics, font, resolveModeName(displayInfo.gameType()), screenWidth,
+                mapY - WARMUP_MAP_INFO_LINE_GAP, withAlpha(0xFFFFFFFF, infoAlpha));
         renderWarmupScaledMapInfoLine(graphics, font, displayInfo.mapName(), screenWidth, mapY,
                 withAlpha(0xFFFFFFFF, infoAlpha));
         graphics.drawString(font, worldTime, WARMUP_MAP_MARGIN_LEFT, mapY + WARMUP_MAP_INFO_LINE_GAP,
@@ -319,79 +343,64 @@ public class TdmHudOverlay implements IGuiOverlay {
         return String.format(Locale.ROOT, "%02d:%02d", hours, minutes);
     }
 
-    private void renderLeftScorePanel(GuiGraphics graphics, Font font, int screenWidth, int screenHeight, int y) {
-        int x = 8;
-        int rowWidth = 120;
-        int rowHeight = 18;
-        int rowGap = 3;
-        int timerY = y + (rowHeight * 2) + rowGap + 4;
-        String timerText = buildTimerText();
-        int phaseY = timerText.isBlank() ? timerY : timerY + 10;
-        if (x + rowWidth >= screenWidth || phaseY >= screenHeight) {
-            return;
-        }
+    private void renderLeftScorePanel(GuiGraphics graphics, Font font, int screenWidth, int screenHeight, String localTeam) {
+        int kortac = getKortacScore();
+        int specgru = getSpecgruScore();
+        int limit = ClientModeRuntimeState.snapshot(ClientTdmState.roomContextName())
+                .map(TdmScoreGoal::limit).orElse(TdmScoreGoal.DEFAULT_LIMIT);
+        int y = MinimapClient.visibleBounds(screenHeight).map(bounds -> bounds.bottom() + 4).orElse(HUD_MARGIN);
+        // Use one transform for the scores, feed and icons so small windows still fit all three rows.
+        float scale = Math.min(GuiTextHelper.referenceScale(), Math.min(screenWidth / 640f, screenHeight / 360f));
+        graphics.pose().pushPose();
+        graphics.pose().translate(HUD_MARGIN, y, 0);
+        graphics.pose().scale(scale, scale, 1);
+        drawFadingStrip(graphics, 0, 0, 135, SCORE_PANEL_HEIGHT, 0xDF15211D);
+        renderScoreRow(graphics, font, 4, TdmTeamNames.KORTAC, kortac, limit, kortacTrack);
+        renderScoreRow(graphics, font, 23, TdmTeamNames.SPECGRU, specgru, limit, specgruTrack);
 
-        int kortacScore = getKortacScore();
-        int specgruScore = getSpecgruScore();
-        int maxScore = Math.max(1, Math.max(kortacScore, specgruScore));
-        float pulseStrength = ClientTdmState.getScorePulseStrength();
-
-        renderScoreRow(graphics, font, x, y, rowWidth, rowHeight, teamShort("kortac"),
-                kortacScore, (float) kortacScore / maxScore, 0xFFE35A5A, pulseStrength);
-        renderScoreRow(graphics, font, x, y + rowHeight + rowGap, rowWidth, rowHeight, teamShort("specgru"),
-                specgruScore, (float) specgruScore / maxScore, 0xFF66A6FF, pulseStrength);
-
-        if (!timerText.isBlank()) {
-            graphics.drawString(font, timerText, x, timerY, 0xFFB08A3E, false);
-        }
-        graphics.drawString(font, phaseShortText(ClientTdmState.currentPhase()), x, phaseY, 0xFF8F8F8F, false);
-
-        int phaseGlow = (int) (ClientTdmState.getPhaseFlashStrength() * 95.0f);
-        if (phaseGlow > 0) {
-            graphics.fill(x, y, x + rowWidth, y + 2,
-                    (clamp(phaseGlow, 0, 255) << 24) | (phaseAccentColor() & 0x00FFFFFF));
-        }
+        String timer = formatTime(ClientTdmState.remainingTimeTicks());
+        graphics.drawString(font, timer, 6, 45, 0xFFFFFCED, true);
+        int divider = 11 + font.width(timer);
+        graphics.fill(divider, 45, divider + 1, 54, 0x80E2E9DC);
+        int lead = TdmTeamNames.KORTAC.equalsIgnoreCase(localTeam) ? Integer.compare(kortac, specgru)
+                : TdmTeamNames.SPECGRU.equalsIgnoreCase(localTeam) ? Integer.compare(specgru, kortac) : 0;
+        String key = lead > 0 ? "leading" : lead < 0 ? "trailing" : "tied";
+        Component status = kortac != specgru && lead == 0
+                ? Component.translatable("hud.codpattern.tdm.phase_short.playing")
+                : Component.translatable("hud.codpattern.tdm.score." + key);
+        graphics.drawString(font, status, divider + 6, 45,
+                lead > 0 ? 0xFFB9EAD3 : lead < 0 ? 0xFFFFA28B : 0xFFEEEADF, true);
+        int maxWidth = Math.min(200, (int) ((screenWidth / 2f - 2 * HUD_MARGIN) / scale));
+        renderKillFeed(graphics, font, maxWidth, (int) ((screenHeight * .8f - y) / scale));
+        graphics.pose().popPose();
     }
 
-    private void renderScoreRow(GuiGraphics graphics, Font font, int x, int y, int width, int height, String label, int score,
-            float ratio, int accent, float pulse) {
-        graphics.fillGradient(x, y, x + width, y + height, withAlpha(accent, 28), withAlpha(accent, 10));
-        graphics.fill(x, y, x + 2, y + height, withAlpha(accent, 180));
+    private void renderScoreRow(GuiGraphics graphics, Font font, int y, String team, int score, int limit, ScoreTrack track) {
+        String value = Integer.toString(score);
+        float scale = Math.min(1.75f, 28.0f / Math.max(1, font.width(value)));
+        graphics.pose().pushPose();
+        graphics.pose().translate(17 - font.width(value) * scale / 2, y + (16 - font.lineHeight * scale) / 2, 0);
+        graphics.pose().scale(scale, scale, 1);
+        graphics.drawString(font, value, 0, 0, 0xFFFFFCF1, true);
+        graphics.pose().popPose();
 
-        String scoreText = String.valueOf(score);
-        graphics.drawString(font, label, x + 6, y + 2, 0xFFF2F2F2, false);
-        graphics.drawString(font, scoreText, x + width - font.width(scoreText) - 5, y + 2, 0xFFFFFFFF, false);
-
-        int barX = x + 24;
-        int barY = y + height - 4;
-        int barW = Math.max(8, width - 34);
-        graphics.fill(barX, barY, barX + barW, barY + 2, 0x22FFFFFF);
-        int fill = (int) (barW * Math.max(0.0f, Math.min(1.0f, ratio)));
-        if (fill > 0) {
-            graphics.fill(barX, barY, barX + fill, barY + 2, accent);
+        int x = 34;
+        graphics.drawString(font, teamNameLabel(team), x, y + 1, 0xFFF4F3E7, true);
+        int trackY = y + 12;
+        graphics.fill(x, trackY, x + SCORE_TRACK_WIDTH, trackY + 2, 0x4AE6E6D8);
+        long now = Util.getMillis();
+        int width = Math.round(SCORE_TRACK_WIDTH * track.update(TdmScoreGoal.progress(score, limit), now));
+        if (width > 0) {
+            graphics.fill(x, trackY, x + width, trackY + 2, teamAccent(team));
+            int flash = Math.round(track.pulse(now) * 115);
+            if (flash > 0) graphics.fill(x, trackY, x + width, trackY + 2, withAlpha(0xFFFFFF, flash));
         }
-
-        int pulseAlpha = (int) (pulse * 60.0f);
-        if (pulseAlpha > 0) {
-            graphics.fill(x, y, x + width, y + height, (clamp(pulseAlpha, 0, 255) << 24) | 0x00FFD463);
-        }
-    }
-
-    private void renderPlayerStatusHud(GuiGraphics graphics, Font font, int screenWidth, int screenHeight) {
-        if (!shouldRenderPlayerStatusHud()) {
-            return;
-        }
-
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null) {
-            return;
-        }
-        String teamName = resolveLocalTeamName(player);
-        LocalPlayerStatusHud.render(graphics, font, screenWidth, screenHeight, teamNameLabel(teamName), teamAccent(teamName));
     }
 
     private String resolveLocalTeamName(LocalPlayer player) {
         UUID playerId = player.getUUID();
+        var vision = TdmCombatMarkerTracker.INSTANCE.snapshot();
+        if (playerId.equals(vision.localPlayerId()) && vision.hasLocalTeam()) return vision.localTeam();
         for (Map.Entry<String, List<PlayerInfo>> entry : ClientTdmState.teamPlayersSnapshot().entrySet()) {
             for (PlayerInfo playerInfo : entry.getValue()) {
                 if (playerInfo != null && playerId.equals(playerInfo.uuid())) {
@@ -402,69 +411,48 @@ public class TdmHudOverlay implements IGuiOverlay {
         return "";
     }
 
-    private void renderKillFeed(GuiGraphics graphics, Font font, int screenWidth, int scoreY) {
-        if (!isKillFeedPhase()) {
-            return;
-        }
-
+    private void renderKillFeed(GuiGraphics graphics, Font font, int maxWidth, int bottom) {
         List<KillFeedEntry> entries = ClientTdmState.killFeedSnapshot();
-        if (entries.isEmpty()) {
-            return;
-        }
+        if (entries.isEmpty()) return;
 
-        int x = 8;
-        int rowHeight = 18;
-        int rowGap = 3;
-        int timerY = scoreY + (rowHeight * 2) + rowGap + 4;
-        String timerText = buildTimerText();
-        int phaseY = timerText.isBlank() ? timerY : timerY + 10;
-        int contentHeight = Math.max(GuiTextHelper.referenceScaled(KILL_FEED_MIN_ROW_HEIGHT),
-                Math.max(GuiTextHelper.referenceScaled(KILL_FEED_ICON_BASE_SIZE), killFeedLineHeight(font)));
-        int verticalPadding = GuiTextHelper.referenceScaled(KILL_FEED_BACKGROUND_VERTICAL_PADDING);
-        int startY = phaseY + font.lineHeight + GuiTextHelper.referenceScaled(KILL_FEED_START_OFFSET);
-        int maxWidth = screenWidth - x - 8;
-        int step = contentHeight + (verticalPadding * 2) + GuiTextHelper.referenceScaled(KILL_FEED_ROW_GAP);
-        if (maxWidth <= GuiTextHelper.referenceScaled(64)) {
-            return;
-        }
-
-        for (int i = 0; i < entries.size(); i++) {
-            renderKillFeedRow(graphics, font, x, startY + (i * step), maxWidth, contentHeight, entries.get(i));
+        int height = Math.max(KILL_FEED_MIN_ROW_HEIGHT, font.lineHeight);
+        int step = height + KILL_FEED_BACKGROUND_VERTICAL_PADDING * 2 + KILL_FEED_ROW_GAP;
+        int rowY = SCORE_PANEL_HEIGHT + KILL_FEED_START_OFFSET;
+        var roster = ClientTdmState.teamPlayersSnapshot();
+        for (int i = 0; i < Math.min(3, entries.size()); i++, rowY += step) {
+            if (rowY + height + KILL_FEED_BACKGROUND_VERTICAL_PADDING > bottom) break;
+            renderKillFeedRow(graphics, font, KILL_FEED_BACKGROUND_LEFT_PADDING, rowY, maxWidth, height,
+                    entries.get(i), roster);
         }
     }
 
     private void renderKillFeedRow(GuiGraphics graphics, Font font, int x, int y, int width, int contentHeight,
-            KillFeedEntry entry) {
+            KillFeedEntry entry, Map<String, List<PlayerInfo>> roster) {
         int alpha = clamp((int) (entry.alpha() * 255.0f), 0, 255);
         if (alpha <= 0) {
             return;
         }
 
-        int textY = y + Math.max(0, (contentHeight - killFeedLineHeight(font)) / 2);
-        int killerColor = resolveKillFeedTeamColor(entry.killerName(), 0xFFF3F3F3);
-        int victimColor = resolveKillFeedTeamColor(entry.victimName(), 0xFFE7A5A5);
+        int textY = y + Math.max(0, (contentHeight - font.lineHeight) / 2);
+        int killerColor = resolveKillFeedTeamColor(entry.killerName(), 0xFFF3F3F3, roster);
+        int victimColor = resolveKillFeedTeamColor(entry.victimName(), 0xFFE7A5A5, roster);
         KillFeedRowLayout layout = measureKillFeedRow(font, entry, width);
 
         if (entry.blunder()) {
             String blunderText = Component.translatable("hud.codpattern.tdm.kill_feed.blunder").getString();
-            String fittedKiller = ellipsizeKillFeed(font, entry.killerName(), layout.killerMaxWidth());
-            String fittedBlunder = ellipsizeKillFeed(font, blunderText, layout.centerWidth());
-            int killerWidth = killFeedTextWidth(font, fittedKiller);
-            int blunderWidth = killFeedTextWidth(font, fittedBlunder);
+            String fittedKiller = GuiTextHelper.ellipsize(font, entry.killerName(), layout.killerMaxWidth());
+            String fittedBlunder = GuiTextHelper.ellipsize(font, blunderText, layout.centerWidth());
+            int killerWidth = font.width(fittedKiller);
+            int blunderWidth = font.width(fittedBlunder);
             int gap = killerWidth > 0 && blunderWidth > 0 ? layout.firstGap() : 0;
             int rowWidth = killerWidth + gap + blunderWidth;
             if (rowWidth <= 0) {
                 return;
             }
 
-            int backgroundLeft = x - GuiTextHelper.referenceScaled(KILL_FEED_BACKGROUND_LEFT_PADDING);
-            int backgroundTop = y - GuiTextHelper.referenceScaled(KILL_FEED_BACKGROUND_VERTICAL_PADDING);
-            int backgroundBottom = y + contentHeight + GuiTextHelper.referenceScaled(KILL_FEED_BACKGROUND_VERTICAL_PADDING);
-            drawKillFeedBackground(graphics, backgroundLeft, backgroundTop, x + rowWidth, backgroundBottom,
-                    0xFF0E131A, Math.max(42, alpha / 2));
-
-            drawKillFeedString(graphics, font, fittedKiller, x, textY, withAlpha(killerColor, alpha), true);
-            drawKillFeedString(graphics, font, fittedBlunder,
+            drawKillFeedBackground(graphics, x, y, rowWidth, contentHeight, alpha);
+            graphics.drawString(font, fittedKiller, x, textY, withAlpha(killerColor, alpha), true);
+            graphics.drawString(font, fittedBlunder,
                     x + killerWidth + gap,
                     textY,
                     withAlpha(0xFFE39D63, alpha),
@@ -472,10 +460,10 @@ public class TdmHudOverlay implements IGuiOverlay {
             return;
         }
 
-        String fittedKiller = ellipsizeKillFeed(font, entry.killerName(), layout.killerMaxWidth());
-        String fittedVictim = ellipsizeKillFeed(font, entry.victimName(), layout.victimMaxWidth());
-        int killerWidth = killFeedTextWidth(font, fittedKiller);
-        int victimWidth = killFeedTextWidth(font, fittedVictim);
+        String fittedKiller = GuiTextHelper.ellipsize(font, entry.killerName(), layout.killerMaxWidth());
+        String fittedVictim = GuiTextHelper.ellipsize(font, entry.victimName(), layout.victimMaxWidth());
+        int killerWidth = font.width(fittedKiller);
+        int victimWidth = font.width(fittedVictim);
         int firstGap = killerWidth > 0 && layout.centerWidth() > 0 ? layout.firstGap() : 0;
         int secondGap = victimWidth > 0 && layout.centerWidth() > 0 ? layout.secondGap() : 0;
         int rowWidth = killerWidth + firstGap + layout.centerWidth() + secondGap + victimWidth;
@@ -483,185 +471,69 @@ public class TdmHudOverlay implements IGuiOverlay {
             return;
         }
 
-        int backgroundLeft = x - GuiTextHelper.referenceScaled(KILL_FEED_BACKGROUND_LEFT_PADDING);
-        int backgroundTop = y - GuiTextHelper.referenceScaled(KILL_FEED_BACKGROUND_VERTICAL_PADDING);
-        int backgroundBottom = y + contentHeight + GuiTextHelper.referenceScaled(KILL_FEED_BACKGROUND_VERTICAL_PADDING);
-        drawKillFeedBackground(graphics, backgroundLeft, backgroundTop, x + rowWidth, backgroundBottom,
-                0xFF0E131A, Math.max(42, alpha / 2));
-
+        drawKillFeedBackground(graphics, x, y, rowWidth, contentHeight, alpha);
         int killerX = x;
         int iconX = killerX + killerWidth + firstGap;
         int victimX = iconX + layout.centerWidth() + secondGap;
 
-        drawKillFeedString(graphics, font, fittedKiller, killerX, textY, withAlpha(killerColor, alpha), true);
+        graphics.drawString(font, fittedKiller, killerX, textY, withAlpha(killerColor, alpha), true);
         renderKillFeedWeapon(graphics, font, iconX, y, layout.centerWidth(), contentHeight, entry.weaponStack(), alpha);
-        drawKillFeedString(graphics, font, fittedVictim, victimX, textY, withAlpha(victimColor, alpha), true);
+        graphics.drawString(font, fittedVictim, victimX, textY, withAlpha(victimColor, alpha), true);
     }
 
     private void renderKillFeedWeapon(GuiGraphics graphics, Font font, int x, int y, int width, int contentHeight,
             ItemStack weaponStack, int alpha) {
-        if (weaponStack != null && !weaponStack.isEmpty()) {
-            ResourceLocation hudTexture = TaczClientApi.getGunHudTexture(weaponStack);
-            if (hudTexture != null) {
-                float scale = GuiTextHelper.referenceScale();
-                int actualWidth = GuiTextHelper.referenceScaled(KILL_FEED_TEXTURE_BASE_WIDTH);
-                int actualHeight = GuiTextHelper.referenceScaled(KILL_FEED_TEXTURE_BASE_HEIGHT);
-                int drawX = x + Math.max(0, (width - actualWidth) / 2);
-                int drawY = y + Math.max(0, (contentHeight - actualHeight) / 2);
-                RenderSystem.enableBlend();
-                RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, alpha / 255.0f);
-                graphics.pose().pushPose();
-                graphics.pose().translate(drawX, drawY, 0.0f);
-                graphics.pose().scale(scale, scale, 1.0f);
-                graphics.blit(hudTexture, 0, 0, 0, 0, KILL_FEED_TEXTURE_BASE_WIDTH, KILL_FEED_TEXTURE_BASE_HEIGHT,
-                        KILL_FEED_TEXTURE_BASE_WIDTH, KILL_FEED_TEXTURE_BASE_HEIGHT);
-                graphics.pose().popPose();
-                RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
-                RenderSystem.disableBlend();
-                return;
-            }
-
-            float scale = GuiTextHelper.referenceScale();
-            int actualSize = GuiTextHelper.referenceScaled(KILL_FEED_ICON_BASE_SIZE);
-            int drawX = x + Math.max(0, (width - actualSize) / 2);
-            int drawY = y + Math.max(0, (contentHeight - actualSize) / 2);
+        if (weaponStack.isEmpty()) {
+            String fallback = Component.translatable("hud.codpattern.tdm.kill_feed.fallback").getString();
+            int top = y + (contentHeight - KILL_FEED_FALLBACK_BASE_HEIGHT) / 2;
+            graphics.fill(x, top, x + width, top + KILL_FEED_FALLBACK_BASE_HEIGHT, withAlpha(0x6A3F38, alpha / 2));
+            graphics.drawString(font, fallback, x + (width - font.width(fallback)) / 2,
+                    y + (contentHeight - font.lineHeight) / 2, withAlpha(0xF6EDE6, alpha), false);
+            return;
+        }
+        ResourceLocation texture = TaczClientApi.getGunHudTexture(weaponStack);
+        if (texture == null) {
             graphics.pose().pushPose();
-            graphics.pose().translate(drawX, drawY, 0.0f);
-            graphics.pose().scale(scale, scale, 1.0f);
+            graphics.pose().translate(x, y + (contentHeight - KILL_FEED_ICON_BASE_SIZE) / 2, 0);
+            float scale = KILL_FEED_ICON_BASE_SIZE / 16f;
+            graphics.pose().scale(scale, scale, 1);
             graphics.renderItem(weaponStack, 0, 0);
             graphics.pose().popPose();
             return;
         }
-
-        renderKillFeedFallbackTag(graphics, font, x, y, width, contentHeight, alpha);
-    }
-
-    private void renderKillFeedFallbackTag(GuiGraphics graphics, Font font, int x, int y, int width, int contentHeight,
-            int alpha) {
-        String fallbackText = Component.translatable("hud.codpattern.tdm.kill_feed.fallback").getString();
-        int fallbackWidth = Math.max(KILL_FEED_FALLBACK_BASE_WIDTH, font.width(fallbackText) + 6);
-        int actualWidth = GuiTextHelper.referenceScaled(fallbackWidth);
-        int actualHeight = GuiTextHelper.referenceScaled(KILL_FEED_FALLBACK_BASE_HEIGHT);
-        int drawX = x + Math.max(0, (width - actualWidth) / 2);
-        int drawY = y + Math.max(0, (contentHeight - actualHeight) / 2);
-
-        graphics.fill(drawX, drawY, drawX + actualWidth, drawY + actualHeight,
-                withAlpha(0xFF6A3F38, Math.max(60, alpha / 2)));
-        drawKillFeedCenteredString(graphics, font, fallbackText, drawX + (actualWidth / 2.0f),
-                drawY + Math.max(0, (actualHeight - killFeedLineHeight(font)) / 2.0f),
-                withAlpha(0xFFF6EDE6, alpha), false);
-    }
-
-    private void drawKillFeedBackground(GuiGraphics graphics, int left, int top, int right, int bottom, int color,
-            int leftAlpha) {
-        int width = right - left;
-        if (width <= 0 || bottom <= top) {
-            return;
-        }
-
-        // Approximate a left-to-right alpha fade with narrow strips; this keeps the HUD code simple
-        // while matching the requested 100 -> 0 transparency ramp.
-        int segments = Math.max(1, Math.min(KILL_FEED_BACKGROUND_SEGMENTS, width));
-        for (int i = 0; i < segments; i++) {
-            int segmentLeft = left + (width * i) / segments;
-            int segmentRight = left + (width * (i + 1)) / segments;
-            if (segmentRight <= segmentLeft) {
-                continue;
-            }
-            float t = (segments == 1) ? 0.0f : (float) i / (segments - 1);
-            int segmentAlpha = clamp(Math.round(leftAlpha * (1.0f - t)), 0, 255);
-            if (segmentAlpha <= 0) {
-                continue;
-            }
-            graphics.fill(segmentLeft, top, segmentRight, bottom, withAlpha(color, segmentAlpha));
+        RenderSystem.enableBlend();
+        RenderSystem.setShaderColor(1, 1, 1, alpha / 255f);
+        try {
+            graphics.blit(texture, x, y + (contentHeight - KILL_FEED_TEXTURE_BASE_HEIGHT) / 2,
+                    0, 0, width, KILL_FEED_TEXTURE_BASE_HEIGHT, width, KILL_FEED_TEXTURE_BASE_HEIGHT);
+        } finally {
+            RenderSystem.setShaderColor(1, 1, 1, 1);
+            RenderSystem.disableBlend();
         }
     }
 
-    private void renderPhaseAnnouncement(GuiGraphics graphics, Font font, int centerX, int screenHeight) {
-        if ("ENDED".equals(ClientTdmState.currentPhase())) {
-            return;
-        }
-        if (ClientTdmState.announcementTicks() <= 0 || ClientTdmState.announcementKey().isEmpty()) {
-            return;
-        }
-
-        float alphaF = ClientTdmState.getAnnouncementAlpha();
-        int alpha = clamp((int) (alphaF * 255.0f), 0, 255);
-        if (alpha <= 0) {
-            return;
-        }
-
-        String text = Component.translatable(ClientTdmState.announcementKey()).getString();
-        int boxWidth = Math.max(156, font.width(text) + 22);
-        int boxHeight = 20;
-        int x = centerX - boxWidth / 2;
-        int y = screenHeight / 5;
-
-        graphics.fillGradient(x, y, x + boxWidth, y + boxHeight, ((alpha * 3 / 5) << 24) | 0x00101318,
-                ((alpha * 4 / 5) << 24) | 0x001B212B);
-        graphics.fill(x, y + boxHeight - 2, x + boxWidth, y + boxHeight,
-                (alpha << 24) | (phaseAccentColor() & 0x00FFFFFF));
-        drawCenteredString(graphics, font, text, centerX, y + 6, (alpha << 24) | 0x00F5F5F5);
+    private void drawKillFeedBackground(GuiGraphics graphics, int x, int y, int width, int height, int alpha) {
+        int inset = KILL_FEED_BACKGROUND_LEFT_PADDING;
+        int padding = KILL_FEED_BACKGROUND_VERTICAL_PADDING;
+        drawFadingStrip(graphics, x - inset, y - padding, width + inset * 2, height + padding * 2,
+                withAlpha(0x212C26, alpha / 2));
+        graphics.fill(x - inset, y - padding, x - inset + 1, y + height + padding, withAlpha(0xA5D8C4, alpha / 2));
     }
 
-    private void renderThrowableSlots(GuiGraphics graphics, Font font, int screenWidth, int screenHeight) {
-        if (!ClientTdmState.hasRoomContext()) {
-            return;
-        }
-
-        WeaponFilterConfig config = WeaponFilterClientCache.get();
-        if (config != null && !config.isThrowablesEnabled()) {
-            return;
-        }
-
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null) {
-            return;
-        }
-
-        int activeSlot = ThrowableInventoryService.getActiveSlot(player);
-        String[] keyTexts = new String[ThrowableInventoryState.SLOT_COUNT];
-        int keyColumnWidth = 0;
-        for (int i = 0; i < ThrowableInventoryState.SLOT_COUNT; i++) {
-            keyTexts[i] = ThrowableKeyMappings.getBoundLabel(i).getString();
-            keyColumnWidth = Math.max(keyColumnWidth, font.width(keyTexts[i]));
-        }
-
-        int slotWidth = keyColumnWidth + 4 + THROWABLE_HUD_ICON_SIZE;
-        int totalWidth = (ThrowableInventoryState.SLOT_COUNT * slotWidth)
-                + ((ThrowableInventoryState.SLOT_COUNT - 1) * THROWABLE_HUD_SLOT_GAP);
-        int startX = screenWidth - THROWABLE_HUD_RIGHT_RESERVED_WIDTH - THROWABLE_HUD_RIGHT_GAP - totalWidth;
-        int iconY = screenHeight - THROWABLE_HUD_BOTTOM_MARGIN - font.lineHeight - THROWABLE_HUD_TEXT_GAP
-                - THROWABLE_HUD_ICON_SIZE;
-        int keyY = iconY + ((THROWABLE_HUD_ICON_SIZE - font.lineHeight) / 2);
-        int countY = iconY + THROWABLE_HUD_ICON_SIZE + THROWABLE_HUD_TEXT_GAP;
-
-        for (int i = 0; i < ThrowableInventoryState.SLOT_COUNT; i++) {
-            int slotX = startX + (i * (slotWidth + THROWABLE_HUD_SLOT_GAP));
-            int iconX = slotX + keyColumnWidth + 4;
-            boolean active = activeSlot == i;
-
-            ItemStack stack = ThrowableInventoryService.getDisplayStack(player, i);
-            if (!stack.isEmpty()) {
-                graphics.renderItem(stack, iconX, iconY);
-            }
-
-            graphics.drawString(font, keyTexts[i], slotX + keyColumnWidth - font.width(keyTexts[i]), keyY,
-                    active ? 0xFFF8D27B : 0xFFB8C0CA, false);
-
-            String countText = String.valueOf(stack.getCount());
-            graphics.drawString(font, countText,
-                    iconX + ((THROWABLE_HUD_ICON_SIZE - font.width(countText)) / 2), countY,
-                    stack.isEmpty() ? 0xFF6E7681 : (active ? 0xFFF2F4F7 : 0xFFD9DDE3), false);
-        }
+    private void drawFadingStrip(GuiGraphics graphics, int x, int y, int width, int height, int color) {
+        graphics.pose().pushPose();
+        graphics.pose().translate(x, y + height, 0);
+        graphics.pose().mulPose(Axis.ZN.rotationDegrees(90));
+        graphics.fillGradient(0, 0, height, width, color, color & 0x00FFFFFF);
+        graphics.pose().popPose();
     }
 
     private int teamAccent(String teamName) {
         if (TdmTeamNames.KORTAC.equalsIgnoreCase(teamName)) {
-            return 0xFFE35A5A;
+            return 0xFFE88D79;
         }
         if (TdmTeamNames.SPECGRU.equalsIgnoreCase(teamName)) {
-            return 0xFF66A6FF;
+            return 0xFFACDCC4;
         }
         return 0xFFB8C5D4;
     }
@@ -679,13 +551,6 @@ public class TdmHudOverlay implements IGuiOverlay {
     }
 
     private void renderCombatMarkers(GuiGraphics graphics, float partialTick, int screenWidth, int screenHeight) {
-        String phase = ClientTdmState.currentPhase();
-        boolean warmup = "WARMUP".equals(phase);
-        boolean playing = "PLAYING".equals(phase);
-        if (!warmup && !playing) {
-            return;
-        }
-
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer localPlayer = minecraft.player;
         ClientLevel level = minecraft.level;
@@ -710,9 +575,7 @@ public class TdmHudOverlay implements IGuiOverlay {
                 continue;
             }
 
-            if (playing
-                    && snapshot.isInvincible(playerId)
-                    && localPlayer.hasLineOfSight(tracked)) {
+            if (snapshot.isInvincible(playerId) && localPlayer.hasLineOfSight(tracked)) {
                 ScreenProjection invincibleProjection = projectWorldToScreen(
                         minecraft,
                         partialTick,
@@ -794,86 +657,36 @@ public class TdmHudOverlay implements IGuiOverlay {
         return new Vec3(vector.x(), vector.y(), vector.z());
     }
 
-    private void renderDeathCamPanel(GuiGraphics graphics, Font font, int centerX, int screenWidth, int screenHeight) {
-        if (!ClientTdmState.isDead()) {
-            return;
+    private void renderDeathCamPanel(GuiGraphics graphics, Font font, int screenWidth, int screenHeight) {
+        Minecraft minecraft = Minecraft.getInstance();
+        // Death also switches the player to spectator mode until the server respawns them.
+        if (ClientTdmState.isDead()) {
+            String killer = ClientTdmState.killerName();
+            String team = teamOf(killer, ClientTdmState.teamPlayersSnapshot());
+            TdmPhaseHud.death(graphics, font, screenWidth, screenHeight, killer,
+                    team.isBlank() ? "" : teamNameLabel(team));
+        } else if ("PLAYING".equals(ClientTdmState.currentPhase())
+                && minecraft.player != null && minecraft.player.isSpectator()) {
+            Entity camera = minecraft.getCameraEntity();
+            boolean following = camera != null && camera != minecraft.player;
+            String team = following && camera instanceof Player player
+                    ? teamOf(player.getGameProfile().getName(), ClientTdmState.teamPlayersSnapshot()) : "";
+            TdmPhaseHud.spectate(graphics, font, screenWidth, screenHeight,
+                    following ? camera.getName().getString() : "", team.isBlank() ? "" : teamNameLabel(team));
         }
-        int panelWidth = Math.max(96, Math.min(DEATH_CAM_PANEL_WIDTH, screenWidth - (DEATH_CAM_PANEL_SIDE_MARGIN * 2)));
-        int panelHeight = DEATH_CAM_PANEL_HEIGHT;
-        int x = centerX - panelWidth / 2;
-        int minY = (screenHeight / 2) + DEATH_CAM_PANEL_MIN_CENTER_OFFSET;
-        int preferredY = (screenHeight * 2 / 3) - (panelHeight / 2);
-        int maxY = Math.max(8, screenHeight - panelHeight - DEATH_CAM_PANEL_BOTTOM_MARGIN);
-        int y = maxY < minY ? maxY : Math.min(maxY, Math.max(minY, preferredY));
-        int textMaxWidth = Math.max(24, panelWidth - (DEATH_CAM_PANEL_TEXT_PADDING * 2));
-
-        graphics.fillGradient(x, y, x + panelWidth, y + panelHeight, 0xCC2B0E0E, 0xCC120A0A);
-        graphics.fill(x, y + panelHeight - 2, x + panelWidth, y + panelHeight, 0xFFFF5A5A);
-
-        GuiTextHelper.drawCenteredEllipsizedString(
-                graphics,
-                font,
-                Component.translatable("hud.codpattern.tdm.death.title").getString(),
-                centerX,
-                y + 7,
-                textMaxWidth,
-                0xFFFFC4C4,
-                true);
-        GuiTextHelper.drawCenteredEllipsizedString(
-                graphics,
-                font,
-                Component.translatable("hud.codpattern.tdm.death.killer", ClientTdmState.killerName()).getString(),
-                centerX,
-                y + 20,
-                textMaxWidth,
-                0xFFF1F1F1,
-                true);
-        GuiTextHelper.drawCenteredEllipsizedString(
-                graphics,
-                font,
-                Component.translatable("hud.codpattern.tdm.death.respawn",
-                        String.format(Locale.ROOT, "%.1f", ClientTdmState.deathCamTicks() / 20.0f)).getString(),
-                centerX,
-                y + 34,
-                textMaxWidth,
-                0xFFD8D8D8,
-                true);
     }
 
-    private String buildTimerText() {
-        return switch (ClientTdmState.currentPhase()) {
-            case "PLAYING" -> formatTime(ClientTdmState.remainingTimeTicks());
-            default -> "";
-        };
-    }
-
-    private String phaseShortText(String phase) {
-        String key = "hud.codpattern.tdm.phase_short." + phase.toLowerCase(Locale.ROOT);
-        String text = Component.translatable(key).getString();
-        if (key.equals(text)) {
-            return phaseText(phase);
+    private String teamOf(String playerName, Map<String, List<PlayerInfo>> roster) {
+        if (playerName == null || playerName.isBlank()) return "";
+        for (Map.Entry<String, List<PlayerInfo>> entry : roster.entrySet()) {
+            for (PlayerInfo player : entry.getValue()) {
+                if (player != null && playerName.equals(player.name())) return entry.getKey();
+            }
         }
-        return text;
+        return "";
     }
 
-    private String phaseText(String phase) {
-        return Component.translatable("hud.codpattern.tdm.phase." + phase.toLowerCase(Locale.ROOT)).getString();
-    }
-
-    private String teamShort(String teamKey) {
-        String key = "hud.codpattern.tdm.team." + teamKey + "_short";
-        String text = Component.translatable(key).getString();
-        if (key.equals(text)) {
-            return teamKey.substring(0, 1).toUpperCase(Locale.ROOT);
-        }
-        return text;
-    }
-
-    private boolean isKillFeedPhase() {
-        return "WARMUP".equals(ClientTdmState.currentPhase()) || "PLAYING".equals(ClientTdmState.currentPhase());
-    }
-
-    private int resolveKillFeedTeamColor(String playerName, int fallbackColor) {
+    private int resolveKillFeedTeamColor(String playerName, int fallbackColor, Map<String, List<PlayerInfo>> roster) {
         if (playerName == null || playerName.isBlank()) {
             return fallbackColor;
         }
@@ -883,45 +696,11 @@ public class TdmHudOverlay implements IGuiOverlay {
             return 0xFFFFD54A;
         }
 
-        for (Map.Entry<String, List<PlayerInfo>> entry : ClientTdmState.teamPlayersSnapshot().entrySet()) {
-            for (PlayerInfo player : entry.getValue()) {
-                if (!playerName.equals(player.name())) {
-                    continue;
-                }
-                return switch (entry.getKey().toLowerCase(Locale.ROOT)) {
-                    case TdmTeamNames.KORTAC -> 0xFFE35A5A;
-                    case TdmTeamNames.SPECGRU -> 0xFF66A6FF;
-                    default -> fallbackColor;
-                };
-            }
-        }
-        return fallbackColor;
-    }
-
-    private float killFeedTextScale() {
-        return GuiTextHelper.referenceScale() * KILL_FEED_TEXT_SCALE_MULTIPLIER;
-    }
-
-    private int killFeedLineHeight(Font font) {
-        return Math.max(1, Math.round(font.lineHeight * killFeedTextScale()));
-    }
-
-    private int killFeedTextWidth(Font font, String text) {
-        if (text == null || text.isEmpty()) {
-            return 0;
-        }
-        return Math.round(font.width(text) * killFeedTextScale());
-    }
-
-    private String ellipsizeKillFeed(Font font, String text, int maxWidth) {
-        if (maxWidth <= 0) {
-            return "";
-        }
-        float scale = killFeedTextScale();
-        if (scale <= 0.0f) {
-            return text == null ? "" : text;
-        }
-        return GuiTextHelper.ellipsize(font, text, Math.max(1, (int) Math.floor(maxWidth / scale)));
+        return switch (teamOf(playerName, roster).toLowerCase(Locale.ROOT)) {
+            case TdmTeamNames.KORTAC -> 0xFFF2A28D;
+            case TdmTeamNames.SPECGRU -> 0xFFC2E8D6;
+            default -> fallbackColor;
+        };
     }
 
     private KillFeedRowLayout measureKillFeedRow(Font font, KillFeedEntry entry, int maxWidth) {
@@ -931,9 +710,9 @@ public class TdmHudOverlay implements IGuiOverlay {
     }
 
     private KillFeedRowLayout measureKillFeedBlunderRow(Font font, KillFeedEntry entry, int maxWidth) {
-        int gap = GuiTextHelper.referenceScaled(KILL_FEED_TEXT_GAP);
-        int killerWidth = killFeedTextWidth(font, entry.killerName());
-        int blunderWidth = killFeedTextWidth(font, Component.translatable("hud.codpattern.tdm.kill_feed.blunder").getString());
+        int gap = KILL_FEED_TEXT_GAP;
+        int killerWidth = font.width(entry.killerName());
+        int blunderWidth = font.width(Component.translatable("hud.codpattern.tdm.kill_feed.blunder").getString());
         if (killerWidth + gap + blunderWidth <= maxWidth) {
             return new KillFeedRowLayout(killerWidth, blunderWidth, 0, gap, 0);
         }
@@ -943,9 +722,9 @@ public class TdmHudOverlay implements IGuiOverlay {
     }
 
     private KillFeedRowLayout measureKillFeedStandardRow(Font font, KillFeedEntry entry, int maxWidth) {
-        int gap = GuiTextHelper.referenceScaled(KILL_FEED_TEXT_GAP);
-        int killerWidth = killFeedTextWidth(font, entry.killerName());
-        int victimWidth = killFeedTextWidth(font, entry.victimName());
+        int gap = KILL_FEED_TEXT_GAP;
+        int killerWidth = font.width(entry.killerName());
+        int victimWidth = font.width(entry.victimName());
         int centerWidth = killFeedWeaponWidth(font, entry.weaponStack());
         if (killerWidth + gap + centerWidth + gap + victimWidth <= maxWidth) {
             return new KillFeedRowLayout(killerWidth, centerWidth, victimWidth, gap, gap);
@@ -963,7 +742,7 @@ public class TdmHudOverlay implements IGuiOverlay {
             return new int[] { firstDesiredWidth, secondDesiredWidth };
         }
 
-        int minReadableWidth = Math.min(GuiTextHelper.referenceScaled(24), availableWidth / 2);
+        int minReadableWidth = Math.min(24, availableWidth / 2);
         int firstWidth = Math.min(firstDesiredWidth, minReadableWidth);
         int secondWidth = Math.min(secondDesiredWidth, minReadableWidth);
         int remainingWidth = Math.max(0, availableWidth - firstWidth - secondWidth);
@@ -996,38 +775,12 @@ public class TdmHudOverlay implements IGuiOverlay {
     private int killFeedWeaponWidth(Font font, ItemStack weaponStack) {
         if (weaponStack != null && !weaponStack.isEmpty()) {
             return TaczClientApi.getGunHudTexture(weaponStack) != null
-                    ? GuiTextHelper.referenceScaled(KILL_FEED_TEXTURE_BASE_WIDTH)
-                    : GuiTextHelper.referenceScaled(KILL_FEED_ICON_BASE_SIZE);
+                    ? KILL_FEED_TEXTURE_BASE_WIDTH
+                    : KILL_FEED_ICON_BASE_SIZE;
         }
         String fallbackText = Component.translatable("hud.codpattern.tdm.kill_feed.fallback").getString();
         int fallbackWidth = Math.max(KILL_FEED_FALLBACK_BASE_WIDTH, font.width(fallbackText) + 6);
-        return GuiTextHelper.referenceScaled(fallbackWidth);
-    }
-
-    private void drawKillFeedString(GuiGraphics graphics, Font font, String text, float x, float y, int color, boolean shadow) {
-        if (text == null || text.isEmpty()) {
-            return;
-        }
-        float scale = killFeedTextScale();
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0.0f);
-        graphics.pose().scale(scale, scale, 1.0f);
-        graphics.drawString(font, text, 0, 0, color, shadow);
-        graphics.pose().popPose();
-    }
-
-    private void drawKillFeedCenteredString(GuiGraphics graphics, Font font, String text, float centerX, float y, int color,
-            boolean shadow) {
-        drawKillFeedString(graphics, font, text, centerX - killFeedTextWidth(font, text) / 2.0f, y, color, shadow);
-    }
-
-    private int phaseAccentColor() {
-        return switch (ClientTdmState.currentPhase()) {
-            case "COUNTDOWN" -> 0xFFF0C75E;
-            case "WARMUP" -> 0xFFF5A24D;
-            case "PLAYING" -> 0xFF7BFF9A;
-            default -> 0xFFBDBDBD;
-        };
+        return fallbackWidth;
     }
 
     private int getKortacScore() {
@@ -1040,10 +793,6 @@ public class TdmHudOverlay implements IGuiOverlay {
 
     private int withAlpha(int color, int alpha) {
         return (clamp(alpha, 0, 255) << 24) | (color & 0x00FFFFFF);
-    }
-
-    private void drawCenteredString(GuiGraphics graphics, Font font, String text, int centerX, int y, int color) {
-        graphics.drawString(font, text, centerX - font.width(text) / 2, y, color, true);
     }
 
     private int formatTimeSeconds(int ticks) {

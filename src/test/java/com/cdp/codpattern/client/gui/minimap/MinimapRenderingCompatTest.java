@@ -8,7 +8,8 @@ import javax.imageio.ImageIO;
 public final class MinimapRenderingCompatTest {
     public static void main(String[] args) throws IOException {
         heightChanges();
-        projection();
+        projection(1f);
+        projection(1.25f);
         outsideTexture();
     }
 
@@ -29,25 +30,25 @@ public final class MinimapRenderingCompatTest {
         check(height.sample(65, 63, 3121).equals(ground), "Reopen on the current floor");
     }
 
-    private static void projection() {
+    private static void projection(float pixelsPerBlock) {
         double playerX = 24_500_000.25, playerZ = -20_000_000.5;
         for (int rotation : new int[] {0, 45, 90, 135, 180, 270}) {
-            var projection = new MinimapProjection(playerX, playerZ, 64, 64, rotation);
+            var projection = new MinimapProjection(playerX, playerZ, 64, 64, rotation, pixelsPerBlock);
             near(projection.x(playerX, playerZ), 64);
             near(projection.y(playerX, playerZ), 64);
             double dx = projection.x(playerX + 3, playerZ + 4) - 64;
             double dy = projection.y(playerX + 3, playerZ + 4) - 64;
-            near(Math.hypot(dx, dy), 5);
+            near(Math.hypot(dx, dy), 5 * pixelsPerBlock);
             double dzX = projection.x(playerX, playerZ + 1) - 64;
             double dzY = projection.y(playerX, playerZ + 1) - 64;
             double dxX = projection.x(playerX + 1, playerZ) - 64;
             double dxY = projection.y(playerX + 1, playerZ) - 64;
             near(dzX * dxX + dzY * dxY, 0);
-            near(dxX * dzY - dxY * dzX, 1);
+            near(dxX * dzY - dxY * dzX, pixelsPerBlock * pixelsPerBlock);
         }
-        var eastFacing = new MinimapProjection(playerX, playerZ, 64, 64, -90);
+        var eastFacing = new MinimapProjection(playerX, playerZ, 64, 64, -90, pixelsPerBlock);
         near(eastFacing.x(playerX + 1, playerZ), 64);
-        near(eastFacing.y(playerX + 1, playerZ), 63);
+        near(eastFacing.y(playerX + 1, playerZ), 64 - pixelsPerBlock);
     }
 
     private static void outsideTexture() throws IOException {
