@@ -230,8 +230,11 @@ final class RefitStatsPanel {
     }
 
     static int maxScroll(List<Row> rows, int width, int height) {
-        int content = rows.stream().mapToInt(row -> rowHeight(row, width) + GAP).sum() - GAP;
-        return Math.max(0, content - height);
+        return Math.max(0, contentHeight(rows, width) - height);
+    }
+
+    private static int contentHeight(List<Row> rows, int width) {
+        return rows.stream().mapToInt(row -> rowHeight(row, width) + GAP).sum() - GAP;
     }
 
     static void renderSummary(GuiGraphics g, List<Row> rows, int x, int y, int width, int height, float scale) {
@@ -253,7 +256,6 @@ final class RefitStatsPanel {
                 int cell = i * w / rows.size();
                 int left = cell + 5, right = (i + 1) * w / rows.size() - 5;
                 int textWidth = right - left;
-                if (i > 0) g.fill(cell, 3, cell + 1, h - 3, 0xFF425456);
                 float labelScale = Math.min(.88f, textWidth / (float) Math.max(1, BackpackUi.textWidth(row.title(), 1f)));
                 float valueScale = Math.min(1.18f, textWidth / (float) Math.max(1, BackpackUi.textWidth(row.value(), 1f)));
                 BackpackUi.text(g, row.title(), left, 2, textWidth, labelScale, BackpackUi.MUTED);
@@ -273,12 +275,14 @@ final class RefitStatsPanel {
             return;
         }
 
-        int max = maxScroll(rows, width, height);
+        int content = contentHeight(rows, width);
+        int max = Math.max(0, content - height);
         int offset = Mth.clamp(scroll, 0, max);
         int bottom = y + height;
         int top = y - offset;
         LoadoutScale.scissor(g, x, y, x + width, bottom);
         try {
+            panelFace(g, x, y, width - SCROLLBAR_SPACE, Math.min(content, height));
             for (Row row : rows) {
                 int rowHeight = rowHeight(row, width);
                 if (top + rowHeight > y) renderRow(g, row, x, top, width, rowHeight);
@@ -315,15 +319,13 @@ final class RefitStatsPanel {
         int titleWidth = wrap ? textWidth : textWidth - valueWidth - 8;
         int textY = y + 3;
         int valueY = wrap ? textY + BackpackUi.lineHeight(TEXT_SCALE) : textY;
-        panelFace(g, x, y, bodyWidth, height);
         BackpackUi.text(g, row.title(), left, textY, titleWidth, TEXT_SCALE, BackpackUi.MUTED);
         BackpackUi.text(g, row.value(), right - valueWidth, valueY, valueWidth, TEXT_SCALE, BackpackUi.INK);
         drawBar(g, row, left, right, y + height - 4);
     }
 
     private static void panelFace(GuiGraphics g, int x, int y, int w, int h) {
-        BackpackUi.horizontalGradient(g, x, y, w, h, 0xEF213135, 0xEB19272B);
-        g.fill(x, y, x + w, y + 1, 0x80566D6E);
+        if (w > 0 && h > 0) BackpackUi.horizontalGradient(g, x, y, w, h, 0xBD192629, 0xAB172427);
     }
 
     private static void drawBar(GuiGraphics g, Row row, int left, int right, int y) {

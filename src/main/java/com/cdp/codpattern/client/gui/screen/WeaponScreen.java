@@ -145,19 +145,15 @@ public class WeaponScreen extends BackpackCanvasScreen {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
         boolean keyboard = minecraft.getLastInputType().isKeyboard();
         boolean hovered = !keyboard && b.isHovered();
-        BackpackUi.choiceFace(g, b, x, y, w, h, b.active, selected, hovered || keyboard && b.isFocused());
-        if (selected) {
-            int center = x + w / 2;
-            g.fill(center - 6, y + h - 3, center + 6, y + h - 1, 0xFF325A56);
-        }
-
+        boolean hot = hovered || keyboard && b.isFocused();
+        BackpackUi.choiceFace(g, b, x, y, w, h, b.active, selected, hot);
         Component label = b.getMessage();
         int naturalWidth = textWidth(label, 1f);
         // Only an individual caption wider than the entire window needs smaller type.
         float scale = WeaponCatalog.tabLabelScale(cellWidth, naturalWidth);
         int labelX = x + (w - textWidth(label, scale)) / 2;
         BackpackUi.text(g, label, labelX, y + (h - lineHeight(scale)) / 2,
-                x + w - labelX, scale, selected ? BackpackUi.PRIMARY_INK : BackpackUi.INK);
+                x + w - labelX, scale, selected || hot ? BackpackUi.INK : BackpackUi.MUTED);
     }
 
     private void chooseCategory(String tab) {
@@ -266,9 +262,12 @@ public class WeaponScreen extends BackpackCanvasScreen {
             float nameScale = listWidth >= px(145) ? 1.25f : 1f;
             int nameHeight = lineHeight(nameScale);
             int captionY = cellY + rowHeight - padY - nameHeight;
-            BackpackUi.equipmentFace(graphics, this, slot, index, selected, true, captionY);
             int nameWidth = getWidth() - 2 * padX;
             int badgeWidth = index == equippedIndex ? Math.min(nameWidth / 2, textWidth(EQUIPPED_LABEL, 1f)) : 0;
+            // Keep the plate's bevel and the equipped check clear of even a truncated name.
+            if (badgeWidth > 0) nameWidth -= badgeWidth + padX + (nameHeight + padY) / 2 + 5;
+            int nameEnd = getX() + padX + Math.min(textWidth(getMessage(), nameScale), nameWidth);
+            BackpackUi.equipmentFace(graphics, this, slot, index, selected, true, captionY, nameEnd);
             int artWidthPercent = slot.isGunSlot() ? 58 : 48;
             // Keep the artwork at its original size and center it in the space above the name.
             int artCenter = (getY() + captionY) / 2;
@@ -277,13 +276,14 @@ public class WeaponScreen extends BackpackCanvasScreen {
             BackpackEquipmentRenderer.renderCardIcon(graphics, candidates.get(index), artX, artCenter - artHeight / 2,
                     listWidth, artHeight, artWidthPercent, nameHeight + padY);
             if (badgeWidth > 0) {
-                nameWidth -= badgeWidth + padX;
                 int badgeY = captionY + nameHeight - lineHeight(1f);
                 int badgeX = getX() + getWidth() - padX - badgeWidth;
-                int badgeInk = selected ? BackpackUi.JOINED_MUTED : BackpackUi.JOINED_MINT;
-                int dotY = badgeY + (lineHeight(1f) - 3) / 2;
-                graphics.fill(badgeX - 5, dotY, badgeX - 2, dotY + 3, badgeInk);
-                BackpackUi.text(graphics, EQUIPPED_LABEL, badgeX, badgeY, badgeWidth, 1f, badgeInk);
+                int checkY = badgeY + lineHeight(1f) / 2;
+                graphics.fill(badgeX - 7, checkY, badgeX - 6, checkY + 2, BackpackUi.JOINED_MINT);
+                graphics.fill(badgeX - 6, checkY + 1, badgeX - 5, checkY + 3, BackpackUi.JOINED_MINT);
+                graphics.fill(badgeX - 5, checkY, badgeX - 4, checkY + 2, BackpackUi.JOINED_MINT);
+                graphics.fill(badgeX - 4, checkY - 1, badgeX - 3, checkY + 1, BackpackUi.JOINED_MINT);
+                BackpackUi.text(graphics, EQUIPPED_LABEL, badgeX, badgeY, badgeWidth, 1f, BackpackUi.JOINED_MINT);
             }
             BackpackUi.itemName(graphics, getMessage(), getX() + padX, captionY, nameWidth, nameScale, selected);
         }

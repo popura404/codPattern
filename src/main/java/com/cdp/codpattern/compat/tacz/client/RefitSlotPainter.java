@@ -58,18 +58,19 @@ final class RefitSlotPainter {
             // Draw the exact picker width. The native hit box encloses these fractional X edges.
             pose.translate(frame.left() * column.scale(), slot.getY(), 0);
             pose.last().pose().scale(column.scale(), 1, 1);
-            paintFace(g, slot, width, available, selected, highlight);
+            BackpackUi.choiceFace(g, slot, 0, 0, width, slot.getHeight(), available, selected,
+                    highlight || LoadoutFeedback.keyboardFocus(slot));
             pose.translate(0, (slot.getHeight() - rowHeight) * .5f, 0);
             pose.last().pose().scale(1, rowHeight / (float) height, 1);
             int size = Math.min(Math.max(1, height - 2), Mth.clamp(Math.round(height * .6f), 12, 26));
             int iconX = SIDE_INSET, iconY = (height - size) / 2;
-            if (type != null) g.fill(iconX - 1, iconY - 1, iconX + size + 1, iconY + size + 1, 0xFF223438);
+            if (type != null) g.fill(iconX - 1, iconY - 1, iconX + size + 1, iconY + size + 1, 0x84203437);
             if (!icon.isEmpty()) drawItem(g, icon, iconX, iconY, size);
             else if (type != null) drawCategoryIcon(g, gun, type, iconX, iconY, size, available);
             else {
                 int inset = size / 4;
                 g.fill(iconX + inset, height / 2, iconX + size - inset, height / 2 + 1,
-                        selected ? BackpackUi.PRIMARY_INK : BackpackUi.MUTED);
+                        selected ? BackpackUi.JOINED_MINT : BackpackUi.MUTED);
             }
 
             int nameX = iconX + size + ICON_GAP;
@@ -79,20 +80,10 @@ final class RefitSlotPainter {
             float ideal = Mth.clamp(height / 27f, 1f, 1.28f);
             float nameScale = Mth.clamp(slotNameWidth / (float) Math.max(1, BackpackUi.textWidth(name, 1f)), .82f, ideal);
             float scale = Math.min(nameScale, Math.max(1, height - 2) / (float) BackpackUi.lineHeight(1f));
-            int color = selected ? BackpackUi.PRIMARY_INK : available ? BackpackUi.INK : MUTED_INK;
+            int color = selected ? 0xFFD2ECDE : available ? BackpackUi.INK : MUTED_INK;
             BackpackUi.text(g, name, nameX, (height - BackpackUi.lineHeight(scale)) / 2, nameWidth, scale, color);
         } finally {
             pose.popPose();
-        }
-    }
-
-    private static void paintFace(GuiGraphics g, Button slot, int width, boolean available, boolean selected, boolean highlight) {
-        int x = 0, y = 0, height = slot.getHeight();
-        BackpackUi.choiceFace(g, slot, x, y, width, height, available, selected,
-                highlight || LoadoutFeedback.keyboardFocus(slot));
-        if (selected) {
-            int inset = Math.min(4, height / 3);
-            g.fill(x, y + inset, x + 2, y + height - inset, 0xFF325A56);
         }
     }
 

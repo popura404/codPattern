@@ -286,6 +286,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
 
     @Override
     public void mouseMoved(double x, double y) {
+        minecraft.setLastInputType(InputType.MOUSE);
         keyboardNavigation = false;
         super.mouseMoved(LoadoutScale.fromWindow(x, width), LoadoutScale.fromWindow(y, height));
     }

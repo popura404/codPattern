@@ -3,13 +3,10 @@ package com.cdp.codpattern.client.gui.screen.backpack;
 import com.cdp.codpattern.app.tdm.model.TdmClientModePresentations;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.KeycapRenderer;
-import com.cdp.codpattern.client.gui.screen.match.LobbyModeEffects;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.math.Axis;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -39,8 +36,6 @@ public final class BackpackUi {
             new ResourceLocation("codpattern", "textures/gui/backpack/studio_wash.png");
     private static final ResourceLocation CONTOURS =
             new ResourceLocation("codpattern", "textures/gui/backpack/contours.png");
-    private static final ResourceLocation SCULK_CORNER =
-            new ResourceLocation("codpattern", "textures/gui/backpack/sculk_corner.png");
     private static final ResourceLocation SCULK_INLAY =
             new ResourceLocation("codpattern", "textures/gui/backpack/sculk_inlay.png");
     private static final ResourceLocation PRIMARY_CATALOG_INLAY =
@@ -49,10 +44,8 @@ public final class BackpackUi {
             new ResourceLocation("codpattern", "textures/gui/backpack/misc_catalog_inlays.png");
     private static final int MISC_INLAY_WIDTH = 260;
     private static final int MISC_INLAY_HEIGHT = 54;
-    // The first five 256 x 128 atlas cells follow BackpackSlot's loadout order; the sixth is neutral.
     private static final int INLAY_CELL_WIDTH = 256;
     private static final int INLAY_CELL_HEIGHT = 128;
-    private static final int NEUTRAL_CELL = 5;
     private static final int LINE = 0xFF3B4946;
 
     private BackpackUi() {}
@@ -70,31 +63,23 @@ public final class BackpackUi {
         int printWidth = Math.min(width, Math.round(height * 1.6f));
         int printHeight = Math.round(printWidth / 1.6f);
         g.blit(CONTOURS, width - printWidth, 0, printWidth, printHeight, 0f, 0f, 960, 600, 960, 600);
-        // The baked corner lives in the lower-left quarter; sample it right-to-left at the screen edge.
-        int cornerWidth = Math.round(width * .31f * .5f);
-        int cornerHeight = cornerWidth / 2;
-        // Add the corner highlight without obscuring a second share of the world behind it.
-        RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE,
-                GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
-        g.blit(SCULK_CORNER, width - cornerWidth, height - cornerHeight, cornerWidth, cornerHeight,
-                256f, 128f, -256, 128, 512, 256);
-        RenderSystem.defaultBlendFunc();
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
     }
 
-    /** The mode/room list owns the artwork; the bag widget owns its animation clock. */
-    public static void bagFace(GuiGraphics g, Button b, int bagId, boolean joined, boolean engaged) {
-        PaintedButton bag = (PaintedButton) b;
-        if (bag.motion == null) bag.motion = new LobbyModeEffects.Motion();
-        bag.motion.update(engaged, Util.getMillis());
-        LobbyModeEffects.drawBagFace(g, b.getRectangle(), joined ? JOINED_MINT : ACCENT,
-                joined, bag.motion, px(2));
-        buttonInlay(g, b.getX(), b.getY(), b.getWidth(), b.getHeight(), bagId - 1,
-                joined ? .48f : engaged ? .65f : .54f);
-    }
-
-    public static void buttonInlay(GuiGraphics g, int x, int y, int w, int h, int index, float opacity) {
-        inlay(g, x, y, w, h, 3 + index % 3, index / 3, opacity);
+    public static void bagFace(GuiGraphics g, Button b, boolean joined, boolean engaged) {
+        int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
+        var feedback = LoadoutFeedback.update(b, engaged || LoadoutFeedback.keyboardFocus(b), b.isHovered());
+        float light = feedback.highlight();
+        int left = joined ? LoadoutFeedback.mix(light, 0xFF284640, 0xFF35594F)
+                : LoadoutFeedback.mix(light, 0xFF1A2A2D, 0xFF2D4142);
+        int right = joined ? 0xAA29423F : 0x80213034;
+        int dots = LoadoutFeedback.mix(light, 0x29799C92, 0x969AC8B9);
+        LoadoutPlate.control(g, x, y, w, h, feedback.pointer(), left, right, dots);
+        if (joined || light > 0f) {
+            int length = Math.min(w, Math.round(h * (.45f + .65f * light)));
+            int ink = joined ? JOINED_MINT : LoadoutFeedback.mix(light, 0x0094C2B7, 0xFF94C2B7);
+            g.fill(x, y + h - 1, x + length, y + h, ink);
+        }
     }
 
     private static void inlay(GuiGraphics g, int x, int y, int w, int h, int cell, int variation, float opacity) {
@@ -170,64 +155,65 @@ public final class BackpackUi {
     }
 
     public static void equipmentFace(GuiGraphics g, Button button, BackpackSlot slot, int variation,
-                                     boolean previewed, boolean catalog, int nameTop) {
+                                     boolean previewed, boolean catalog, int nameTop, int textEnd) {
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
         if (w <= 0 || h <= 0) return;
         int seam = Mth.clamp(nameTop - 3, y, y + h - 1);
         int artHeight = seam - y, stripHeight = y + h - seam;
-        float light = button.active ? LoadoutFeedback.highlight(button, previewed) : 0f;
+        // Read-only gear is printed directly on the overview canvas.
+        if (!button.active) return;
+        var feedback = LoadoutFeedback.update(button, previewed, button.isHovered());
+        float light = feedback.highlight();
+        LoadoutPlate.artwork(g, x, y, w, artHeight, feedback.pointer(),
+                LoadoutFeedback.mix(light, 0xFF17262C, 0xFF32524F),
+                LoadoutFeedback.mix(light, 0xAB25363A, 0xCC304745),
+                LoadoutFeedback.mix(light, 0x317D9A97, 0xAAB7DFD0));
+        if (light > 0f) slotInlay(g, x, y, w / 2, artHeight, slot, variation, .12f * light, catalog);
 
-        horizontalGradient(g, x, y, w, h,
-                button.active ? LoadoutFeedback.mix(light, 0xE1152328, 0xFF213B3D) : 0x951D282D,
-                button.active ? LoadoutFeedback.mix(light, 0xED233438, 0xFF395754) : 0xAB283A3D);
-        // The enamel fold opens into the artwork on focus. Neither the icon nor the type moves.
-        int fold = Math.min(w, Math.round(artHeight * (1.12f + .75f * light)));
-        cutPlate(g, x + w - fold, y, fold, artHeight, artHeight / 2, 0,
-                LoadoutFeedback.mix(light, 0x344D706D, 0x8174A399));
-        slotInlay(g, x, y, w, artHeight, slot, variation, button.active ? .50f + .17f * light : .36f, catalog);
-
-        // Switch ink and paper together so rapid keyboard navigation never puts pale text on pale paper.
-        int paper = previewed ? 0xFFB9E1D1 : button.active ? 0xF02A3C3F : 0xD4223034;
-        g.fill(x, seam, x + w, y + h, paper);
-        int tail = Math.min(w / 3, stripHeight * 2);
-        cutPlate(g, x + w - tail, seam, tail, stripHeight, stripHeight / 2, 0,
-                previewed ? 0xFF99C9BC : 0x35597B74);
-        g.fill(x, seam, x + w, seam + 1, previewed ? 0xFFDBF0E5 : 0x574E6968);
-        if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h, false);
+        // Size the printed name strip to its text, leaving the trailing status area on the dark face.
+        horizontalGradient(g, x, seam, w, stripHeight, 0xFF243539, 0xB51B292D);
+        int printed = Mth.clamp(textEnd - x + 2, 0, w);
+        int bevel = Math.min(stripHeight / 2, w - printed);
+        int band = Math.min(w, printed + bevel + 3);
+        cutPlate(g, x, seam, band, stripHeight, 0, bevel, previewed ? 0xFFB4DFCD : 0xBC2C4043);
+        if (previewed) g.fill(x, seam, x + band, seam + 1, 0xFFDAF2E4);
+        if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
     }
 
     public static void actionFace(GuiGraphics g, AbstractWidget button, boolean hot) {
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
-        float light = LoadoutFeedback.highlight(button, hot);
-        horizontalGradient(g, x, y, w, h, LoadoutFeedback.mix(light, 0xEF243337, 0xFF354F50),
-                LoadoutFeedback.mix(light, 0xE91E292C, 0xFF2A3D40));
-        inlay(g, x, y, w, h, NEUTRAL_CELL, 0, .32f + .14f * light);
-        int tab = Math.min(w / 3, h);
-        cutPlate(g, x + w - tab, y, tab, h, tab / 2, 0,
-                LoadoutFeedback.mix(light, 0x354E706D, 0x80648C80));
-        g.fill(x, y + h - 1, x + w, y + h, LoadoutFeedback.mix(light, 0xFF536A6A, 0xFFABD8CC));
-        if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h, false);
+        var feedback = LoadoutFeedback.update(button, hot, hot);
+        float light = feedback.highlight();
+        LoadoutPlate.control(g, x, y, w, h, feedback.pointer(), LoadoutFeedback.mix(light, 0xFF233337, 0xFF3B5652),
+                LoadoutFeedback.mix(light, 0x8B233337, 0xB12E4443), 0);
+        controlRule(g, x, y, w, h, light, false);
+        if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
     }
 
     /** A latched selection stays legible while its separate hover highlight fades. */
     public static void choiceFace(GuiGraphics g, AbstractWidget button, int x, int y, int w, int h,
                                   boolean enabled, boolean selected, boolean hot) {
-        float light = LoadoutFeedback.highlight(button, enabled && hot);
-        if (selected) {
-            horizontalGradient(g, x, y, w, h, LoadoutFeedback.mix(light, 0xFFA8D6CB, 0xFFBCE7DB), 0xFF80B5AF);
-        } else if (enabled) {
-            horizontalGradient(g, x, y, w, h, LoadoutFeedback.mix(light, 0xFF26363A, 0xFF365354),
-                    LoadoutFeedback.mix(light, 0xFF1F2C2F, 0xFF2B4043));
-        } else {
-            horizontalGradient(g, x, y, w, h, 0xFF192326, 0xFF232F31);
-        }
+        var feedback = LoadoutFeedback.update(button, enabled && hot, enabled && hot);
+        float light = feedback.highlight();
         if (enabled) {
-            int tab = Math.min(w / 3, h);
-            cutPlate(g, x + w - tab, y, tab, h, tab / 2, 0, selected ? 0x5082B2A7 : 0x304E706D);
+            int left = selected ? 0xFF365650 : 0xFF203035;
+            int right = selected ? 0xC52C4744 : 0x6925353A;
+            LoadoutPlate.control(g, x, y, w, h, feedback.pointer(),
+                    LoadoutFeedback.mix(light, left, selected ? 0xFF41645A : 0xFF31494A),
+                    right, selected ? 0x6490B7A9 : 0);
+            controlRule(g, x, y, w, h, light, selected);
+        } else {
+            LoadoutPlate.control(g, x, y, w, h, 0f, 0xA91A2528, 0x53232F31, 0);
         }
-        int edge = selected ? 0xFF527D77 : enabled ? LoadoutFeedback.mix(light, 0xFF43585A, 0xFFA2C9C2) : LINE;
-        g.fill(x, y + h - 1, x + w, y + h, edge);
-        if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h, selected);
+        if (enabled && LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
+    }
+
+    private static void controlRule(GuiGraphics g, int x, int y, int w, int h, float light, boolean selected) {
+        int bottom = y + h;
+        int reach = selected ? w : Math.round(w * (.18f + .53f * light));
+        int ink = selected ? 0xFF9CD5BF : LoadoutFeedback.mix(light, 0x98647E78, 0xFFB1D9C9);
+        int thickness = selected && h >= 12 ? 2 : 1;
+        cutPlate(g, x, bottom - thickness, reach, thickness, 0, selected ? thickness : 0, ink);
     }
 
     // 1920x1080 at GUI scale 2 uses an 18-pixel body glyph and a 2.5-em title.
@@ -409,7 +395,6 @@ public final class BackpackUi {
 
     private static final class PaintedButton extends Button {
         private final Painter painter;
-        private LobbyModeEffects.Motion motion;
 
         PaintedButton(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
             super(x, y, w, h, label, b -> action.run(), DEFAULT_NARRATION);
