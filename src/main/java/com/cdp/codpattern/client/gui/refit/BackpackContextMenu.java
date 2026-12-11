@@ -4,6 +4,7 @@ import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutPlate;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -151,12 +152,9 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
                 var bounds = itemBounds(i);
                 float remaining = 1f - Mth.clamp((Util.getMillis() - hoverStartedAt) / 110f, 0f, 1f);
                 float light = 1f - remaining * remaining * remaining;
-                int face = danger ? 0xFF503236 : 0xFF294B46;
                 ink = LoadoutFeedback.mix(light, ink, danger ? 0xFFFFB5AA : item.hoverTextColor);
-                BackpackUi.cutPlate(graphics, bounds.left(), bounds.top(), bounds.width(), bounds.height(),
-                        0, 5, face);
-                int reach = Math.round(font.width(label) * (.25f + .75f * light));
-                graphics.fill(textX, bounds.bottom() - 2, textX + reach, bounds.bottom() - 1, ink);
+                LoadoutPlate.control(graphics, bounds.left(), bounds.top(), bounds.width(), bounds.height(),
+                        danger ? LoadoutPlate.Tone.DANGER : LoadoutPlate.Tone.STANDARD, light);
             }
             if (i < items.size() - 1) {
                 graphics.fill(x + 8, itemY + itemHeight - 1, x + width - 8, itemY + itemHeight, 0x553F6260);

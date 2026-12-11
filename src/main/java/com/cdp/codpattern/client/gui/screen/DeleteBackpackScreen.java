@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.screen;
 
+import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutPlate;
@@ -40,20 +41,13 @@ final class DeleteBackpackScreen extends ConfirmScreen {
 
     private void drawAction(GuiGraphics g, Button button, boolean destructive) {
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
-        boolean hot = LoadoutFeedback.hot(button);
-        int ink = button.active ? BackpackUi.INK : BackpackUi.MUTED;
-        if (destructive && button.active) {
-            var feedback = LoadoutFeedback.update(button, hot, button.isHovered());
-            float light = feedback.highlight();
-            ink = LoadoutFeedback.mix(light, 0xFFFF988E, 0xFFFFD4CC);
-            LoadoutPlate.control(g, x, y, w, h, feedback.pointer(),
-                    LoadoutFeedback.mix(light, 0xFF3E2D30, 0xFF71393A), 0xAD422C30, 0x73FF988E);
-            g.fill(x, y + h - 1, x + Math.round(w * (.18f + .82f * light)), y + h, ink);
-            if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
-        } else {
-            BackpackUi.choiceFace(g, button, x, y, w, h, button.active, false, hot);
-        }
-        g.drawCenteredString(font, button.getMessage(), x + w / 2, y + (h - font.lineHeight) / 2, ink);
+        float light = BackpackUi.actionFace(g, button, LoadoutFeedback.hot(button),
+                destructive ? LoadoutPlate.Tone.DANGER : LoadoutPlate.Tone.STANDARD);
+        int ink = destructive ? LoadoutFeedback.mix(light, 0xFFFFA39A, 0xFFFFD4CC)
+                : LoadoutFeedback.mix(light, BackpackUi.INK, BackpackUi.JOINED_MINT);
+        GuiTextHelper.drawReferenceCenteredEllipsizedString(g, font, button.getMessage(), x + w / 2,
+                y + (h - GuiTextHelper.referenceLineHeight(font)) / 2, w - 12,
+                button.active ? ink : BackpackUi.MUTED, false);
     }
 
     @Override

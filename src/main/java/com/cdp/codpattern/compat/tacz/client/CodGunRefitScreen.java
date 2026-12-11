@@ -207,23 +207,22 @@ public class CodGunRefitScreen extends GunRefitScreen {
 
     private void paintStatsToggle(GuiGraphics g, Button button) {
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
-        boolean hot = highlighted(button);
-        BackpackUi.actionFace(g, button, hot);
+        float light = BackpackUi.actionFace(g, button, highlighted(button));
         float scale = equipmentScale();
         float textScale = .9f * scale;
         int step = Math.max(1, Math.round(scale));
         int iconWidth = 5 * step;
-        int padding = w - iconWidth - BackpackUi.textWidth(button.getMessage(), textScale) - 1;
-        int iconPadding = Mth.clamp(padding / 2, 1, Math.max(2, Math.round(7 * scale)));
-        int iconX = x + iconPadding;
-        int ink = hot ? BackpackUi.INK : BackpackUi.ACCENT;
+        int spare = w - iconWidth - BackpackUi.textWidth(button.getMessage(), textScale);
+        int gap = Mth.clamp(spare / 3, 1, 4 * step);
+        int iconX = x + Math.max(1, (spare - gap) / 2);
+        int ink = LoadoutFeedback.mix(light, BackpackUi.JOINED_MINT, BackpackUi.INK);
         for (int i = -2; i <= 2; i++) {
             int dy = (detailed ? 1 - Math.abs(i) : Math.abs(i) - 1) * step;
             int dx = (i + 2) * step;
             g.fill(iconX + dx, y + h / 2 + dy, iconX + dx + step, y + h / 2 + dy + step, ink);
         }
-        int textX = iconX + iconWidth + Mth.clamp(padding - iconPadding, 1, Math.max(2, Math.round(4 * scale)));
-        BackpackUi.text(g, button.getMessage(), textX, y + (h - BackpackUi.lineHeight(textScale)) / 2,
+        int textX = iconX + iconWidth + gap;
+        BackpackUi.text(g, button.getMessage(), textX, y + (h - BackpackUi.lineHeight(textScale) + 1) / 2,
                 x + w - textX - 1, textScale, BackpackUi.INK);
     }
 
@@ -398,7 +397,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
         Component label = actions.get(w);
         float scale = fireModeTextScale;
         int textWidth = Math.min(width - 2, BackpackUi.textWidth(label, scale));
-        BackpackUi.text(g, label, x + (width - textWidth) / 2, y + (height - BackpackUi.lineHeight(scale)) / 2,
+        BackpackUi.text(g, label, x + (width - textWidth) / 2, y + (height - BackpackUi.lineHeight(scale) + 1) / 2,
                 textWidth, scale, BackpackUi.INK);
     }
 

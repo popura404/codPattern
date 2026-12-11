@@ -74,12 +74,8 @@ public final class LoadoutFeedback {
             state.pressedUntil = 0;
             return;
         }
-        int x = widget.getX(), y = widget.getY();
-        float strength = remaining / (float) PRESS_MS;
-        int right = x + widget.getWidth(), bottom = y + widget.getHeight();
-        int alpha = Math.round(85f * strength * strength);
-        g.fill(x, y, right, bottom, alpha << 24 | 0x081918);
-        g.fill(x, bottom - 1, right, bottom, Math.round(200f * strength) << 24 | 0xDAFFEB);
+        LoadoutPlate.press(g, widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight(),
+                remaining / (float) PRESS_MS);
     }
 
     public static boolean hot(AbstractWidget widget) {

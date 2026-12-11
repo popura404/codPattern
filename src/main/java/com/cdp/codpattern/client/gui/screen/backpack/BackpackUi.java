@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.screen.backpack;
 import com.cdp.codpattern.app.tdm.model.TdmClientModePresentations;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.KeycapRenderer;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutPlate.Tone;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -209,40 +210,30 @@ public final class BackpackUi {
         if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
     }
 
-    public static void actionFace(GuiGraphics g, AbstractWidget button, boolean hot) {
-        int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
-        var feedback = LoadoutFeedback.update(button, hot, hot);
-        float light = feedback.highlight();
-        LoadoutPlate.control(g, x, y, w, h, feedback.pointer(), LoadoutFeedback.mix(light, 0xFF24363B, 0xFF3C6059),
-                LoadoutFeedback.mix(light, 0x8B233337, 0xC02E4443), 0x8FA8CABD);
-        controlRule(g, x, y, w, h, light);
-        if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
+    public static float actionFace(GuiGraphics g, AbstractWidget button, boolean hot) {
+        return actionFace(g, button, hot, Tone.STANDARD);
     }
 
-    /** A latched selection stays legible while its separate hover highlight fades. */
+    public static float actionFace(GuiGraphics g, AbstractWidget button, boolean hot, Tone tone) {
+        return controlFace(g, button, button.getX(), button.getY(), button.getWidth(), button.getHeight(),
+                button.active ? tone : Tone.DISABLED, hot);
+    }
+
+    /** The native picker draws its rows in a local coordinate system. */
     public static void choiceFace(GuiGraphics g, AbstractWidget button, int x, int y, int w, int h,
                                   boolean enabled, boolean selected, boolean hot) {
-        var feedback = LoadoutFeedback.update(button, enabled && hot, enabled && hot);
-        float light = feedback.highlight();
-        if (enabled && selected) {
-            LoadoutPlate.selected(g, x, y, w, h, light);
-        } else if (enabled) {
-            LoadoutPlate.control(g, x, y, w, h, feedback.pointer(),
-                    LoadoutFeedback.mix(light, 0xE318292F, 0xFF33514F), 0x94213035, 0x7396B6A8);
-            if (light > 0f) controlRule(g, x, y, w, h, light);
-        } else {
-            LoadoutPlate.control(g, x, y, w, h, 0f, 0xA91A2528, 0x53232F31, 0);
-        }
-        if (enabled && LoadoutFeedback.keyboardFocus(button)) {
-            LoadoutFeedback.focusRing(g, x, y, w, h, selected ? PRIMARY_INK : 0xFFCEF2E9);
-        }
+        controlFace(g, button, x, y, w, h, !enabled ? Tone.DISABLED : selected ? Tone.SELECTED : Tone.STANDARD, hot);
     }
 
-    private static void controlRule(GuiGraphics g, int x, int y, int w, int h, float light) {
-        int bottom = y + h;
-        int reach = Math.round(w * (.14f + .86f * light));
-        int ink = LoadoutFeedback.mix(light, 0x98647E78, 0xFFB1D9C9);
-        g.fill(x, bottom - 1, x + reach, bottom, ink);
+    private static float controlFace(GuiGraphics g, AbstractWidget button, int x, int y, int w, int h,
+                                     Tone tone, boolean hot) {
+        boolean enabled = tone != Tone.DISABLED;
+        float light = LoadoutFeedback.update(button, enabled && hot, enabled && hot).highlight();
+        LoadoutPlate.control(g, x, y, w, h, tone, light);
+        if (enabled && LoadoutFeedback.keyboardFocus(button)) {
+            LoadoutFeedback.focusRing(g, x, y, w, h, tone == Tone.SELECTED ? PRIMARY_INK : 0xFFCEF2E9);
+        }
+        return light;
     }
 
     // 1920x1080 at GUI scale 2 uses an 18-pixel body glyph and a 2.5-em title.

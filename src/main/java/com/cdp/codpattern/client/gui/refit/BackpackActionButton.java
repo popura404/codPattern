@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.refit;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutPlate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -39,10 +40,11 @@ public class BackpackActionButton extends Button {
             minecraft.player.playNotifySound(SoundEvents.BAMBOO_WOOD_BUTTON_CLICK_ON, SoundSource.PLAYERS, 0.5f, 1.2f);
         }
         wasHot = hot;
-        BackpackUi.choiceFace(graphics, this, getX(), getY(), width, height, active, active && primary, hot);
-        int ink = !active ? BackpackUi.MUTED : hot ? hoverColor : normalColor;
+        float light = BackpackUi.actionFace(graphics, this, hot,
+                primary ? LoadoutPlate.Tone.SELECTED : LoadoutPlate.Tone.STANDARD);
+        int ink = active ? LoadoutFeedback.mix(light, normalColor, hoverColor) : BackpackUi.MUTED;
         int textY = getY() + (height - GuiTextHelper.referenceLineHeight(minecraft.font)) / 2;
-        GuiTextHelper.drawReferenceEllipsizedString(graphics, minecraft.font, getMessage(),
-                getX() + 6, textY, width - 12, ink, false);
+        GuiTextHelper.drawReferenceCenteredEllipsizedString(graphics, minecraft.font, getMessage(),
+                getX() + width / 2, textY, width - 12, ink, false);
     }
 }

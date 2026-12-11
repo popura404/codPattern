@@ -6,22 +6,78 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 
-/** A solid lower-left face with fine halftone dots over the transparent upper-right corner. */
+/** Small controls have a clipped corner. Only the larger rows carry the halftone print. */
 public final class LoadoutPlate {
+    // Inset the 45-degree edge by the same pixel as the horizontal and vertical edges.
+    private static final float INNER_CUT_OFFSET = 2f - (float) Math.sqrt(2);
+
     private LoadoutPlate() {}
 
-    public static void control(GuiGraphics g, int x, int y, int w, int h, float hover, int left, int right, int ink) {
-        draw(g, x, y, w, h, h * .36f, hover, left, right, ink, 1f);
+    public enum Tone {
+        STANDARD(0xFF26383E, 0xFF435859, 0xFF30524C, 0xFF98D8BC),
+        SELECTED(0xFFA2D9C2, 0xFFB7EAD1, 0xFFC3F3DB, 0xFFE2FFF0),
+        REFIT(0xFF39362F, 0xFF8F785A, 0xFF564634, BackpackUi.AMBER),
+        DANGER(0xFF3B292C, 0xFF905450, 0xFF643438, 0xFFFF988E),
+        DISABLED(0xFF1D2A2E, 0xFF2A393C, 0xFF1D2A2E, 0xFF2A393C);
+
+        private final int fill, rim, hotFill, hotRim;
+
+        Tone(int fill, int rim, int hotFill, int hotRim) {
+            this.fill = fill;
+            this.rim = rim;
+            this.hotFill = hotFill;
+            this.hotRim = hotRim;
+        }
+    }
+
+    private static int corner(int w, int h) {
+        return Math.min(5, Math.min(w / 6, h / 4));
+    }
+
+    public static void control(GuiGraphics g, int x, int y, int w, int h, Tone tone, float light) {
+        if (w <= 0 || h <= 0) return;
+        var pose = g.pose().last().pose();
+        var mesh = g.bufferSource().getBuffer(RenderType.gui());
+        int cut = corner(w, h);
+        int rim = LoadoutFeedback.mix(light, tone.rim, tone.hotRim);
+        clipped(mesh, pose, x, y, w, h, cut, rim, rim);
+        if (w > 2 && h > 2) {
+            // Let the leading edge light up first, without shifting the label or hit area.
+            int left = LoadoutFeedback.mix(light, tone.fill, tone.hotFill);
+            int right = LoadoutFeedback.mix(light * light, tone.fill, tone.hotFill);
+            clipped(mesh, pose, x + 1, y + 1, w - 2, h - 2, Math.max(0, cut - INNER_CUT_OFFSET),
+                    left, LoadoutFeedback.mix(.12f, right, 0xFF102123));
+        }
+        g.flush();
+    }
+
+    static void press(GuiGraphics g, int x, int y, int w, int h, float strength) {
+        if (w <= 0 || h <= 0) return;
+        var pose = g.pose().last().pose();
+        var mesh = g.bufferSource().getBuffer(RenderType.gui());
+        int shade = Math.round(85f * strength * strength) << 24 | 0x081918;
+        int glint = Math.round(200f * strength) << 24 | 0xDAFFEB;
+        clipped(mesh, pose, x, y, w, h, corner(w, h), shade, shade);
+        rect(mesh, pose, x, y + h - 1, x + w, y + h, glint, glint);
+        g.flush();
+    }
+
+    private static void clipped(VertexConsumer mesh, Matrix4f pose, int x, int y, int w, int h,
+                                float cut, int left, int right) {
+        float shoulder = x + w - cut;
+        int tint = LoadoutFeedback.mix(cut / w, right, left);
+        rect(mesh, pose, x, y, shoulder, y + h, left, tint);
+        if (cut <= 0) return;
+        vertex(mesh, pose, shoulder, y, tint);
+        vertex(mesh, pose, shoulder, y + h, tint);
+        vertex(mesh, pose, x + w, y + h, right);
+        vertex(mesh, pose, x + w, y + cut, right);
     }
 
     static void row(GuiGraphics g, int x, int y, int w, int h, LoadoutFeedback feedback,
                     int left, int right, int ink) {
-        draw(g, x, y, w, h, h * .8f, feedback.pointer(), left, right, ink, feedback.sweep());
-    }
-
-    private static void draw(GuiGraphics g, int x, int y, int w, int h, float idleDepth, float hover,
-                             int left, int right, int ink, float sweep) {
         if (w <= 0 || h <= 0) return;
+        float idleDepth = h * .8f, hover = feedback.pointer(), sweep = feedback.sweep();
         float idleWidth = Math.min(w * .34f, h * 1.25f);
         float width = idleWidth * Mth.lerp(hover, 1f, 1.85f);
         float depth = Mth.lerp(hover, idleDepth, Math.min(h * .98f, idleDepth * 1.8f));
@@ -73,22 +129,6 @@ public final class LoadoutPlate {
                         count, offset, dot, color);
             }
         }
-        g.flush();
-    }
-
-    /** Inverted type needs an opaque face even when a long label runs under the bevel. */
-    static void selected(GuiGraphics g, int x, int y, int w, int h, float light) {
-        if (w <= 0 || h <= 0) return;
-        int cut = Math.min(5, Math.min(w / 7, h / 4));
-        int left = LoadoutFeedback.mix(light, 0xFFC1E8D6, 0xFFE3FFF0);
-        int right = LoadoutFeedback.mix(light, 0xFF92C9B5, 0xFFADE9D1);
-        var pose = g.pose().last().pose();
-        var mesh = g.bufferSource().getBuffer(RenderType.gui());
-        vertex(mesh, pose, x, y, left);
-        vertex(mesh, pose, x, y + h, left);
-        vertex(mesh, pose, x + w - cut, y + h, right);
-        vertex(mesh, pose, x + w, y, right);
-        rect(mesh, pose, x, y, x + w, y + 1, 0xDDFFFFFF, 0x22FFFFFF);
         g.flush();
     }
 
