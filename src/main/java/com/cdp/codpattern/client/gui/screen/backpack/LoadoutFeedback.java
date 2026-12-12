@@ -17,15 +17,15 @@ public final class LoadoutFeedback {
     private static final int SWEEP_MS = 225;
     private static final int PRESS_MS = 120;
     private float highlight;
-    private float pointer;
+    private float interaction;
     private long updatedAt;
     private long pressedUntil;
     private long sweepStart;
-    private boolean lit;
+    private boolean engaged;
 
     private LoadoutFeedback() {}
 
-    public static LoadoutFeedback update(AbstractWidget widget, boolean highlighted, boolean pointerOver) {
+    public static LoadoutFeedback update(AbstractWidget widget, boolean highlighted, boolean hot) {
         LoadoutFeedback state = STATES.computeIfAbsent(widget, key -> new LoadoutFeedback());
         long now = Util.getMillis();
         boolean first = state.updatedAt == 0;
@@ -33,13 +33,13 @@ public final class LoadoutFeedback {
         state.updatedAt = now;
         boolean lit = widget.active && highlighted;
         // A scrolled or rebuilt list can mount an already selected row. Don't replay its arrival.
-        if (lit && !state.lit && !first) state.sweepStart = now;
-        state.lit = lit;
+        boolean engaged = widget.active && hot;
+        if (engaged && !state.engaged && !first) state.sweepStart = now;
+        state.engaged = engaged;
         if (first || !widget.active) state.highlight = lit ? 1f : 0f;
         else state.highlight = approach(state.highlight, lit, elapsed);
-        // The preview can remain selected after the pointer has left the button.
-        boolean hovered = pointerOver && !Minecraft.getInstance().getLastInputType().isKeyboard();
-        state.pointer = widget.active ? approach(state.pointer, hovered, elapsed) : 0f;
+        // The preview can remain selected after the pointer or keyboard focus leaves.
+        state.interaction = widget.active ? approach(state.interaction, engaged, elapsed) : 0f;
         return state;
     }
 
@@ -51,13 +51,13 @@ public final class LoadoutFeedback {
         return highlight * (2f - highlight);
     }
 
-    public float pointer() {
-        return pointer * (2f - pointer);
+    public float interaction() {
+        return interaction * (2f - interaction);
     }
 
     /** A single pass on entering a row. Stop immediately if another row takes over. */
     float sweep() {
-        if (!lit || sweepStart == 0) return 1f;
+        if (!engaged || sweepStart == 0) return 1f;
         float t = Math.min(1f, (updatedAt - sweepStart) / (float) SWEEP_MS);
         return t * (1.55f - .55f * t);
     }
@@ -79,8 +79,13 @@ public final class LoadoutFeedback {
     }
 
     public static boolean hot(AbstractWidget widget) {
+        return hot(widget, widget.isHovered());
+    }
+
+    /** Slots painted in a native coordinate system supply their own hit test. */
+    public static boolean hot(AbstractWidget widget, boolean pointerOver) {
         return widget.active && (Minecraft.getInstance().getLastInputType().isKeyboard()
-                ? widget.isFocused() : widget.isHovered());
+                ? widget.isFocused() : pointerOver);
     }
 
     public static boolean keyboardFocus(AbstractWidget widget) {
@@ -88,11 +93,8 @@ public final class LoadoutFeedback {
     }
 
     public static void focusRing(GuiGraphics g, int x, int y, int w, int h) {
-        focusRing(g, x, y, w, h, 0xFFCEF2E9);
-    }
-
-    static void focusRing(GuiGraphics g, int x, int y, int w, int h, int ink) {
         if (w < 5 || h < 5) return;
+        int ink = 0xFFCEF2E9;
         int arm = Math.min(Math.min(w / 3, h / 3), 13);
         int left = x + 1, top = y + 1, right = x + w - 1, bottom = y + h - 1;
         g.fill(left, top, left + arm, top + 1, ink);

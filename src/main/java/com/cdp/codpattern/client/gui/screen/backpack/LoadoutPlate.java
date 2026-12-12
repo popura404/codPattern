@@ -1,32 +1,30 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 
-/** Small controls have a clipped corner. Only the larger rows carry the halftone print. */
+/** Resting surfaces dissolve into the screen. Only the current input target draws an edge. */
 public final class LoadoutPlate {
-    // Inset the 45-degree edge by the same pixel as the horizontal and vertical edges.
-    private static final float INNER_CUT_OFFSET = 2f - (float) Math.sqrt(2);
-
     private LoadoutPlate() {}
 
     public enum Tone {
-        STANDARD(0xFF26383E, 0xFF435859, 0xFF30524C, 0xFF98D8BC),
-        SELECTED(0xFFA2D9C2, 0xFFB7EAD1, 0xFFC3F3DB, 0xFFE2FFF0),
-        REFIT(0xFF39362F, 0xFF8F785A, 0xFF564634, BackpackUi.AMBER),
-        DANGER(0xFF3B292C, 0xFF905450, 0xFF643438, 0xFFFF988E),
-        DISABLED(0xFF1D2A2E, 0xFF2A393C, 0xFF1D2A2E, 0xFF2A393C);
+        STANDARD(0x483C565B, 0xEF31594F, 0xAB284943, 0xFFA4E5C7),
+        SELECTED(0xC437705F, 0xFA39695A, 0xCD284F48, 0xFFD2FFE8),
+        REFIT(0x7761482D, 0xF4584833, 0xB33F372D, BackpackUi.AMBER),
+        DANGER(0x90543336, 0xF4643438, 0xC84D2D31, 0xFFFF988E),
+        DISABLED(0, 0, 0, 0);
 
-        private final int fill, rim, hotFill, hotRim;
+        private final int idle, hotLeft, hotRight, accent;
 
-        Tone(int fill, int rim, int hotFill, int hotRim) {
-            this.fill = fill;
-            this.rim = rim;
-            this.hotFill = hotFill;
-            this.hotRim = hotRim;
+        Tone(int idle, int hotLeft, int hotRight, int accent) {
+            this.idle = idle;
+            this.hotLeft = hotLeft;
+            this.hotRight = hotRight;
+            this.accent = accent;
         }
     }
 
@@ -34,19 +32,42 @@ public final class LoadoutPlate {
         return Math.min(5, Math.min(w / 6, h / 4));
     }
 
+    // On a compact canvas one logical unit can fall between two framebuffer pixel centres.
+    private static float hairline(Matrix4f pose) {
+        double pixels = Math.abs(pose.m11()) * Minecraft.getInstance().getWindow().getGuiScale();
+        return pixels > 0 && pixels < 1 ? (float) (1 / pixels) : 1f;
+    }
+
+    public static void slotMark(GuiGraphics g, int x, int y, int radius, boolean plus, int ink) {
+        var pose = g.pose().last().pose();
+        var mesh = g.bufferSource().getBuffer(RenderType.gui());
+        float inset = (1f - hairline(pose)) * .5f;
+        rect(mesh, pose, x - radius, y + inset, x + radius + 1, y + 1 - inset, ink, ink);
+        if (plus) rect(mesh, pose, x + inset, y - radius, x + 1 - inset, y + radius + 1, ink, ink);
+        g.flush();
+    }
+
     public static void control(GuiGraphics g, int x, int y, int w, int h, Tone tone, float light) {
-        if (w <= 0 || h <= 0) return;
+        if (w <= 0 || h <= 0 || tone == Tone.DISABLED) return;
         var pose = g.pose().last().pose();
         var mesh = g.bufferSource().getBuffer(RenderType.gui());
         int cut = corner(w, h);
-        int rim = LoadoutFeedback.mix(light, tone.rim, tone.hotRim);
-        clipped(mesh, pose, x, y, w, h, cut, rim, rim);
-        if (w > 2 && h > 2) {
-            // Let the leading edge light up first, without shifting the label or hit area.
-            int left = LoadoutFeedback.mix(light, tone.fill, tone.hotFill);
-            int right = LoadoutFeedback.mix(light * light, tone.fill, tone.hotFill);
-            clipped(mesh, pose, x + 1, y + 1, w - 2, h - 2, Math.max(0, cut - INNER_CUT_OFFSET),
-                    left, LoadoutFeedback.mix(.12f, right, 0xFF102123));
+        int left = LoadoutFeedback.mix(light, tone.idle, tone.hotLeft);
+        int right = LoadoutFeedback.mix(light * light, tone.hotRight & 0xFFFFFF, tone.hotRight);
+        clipped(mesh, pose, x, y, w, h, cut, left, right);
+        if (light > 0f) {
+            int accent = LoadoutFeedback.mix(light, tone.accent & 0xFFFFFF, tone.accent);
+            // Reveal two opposing edges, with the far cut catching the light last.
+            float span = w * light, stroke = Math.min(h, hairline(pose));
+            rect(mesh, pose, x, y + h - stroke, x + span, y + h, accent, accent & 0xFFFFFF);
+            if (cut > 0) {
+                int end = x + w;
+                rect(mesh, pose, end - cut - span * .5f, y, end - cut, y + stroke, accent & 0xFFFFFF, accent);
+                vertex(mesh, pose, end - cut, y, accent);
+                vertex(mesh, pose, end - cut, y + stroke, accent);
+                vertex(mesh, pose, end, y + cut + stroke, accent);
+                vertex(mesh, pose, end, y + cut, accent);
+            }
         }
         g.flush();
     }
@@ -74,31 +95,32 @@ public final class LoadoutPlate {
         vertex(mesh, pose, x + w, y + cut, right);
     }
 
-    static void row(GuiGraphics g, int x, int y, int w, int h, LoadoutFeedback feedback,
-                    int left, int right, int ink) {
+    static void row(GuiGraphics g, int x, int y, int w, int h, LoadoutFeedback feedback, int resting, int active) {
         if (w <= 0 || h <= 0) return;
-        float idleDepth = h * .8f, hover = feedback.pointer(), sweep = feedback.sweep();
-        float idleWidth = Math.min(w * .34f, h * 1.25f);
-        float width = idleWidth * Mth.lerp(hover, 1f, 1.85f);
-        float depth = Mth.lerp(hover, idleDepth, Math.min(h * .98f, idleDepth * 1.8f));
-        float clearFraction = Mth.lerp(hover, .25f, .5f);
-        int clear = right & 0x00FFFFFF;
-        right = LoadoutFeedback.mix(.34f * hover, right, clear);
-        float end = x + w, start = end - width, bottom = y + h;
+        float hover = feedback.interaction(), sweep = feedback.sweep();
+        int left = LoadoutFeedback.mix(hover, resting, active);
+        int right = LoadoutFeedback.mix(hover * hover, resting & 0xFFFFFF, 0xB5234040);
+        float end = x + w, bottom = y + h;
         var pose = g.pose().last().pose();
         var mesh = g.bufferSource().getBuffer(RenderType.gui());
-        // Carry the face alpha across the artwork; only the trailing section lets the backdrop through.
-        int shoulder = (left & 0xFF000000) | (right & 0x00FFFFFF);
-        rect(mesh, pose, x, y, start, bottom, left, shoulder);
-
-        vertex(mesh, pose, start, y, shoulder);
-        vertex(mesh, pose, start, bottom, shoulder);
-        vertex(mesh, pose, end, bottom, right);
-        vertex(mesh, pose, end, y + depth, right);
-        vertex(mesh, pose, start, y, shoulder);
-        vertex(mesh, pose, end, y + depth, right);
-        vertex(mesh, pose, end, y + depth * clearFraction, clear);
-        vertex(mesh, pose, end - width * clearFraction, y, clear);
+        // A single four-colour quad would leave a diagonal seam across the artwork.
+        // Interpolate in strips within one draw, keeping the light under the name.
+        int top = LoadoutFeedback.mix(.22f + .66f * hover, left & 0xFFFFFF, left);
+        float from = x;
+        int topLeft = top, bottomLeft = left;
+        for (int i = 1; i <= 4; i++) {
+            float t = i * .25f;
+            float to = x + w * t;
+            int topRight = LoadoutFeedback.mix(t, top, right & 0xFFFFFF);
+            int bottomRight = LoadoutFeedback.mix(t, left, right);
+            vertex(mesh, pose, from, y, topLeft);
+            vertex(mesh, pose, from, bottom, bottomLeft);
+            vertex(mesh, pose, to, bottom, bottomRight);
+            vertex(mesh, pose, to, y, topRight);
+            from = to;
+            topLeft = topRight;
+            bottomLeft = bottomRight;
+        }
 
         // The light runs under the artwork, then dissolves into the printed dots.
         if (sweep < 1f) {
@@ -110,18 +132,20 @@ public final class LoadoutPlate {
             vertex(mesh, pose, edge - rake, bottom, tint);
             vertex(mesh, pose, edge, y, tint);
         }
-        int inkAlpha = ink >>> 24;
-        if (inkAlpha > 0 && idleDepth >= 7f && idleWidth >= 14f) {
-            // Keep the dot count stable as the corner opens. Short controls carry fewer rows.
-            int rowIntervals = Mth.clamp(Math.round(idleDepth / 2.6f), 3, 13);
-            int fullCount = Mth.clamp(Math.round(idleWidth / 2.7f), 4, 26);
-            float dot = Mth.clamp(idleDepth / 28f, 1f, 1.25f);
+        if (hover > 0f) {
+            int ink = LoadoutFeedback.mix(hover, 0x00BBF0D9, 0xFFBBF0D9);
+            rect(mesh, pose, x, y, x + w * hover, y + hairline(pose), ink, ink & 0xFFFFFF);
+            float width = Math.min(w * .5f, h * 1.55f) * (.6f + .4f * hover);
+            float depth = h * (.45f + .4f * hover);
+            int rowIntervals = Mth.clamp(Math.round(h / 3.6f), 3, 13);
+            int fullCount = Mth.clamp(Math.round(w / 9f), 4, 26);
+            float dot = Mth.clamp(h / 36f, 1f, 1.25f);
             for (int row = 0; row <= rowIntervals; row++) {
                 float span = 1f - row / (float) rowIntervals;
                 float reach = .96f * span;
                 int count = Math.max(1, Math.round(fullCount * reach));
                 float falloff = span * span;
-                int alpha = Math.round(inkAlpha * Mth.lerp(falloff, .075f, .52f));
+                int alpha = Math.round(hover * Mth.lerp(falloff, 16f, 105f));
                 int color = (alpha << 24) | (ink & 0x00FFFFFF);
                 float offset = (row & 1) == 0 ? .25f : .75f;
                 // The last row is one dot flush with the corner, wholly inside the button.

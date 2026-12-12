@@ -306,8 +306,8 @@ final class RefitStatsPanel {
             int thumb = Math.min(height, Math.max(8, (int) ((double) height * height / (height + max))));
             int thumbY = y + (int) Math.round((height - thumb) * (double) offset / max);
             int right = x + width;
-            g.fill(right - 2, y, right, bottom, 0xFF394F50);
-            g.fill(right - 2, thumbY, right, thumbY + thumb, 0xFF87B8AF);
+            g.fill(right - 1, y, right, bottom, 0x66394F50);
+            g.fill(right - 1, thumbY, right, thumbY + thumb, 0xFF87B8AF);
         }
     }
 
@@ -336,8 +336,10 @@ final class RefitStatsPanel {
 
     private static void panelFace(GuiGraphics g, int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
-        BackpackUi.horizontalGradient(g, x, y, w, h, 0xEB142328, 0xDE132127);
-        BackpackUi.headingRule(g, x, y, w);
+        // Keep the text legible over a close-up while the backing fades into the stage.
+        int feather = Math.min(INSET, w / 2);
+        BackpackUi.horizontalGradient(g, x, y, feather, h, 0x00112025, 0xEB112025);
+        BackpackUi.horizontalGradient(g, x + feather, y, w - feather, h, 0xEB112025, 0x80112025);
     }
 
     private static void drawBar(GuiGraphics g, Row row, int left, int right, int y) {

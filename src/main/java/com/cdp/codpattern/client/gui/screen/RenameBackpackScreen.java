@@ -54,8 +54,8 @@ public class RenameBackpackScreen extends Screen {
                 20,
                 Component.translatable("screen.codpattern.common.confirm"),
                 btn -> submit(),
-                BackpackUi.PRIMARY_INK,
-                BackpackUi.PRIMARY_INK,
+                BackpackUi.ACTIVE_INK,
+                BackpackUi.INK,
                 true
         );
         confirmButton.active = !currentName.trim().isEmpty();

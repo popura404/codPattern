@@ -42,7 +42,7 @@ import static com.cdp.codpattern.client.gui.screen.backpack.BackpackUi.textWidth
 
 public class WeaponScreen extends BackpackCanvasScreen {
     private static final Component EQUIPPED_LABEL = Component.translatable("screen.codpattern.backpack.chip.equipped");
-    private static final int CATALOG_RULE = 0xFF485E5E;
+    private static final int CATALOG_RULE = 0x55485E5E;
     private static final int SOFT_ACCENT = 0xFF8CB9B4;
     private static final int SCROLL_DURATION_MS = 160;
     private final Screen parent;
@@ -152,7 +152,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
         float scale = WeaponCatalog.tabLabelScale(cellWidth, naturalWidth);
         int labelX = x + (w - textWidth(label, scale)) / 2;
         BackpackUi.text(g, label, labelX, y + (h - lineHeight(scale)) / 2,
-                x + w - labelX, scale, selected ? BackpackUi.PRIMARY_INK : hot ? BackpackUi.INK : BackpackUi.MUTED);
+                x + w - labelX, scale, selected ? BackpackUi.ACTIVE_INK : hot ? BackpackUi.INK : BackpackUi.MUTED);
     }
 
     private void chooseCategory(String tab) {
@@ -263,7 +263,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
             int captionY = cellY + rowHeight - padY - nameHeight;
             int nameWidth = getWidth() - 2 * padX;
             int badgeWidth = index == equippedIndex ? Math.min(nameWidth / 2, textWidth(EQUIPPED_LABEL, 1f)) : 0;
-            // Keep the plate's bevel and the equipped check clear of even a truncated name.
+            // Leave breathing room around the equipped check, even beside a truncated name.
             if (badgeWidth > 0) nameWidth -= badgeWidth + padX + (nameHeight + padY) / 2 + 5;
             int nameEnd = getX() + padX + Math.min(textWidth(getMessage(), nameScale), nameWidth);
             BackpackUi.equipmentFace(graphics, this, slot, index, selected, true, captionY, nameEnd);
@@ -278,9 +278,6 @@ public class WeaponScreen extends BackpackCanvasScreen {
                 int badgeY = captionY + nameHeight - lineHeight(1f);
                 int badgeX = getX() + getWidth() - padX - badgeWidth;
                 int checkY = badgeY + lineHeight(1f) / 2;
-                int right = getX() + getWidth(), top = captionY - 3;
-                BackpackUi.horizontalGradient(graphics, badgeX - 11, top, right - badgeX + 11,
-                        getY() + getHeight() - top, 0x00493722, 0xBB59462C);
                 for (int i = 0; i < 6; i++) {
                     int dy = i < 2 ? i : 4 - i;
                     graphics.fill(badgeX - 9 + i, checkY + dy, badgeX - 8 + i, checkY + dy + 2, BackpackUi.AMBER);
@@ -344,8 +341,8 @@ public class WeaponScreen extends BackpackCanvasScreen {
             int thumb = Math.max(px(5), (int) Math.round((double) track * track / (max + track)));
             int top = listY + (int) Math.round((track - thumb) * scrollPosition / max);
             int scrollX = right + LOADOUT_CARD_GAP;
-            graphics.fill(scrollX, listY, scrollX + LOADOUT_CARD_GAP, listBottom, CATALOG_RULE);
-            graphics.fill(scrollX, top, scrollX + LOADOUT_CARD_GAP, top + thumb, SOFT_ACCENT);
+            graphics.fill(scrollX, listY, scrollX + 1, listBottom, CATALOG_RULE);
+            graphics.fill(scrollX, top, scrollX + 1, top + thumb, SOFT_ACCENT);
         }
         if (!rows.isEmpty()) {
             int hoverY = mouseY >= listY && mouseY < listBottom ? mouseY : -1;

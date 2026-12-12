@@ -36,9 +36,7 @@ public final class BackpackUi {
     public static final int MUTED = 0xFFB3BEB8;
     public static final int ACCENT = TdmClientModePresentations.TEAM_DEATHMATCH_ACCENT_COLOR;
     public static final int JOINED_MINT = 0xFF96D8B8;
-    public static final int JOINED_INK = 0xFF111414;
-    public static final int JOINED_MUTED = 0xFF25302D;
-    public static final int PRIMARY_INK = 0xFF111B19;
+    public static final int ACTIVE_INK = 0xFFB6F4D8;
     public static final int AMBER = 0xFFFFD89B;
     private static final ResourceLocation STUDIO_WASH =
             new ResourceLocation("codpattern", "textures/gui/backpack/studio_wash.png");
@@ -54,7 +52,6 @@ public final class BackpackUi {
     private static final int MISC_INLAY_HEIGHT = 54;
     private static final int INLAY_CELL_WIDTH = 256;
     private static final int INLAY_CELL_HEIGHT = 128;
-    private static final int LINE = 0xFF3B4946;
 
     private BackpackUi() {}
 
@@ -65,9 +62,10 @@ public final class BackpackUi {
     public static void background(GuiGraphics g, int width, int height) {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, .97f);
+        // Keep the held item and HUD out of the translucent control surfaces.
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
         g.blit(STUDIO_WASH, 0, 0, width, height, 0f, 0f, 192, 108, 192, 108);
-        RenderSystem.setShaderColor(1f, 1f, 1f, .9f);
+        RenderSystem.setShaderColor(1f, 1f, 1f, .72f);
         // Anchor the contour sheet to the preview side at its printed aspect ratio.
         int printWidth = Math.min(width, Math.round(height * 1.6f));
         int printHeight = Math.round(printWidth / 1.6f);
@@ -77,24 +75,13 @@ public final class BackpackUi {
 
     public static void dialogPanel(GuiGraphics g, int x, int y, int w, int h) {
         horizontalGradient(g, x, y, w, h, 0xF4122025, 0xF11C2C31);
-        horizontalGradient(g, x, y, w, 1, 0xFFA3CEBD, 0x405F847E);
-        cutPlate(g, x, y, Math.min(26, w), 3, 0, 2, JOINED_MINT);
     }
 
-    public static void bagFace(GuiGraphics g, Button b, boolean joined, boolean engaged) {
+    public static void bagFace(GuiGraphics g, Button b, boolean joined, boolean previewed, boolean hot) {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
-        var feedback = LoadoutFeedback.update(b, engaged || LoadoutFeedback.keyboardFocus(b), b.isHovered());
-        float light = feedback.highlight();
-        int left = joined ? LoadoutFeedback.mix(light, 0xFF31584F, 0xFF3B695D)
-                : LoadoutFeedback.mix(light, 0xD4142127, 0xFF304F4E);
-        int right = joined ? 0x8C1D3736 : 0x6A1C2F33;
-        int dots = LoadoutFeedback.mix(light, joined ? 0x989FE8C8 : 0x46799C92, 0xFFBEF5DE);
-        LoadoutPlate.row(g, x, y, w, h, feedback, left, right, dots);
-        if (joined || light > 0f) {
-            int length = Math.min(w, Math.round(h * .6f + (w - h * .6f) * light));
-            int ink = joined ? JOINED_MINT : LoadoutFeedback.mix(light, 0x0094C2B7, 0xFF94C2B7);
-            horizontalGradient(g, x, y + h - 1, length, 1, ink, ink & 0x00FFFFFF);
-        }
+        var feedback = LoadoutFeedback.update(b, previewed, hot);
+        int wash = joined ? 0xDA387360 : LoadoutFeedback.mix(feedback.highlight(), 0x59344B51, 0xAC345B55);
+        LoadoutPlate.row(g, x, y, w, h, feedback, wash, joined ? 0xFF376A59 : 0xFF305653);
     }
 
     private static void inlay(GuiGraphics g, int x, int y, int w, int h, int cell, int variation, float opacity) {
@@ -174,38 +161,20 @@ public final class BackpackUi {
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
         if (w <= 0 || h <= 0) return;
         int seam = Mth.clamp(nameTop - 3, y, y + h - 1);
-        int artHeight = seam - y, stripHeight = y + h - seam;
-        // Overview slots share a quiet backing and have no button, focus or name plate.
+        // The overview is read-only. Group each slot with a wash that vanishes behind the artwork.
         if (!button.active) {
-            horizontalGradient(g, x, y, w, h, 0x55101D22, 0x20132028);
-            horizontalGradient(g, x, y, w, 1, 0x477A9A95, 0x097A9A95);
+            horizontalGradient(g, x, y, w, h, 0x35375558, 0x00375558);
             return;
         }
-        var feedback = LoadoutFeedback.update(button, previewed, button.isHovered());
-        float light = feedback.highlight();
-        LoadoutPlate.row(g, x, y, w, artHeight, feedback,
-                LoadoutFeedback.mix(light, 0xEE132229, 0xFF40695D),
-                LoadoutFeedback.mix(light, 0xAC24373C, 0xE821383A),
-                LoadoutFeedback.mix(light, 0x497D9A97, 0xDDB7DFD0));
+        var feedback = LoadoutFeedback.update(button, previewed, LoadoutFeedback.hot(button));
+        int wash = LoadoutFeedback.mix(feedback.highlight(), 0x85375056, 0xDC35685A);
+        LoadoutPlate.row(g, x, y, w, h, feedback, wash, 0xFF37695C);
+        float light = feedback.interaction();
         if (light > 0f) {
-            slotInlay(g, x, y, w / 2, artHeight, slot, variation, .22f * light, catalog);
-            horizontalGradient(g, x, y, Math.round(w * light), 1, 0xC6C6F5DF, 0x00C6F5DF);
-        }
-
-        // Size the printed name strip to its text, leaving the trailing status area on the dark face.
-        horizontalGradient(g, x, seam, w, stripHeight, 0xFF1B2A31, 0xCE101E23);
-        int printed = Mth.clamp(textEnd - x + 2, 0, w);
-        int bevel = Math.min(stripHeight / 2, w - printed);
-        int band = Math.min(w, printed + bevel + 3);
-        if (previewed) {
-            cutPlate(g, x, seam, band, stripHeight, 0, bevel,
-                    LoadoutFeedback.mix(light, 0xFF94C7B7, 0xFFBCEAD2));
-            horizontalGradient(g, x, seam, band, 1, 0xDDFFFFFF, 0x33FFFFFF);
-            int tail = Math.min(w - band - 2, Math.round(light * (bevel + 3)));
-            if (!catalog && tail > bevel) cutPlate(g, x + band - bevel + 2, seam, tail + bevel, stripHeight,
-                    bevel, bevel, 0x9284C8AD);
-        } else {
-            cutPlate(g, x, seam, band, stripHeight, 0, bevel, 0xC5304346);
+            slotInlay(g, x, y, w / 2, seam - y, slot, variation, .18f * light, catalog);
+            int reach = Mth.clamp(textEnd - x + h / 2, 1, w);
+            horizontalGradient(g, x, seam, reach, y + h - seam,
+                    LoadoutFeedback.mix(light, 0x00132528, 0xB9132528), 0x00132528);
         }
         if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
     }
@@ -228,10 +197,10 @@ public final class BackpackUi {
     private static float controlFace(GuiGraphics g, AbstractWidget button, int x, int y, int w, int h,
                                      Tone tone, boolean hot) {
         boolean enabled = tone != Tone.DISABLED;
-        float light = LoadoutFeedback.update(button, enabled && hot, enabled && hot).highlight();
+        float light = LoadoutFeedback.update(button, enabled && hot, enabled && hot).interaction();
         LoadoutPlate.control(g, x, y, w, h, tone, light);
         if (enabled && LoadoutFeedback.keyboardFocus(button)) {
-            LoadoutFeedback.focusRing(g, x, y, w, h, tone == Tone.SELECTED ? PRIMARY_INK : 0xFFCEF2E9);
+            LoadoutFeedback.focusRing(g, x, y, w, h);
         }
         return light;
     }
@@ -300,21 +269,21 @@ public final class BackpackUi {
         drawText(g, label, x, y, width, scale, color, false);
     }
 
-    public static void itemName(GuiGraphics g, Component label, int x, int y, int width, float scale, boolean onPaper) {
-        drawText(g, label, x, y, width, scale, onPaper ? PRIMARY_INK : INK, onPaper);
+    public static void itemName(GuiGraphics g, Component label, int x, int y, int width, float scale, boolean current) {
+        drawText(g, label, x, y, width, scale, current ? ACTIVE_INK : INK, current);
     }
 
     private static void drawText(GuiGraphics g, Component label, int x, int y, int width, float scale, int color,
-                                 boolean onPaper) {
+                                 boolean highlight) {
         if (width <= 0) return;
         var font = Minecraft.getInstance().font;
         float glyphScale = BODY_SCALE * scale;
         var fitted = GuiTextHelper.ellipsizeFormatted(font, label, Math.max(1, (int) (width / glyphScale)));
         // Pack-authored names may supply per-glyph colors that override the draw call's ink.
-        FormattedCharSequence glyphs = onPaper ? sink -> fitted.accept((index, style, point) -> {
+        FormattedCharSequence glyphs = highlight ? sink -> fitted.accept((index, style, point) -> {
             if (style.getColor() != null) {
                 int rgb = style.getColor().getValue();
-                style = style.withColor(LoadoutFeedback.mix(.8f, rgb, PRIMARY_INK) & 0xFFFFFF);
+                style = style.withColor(LoadoutFeedback.mix(.8f, rgb, ACTIVE_INK) & 0xFFFFFF);
             }
             return sink.accept(index, style, point);
         }) : fitted;
@@ -342,7 +311,7 @@ public final class BackpackUi {
     }
 
     public static void headingRule(GuiGraphics g, int x, int y, int width) {
-        horizontalGradient(g, x, y, width, 1, 0xFF71908B, LINE);
+        horizontalGradient(g, x, y, width, 1, 0xAC71908B, 0x0071908B);
     }
 
     public static void loadoutCaption(GuiGraphics g, BackpackSlot slot, ItemStack stack, int x, int y, int w) {

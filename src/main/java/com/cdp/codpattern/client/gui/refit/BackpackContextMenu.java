@@ -156,9 +156,6 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
                 LoadoutPlate.control(graphics, bounds.left(), bounds.top(), bounds.width(), bounds.height(),
                         danger ? LoadoutPlate.Tone.DANGER : LoadoutPlate.Tone.STANDARD, light);
             }
-            if (i < items.size() - 1) {
-                graphics.fill(x + 8, itemY + itemHeight - 1, x + width - 8, itemY + itemHeight, 0x553F6260);
-            }
             graphics.drawString(font, label, textX, itemY + (itemHeight - font.lineHeight) / 2, ink, false);
             drawIcon(graphics, item, iconX, itemY + (itemHeight - 9) / 2,
                     danger || i == hoveredIndex ? ink : BackpackUi.MUTED);

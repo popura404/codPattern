@@ -238,7 +238,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
         int nameWidth = Math.min(w / 2, BackpackUi.textWidth(name, .90f));
         BackpackUi.text(g, BACK_TO_SLOTS, x + 9, mid - 5, w - nameWidth - 13, .9f, ink);
         BackpackUi.text(g, name, x + w - nameWidth, mid - 5, nameWidth, .9f, BackpackUi.INK);
-        g.fill(x, y + h - 1, x + w, y + h, highlighted(b) ? BackpackUi.ACCENT : 0xFF52686A);
+        if (highlighted(b)) BackpackUi.horizontalGradient(g, x, y + h - 1, w, 1, ink, ink & 0xFFFFFF);
     }
 
     private boolean highlighted(AbstractWidget widget) {
@@ -391,7 +391,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
 
     private void paintAction(GuiGraphics g, AbstractWidget w, int mouseX, int mouseY) {
         int x = w.getX(), y = w.getY(), width = w.getWidth(), height = w.getHeight();
-        boolean hot = minecraft.getLastInputType().isKeyboard() ? w.isFocused() : w.isMouseOver(mouseX, mouseY);
+        boolean hot = LoadoutFeedback.hot(w, w.isMouseOver(mouseX, mouseY));
         BackpackUi.actionFace(g, w, hot);
         if (width <= 2 || fireModeTextScale <= 0) return;
         Component label = actions.get(w);
