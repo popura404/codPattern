@@ -44,7 +44,7 @@ final class DeleteBackpackScreen extends ConfirmScreen {
         float light = BackpackUi.actionFace(g, button, LoadoutFeedback.hot(button),
                 destructive ? LoadoutPlate.Tone.DANGER : LoadoutPlate.Tone.STANDARD);
         int ink = destructive ? LoadoutFeedback.mix(light, 0xFFFFA39A, 0xFFFFD4CC)
-                : LoadoutFeedback.mix(light, BackpackUi.INK, BackpackUi.JOINED_MINT);
+                : LoadoutFeedback.mix(light, BackpackUi.INK, BackpackUi.INFO);
         GuiTextHelper.drawReferenceCenteredEllipsizedString(g, font, button.getMessage(), x + w / 2,
                 y + (h - GuiTextHelper.referenceLineHeight(font)) / 2, w - 12,
                 button.active ? ink : BackpackUi.MUTED, false);

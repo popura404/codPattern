@@ -42,8 +42,7 @@ import static com.cdp.codpattern.client.gui.screen.backpack.BackpackUi.textWidth
 
 public class WeaponScreen extends BackpackCanvasScreen {
     private static final Component EQUIPPED_LABEL = Component.translatable("screen.codpattern.backpack.chip.equipped");
-    private static final int CATALOG_RULE = 0x55485E5E;
-    private static final int SOFT_ACCENT = 0xFF8CB9B4;
+    private static final int CATALOG_RULE = 0x55506988;
     private static final int SCROLL_DURATION_MS = 160;
     private final Screen parent;
     private final BackpackConfig.Backpack backpack;
@@ -277,12 +276,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
             if (badgeWidth > 0) {
                 int badgeY = captionY + nameHeight - lineHeight(1f);
                 int badgeX = getX() + getWidth() - padX - badgeWidth;
-                int checkY = badgeY + lineHeight(1f) / 2;
-                for (int i = 0; i < 6; i++) {
-                    int dy = i < 2 ? i : 4 - i;
-                    graphics.fill(badgeX - 9 + i, checkY + dy, badgeX - 8 + i, checkY + dy + 2, BackpackUi.AMBER);
-                }
-                BackpackUi.text(graphics, EQUIPPED_LABEL, badgeX, badgeY, badgeWidth, 1f, BackpackUi.AMBER);
+                BackpackUi.checkedLabel(graphics, EQUIPPED_LABEL, badgeX - 9, badgeY, badgeWidth + 9);
             }
             BackpackUi.itemName(graphics, getMessage(), getX() + padX, captionY, nameWidth, nameScale, selected);
         }
@@ -327,7 +321,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
             Component count = Component.translatable("screen.codpattern.weapon.count", candidates.size());
             int countWidth = Math.min(listWidth / 2, textWidth(count, 1f));
             headingWidth -= countWidth + px(6);
-            BackpackUi.text(graphics, count, right - countWidth, headingY, countWidth, 1f, BackpackUi.MUTED);
+            BackpackUi.text(graphics, count, right - countWidth, headingY, countWidth, 1f, BackpackUi.INFO);
         } else {
             BackpackUi.text(graphics, Component.translatable("screen.codpattern.weapon.empty"),
                     margin + px(4), listY + px(6), listWidth - px(6), 1f, BackpackUi.MUTED);
@@ -342,7 +336,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
             int top = listY + (int) Math.round((track - thumb) * scrollPosition / max);
             int scrollX = right + LOADOUT_CARD_GAP;
             graphics.fill(scrollX, listY, scrollX + 1, listBottom, CATALOG_RULE);
-            graphics.fill(scrollX, top, scrollX + 1, top + thumb, SOFT_ACCENT);
+            graphics.fill(scrollX, top, scrollX + 1, top + thumb, BackpackUi.INFO);
         }
         if (!rows.isEmpty()) {
             int hoverY = mouseY >= listY && mouseY < listBottom ? mouseY : -1;

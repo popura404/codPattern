@@ -12,10 +12,10 @@ public final class LoadoutPlate {
     private LoadoutPlate() {}
 
     public enum Tone {
-        STANDARD(0x483C565B, 0xEF31594F, 0xAB284943, 0xFFA4E5C7),
-        SELECTED(0xC437705F, 0xFA39695A, 0xCD284F48, 0xFFD2FFE8),
-        REFIT(0x7761482D, 0xF4584833, 0xB33F372D, BackpackUi.AMBER),
-        DANGER(0x90543336, 0xF4643438, 0xC84D2D31, 0xFFFF988E),
+        STANDARD(0x42456283, 0xEF285270, 0xA522364D, BackpackUi.INFO),
+        SELECTED(0xCB24715F, 0xFA246855, 0xCD244456, BackpackUi.ACTIVE_INK),
+        REFIT(0x87784323, 0xF47F4522, 0xB3473329, BackpackUi.AMBER),
+        DANGER(0x90632C38, 0xF47C303E, 0xC84D2534, 0xFFFF958D),
         DISABLED(0, 0, 0, 0);
 
         private final int idle, hotLeft, hotRight, accent;
@@ -76,8 +76,8 @@ public final class LoadoutPlate {
         if (w <= 0 || h <= 0) return;
         var pose = g.pose().last().pose();
         var mesh = g.bufferSource().getBuffer(RenderType.gui());
-        int shade = Math.round(85f * strength * strength) << 24 | 0x081918;
-        int glint = Math.round(200f * strength) << 24 | 0xDAFFEB;
+        int shade = Math.round(85f * strength * strength) << 24 | 0x090D15;
+        int glint = Math.round(200f * strength) << 24 | 0xECF4FF;
         clipped(mesh, pose, x, y, w, h, corner(w, h), shade, shade);
         rect(mesh, pose, x, y + h - 1, x + w, y + h, glint, glint);
         g.flush();
@@ -95,11 +95,11 @@ public final class LoadoutPlate {
         vertex(mesh, pose, x + w, y + cut, right);
     }
 
-    static void row(GuiGraphics g, int x, int y, int w, int h, LoadoutFeedback feedback, int resting, int active) {
+    static void row(GuiGraphics g, int x, int y, int w, int h, LoadoutFeedback feedback, int resting) {
         if (w <= 0 || h <= 0) return;
         float hover = feedback.interaction(), sweep = feedback.sweep();
-        int left = LoadoutFeedback.mix(hover, resting, active);
-        int right = LoadoutFeedback.mix(hover * hover, resting & 0xFFFFFF, 0xB5234040);
+        int left = LoadoutFeedback.mix(hover, resting, 0xFF246855);
+        int right = LoadoutFeedback.mix(hover * hover, resting & 0xFFFFFF, 0xAF2A486B);
         float end = x + w, bottom = y + h;
         var pose = g.pose().last().pose();
         var mesh = g.bufferSource().getBuffer(RenderType.gui());
@@ -111,8 +111,10 @@ public final class LoadoutPlate {
         for (int i = 1; i <= 4; i++) {
             float t = i * .25f;
             float to = x + w * t;
-            int topRight = LoadoutFeedback.mix(t, top, right & 0xFFFFFF);
-            int bottomRight = LoadoutFeedback.mix(t, left, right);
+            // At rest the wash fades early. Focus carries the colour across the row.
+            float fade = t + .65f * t * (1f - t) * (1f - hover);
+            int topRight = LoadoutFeedback.mix(fade, top, right & 0xFFFFFF);
+            int bottomRight = LoadoutFeedback.mix(fade, left, right);
             vertex(mesh, pose, from, y, topLeft);
             vertex(mesh, pose, from, bottom, bottomLeft);
             vertex(mesh, pose, to, bottom, bottomRight);
@@ -133,7 +135,7 @@ public final class LoadoutPlate {
             vertex(mesh, pose, edge, y, tint);
         }
         if (hover > 0f) {
-            int ink = LoadoutFeedback.mix(hover, 0x00BBF0D9, 0xFFBBF0D9);
+            int ink = LoadoutFeedback.mix(hover, BackpackUi.ACTIVE_INK & 0xFFFFFF, BackpackUi.ACTIVE_INK);
             rect(mesh, pose, x, y, x + w * hover, y + hairline(pose), ink, ink & 0xFFFFFF);
             float width = Math.min(w * .5f, h * 1.55f) * (.6f + .4f * hover);
             float depth = h * (.45f + .4f * hover);
@@ -146,7 +148,7 @@ public final class LoadoutPlate {
                 int count = Math.max(1, Math.round(fullCount * reach));
                 float falloff = span * span;
                 int alpha = Math.round(hover * Mth.lerp(falloff, 16f, 105f));
-                int color = (alpha << 24) | (ink & 0x00FFFFFF);
+                int color = (alpha << 24) | (BackpackUi.INFO & 0xFFFFFF);
                 float offset = (row & 1) == 0 ? .25f : .75f;
                 // The last row is one dot flush with the corner, wholly inside the button.
                 stipple(mesh, pose, end, y, Math.max(dot, width * reach), Math.max(dot, depth * reach),

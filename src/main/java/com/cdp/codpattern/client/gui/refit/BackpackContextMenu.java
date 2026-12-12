@@ -47,7 +47,7 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
         public final int hoverTextColor;
 
         public MenuItem(net.minecraft.network.chat.Component label, Runnable action) {
-            this(label, action, BackpackUi.INK, BackpackUi.JOINED_MINT);
+            this(label, action, BackpackUi.INK, BackpackUi.INFO);
         }
 
         public MenuItem(net.minecraft.network.chat.Component label, Runnable action, int textColor, int hoverTextColor) {

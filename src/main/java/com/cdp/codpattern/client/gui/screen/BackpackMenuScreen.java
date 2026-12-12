@@ -49,8 +49,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     private static final int REFIT_HEIGHT = 27;
     private static final int TRANSITION_MS = 200;
     private static final float READ_ONLY_OPACITY = 0.64f;
-    private static final int READ_ONLY_INK = 0xFFC2CCC7;
-    private static final int READ_ONLY_CURRENT_INK = 0xFFBAE3CD;
+    private static final int READ_ONLY_INK = 0xFFC2CCDA;
     private record Columns(int width, int top, int rowHeight) {}
     private record PreviewStage(BackpackSlot slot, int x, int y, int width, int height, int caption) {}
     private record Transition(long start, Columns from, Columns to, PreviewStage preview) {}
@@ -228,7 +227,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             editButton = addRenderableWidget(insetButton(margin + bagWidth - editWidth, rowsY, editWidth,
                     h, label("edit"), () -> edit(editOwner), (g, b) -> {
                         float light = actionFace(g, b, highlighted(b));
-                        centered(g, b.getMessage(), b, editWidth, LoadoutFeedback.mix(light, JOINED_MINT, INK));
+                        centered(g, b.getMessage(), b, editWidth, LoadoutFeedback.mix(light, INFO, INK));
                     }));
         }
         if (data.getBackpackCount() < BackpackConfig.MAX_BACKPACKS) {
@@ -429,7 +428,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     private void drawCreate(GuiGraphics g, Button b) {
         boolean compact = compactBags();
         float light = b.active ? actionFace(g, b, highlighted(b)) : 0f;
-        int mark = b.active ? LoadoutFeedback.mix(light, JOINED_MINT, INK) : readOnly(READ_ONLY_INK);
+        int mark = b.active ? LoadoutFeedback.mix(light, INFO, INK) : readOnly(READ_ONLY_INK);
         int index = bagWidth > px(110) ? INDEX_WIDTH : 16;
         int cx = b.getX() + (compact ? b.getWidth() / 2 : index / 2 - 1);
         int cy = b.getY() + b.getHeight() / 2;
@@ -437,26 +436,25 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         if (compact) return;
         int inset = index + 4;
         text(g, b.getMessage(), b.getX() + inset, b.getY() + (b.getHeight() - lineHeight(1f) + 1) / 2,
-                b.getWidth() - inset - 4, 1f, b.active ? LoadoutFeedback.mix(light, 0xFFD7E7E1, INK) : mark);
+                b.getWidth() - inset - 4, 1f, b.active ? LoadoutFeedback.mix(light, 0xFFD5E3F4, INK) : mark);
     }
 
     private void drawBag(GuiGraphics g, Button b, int id, Component number) {
         int x = b.getX(), y = b.getY(), h = b.getHeight();
         boolean deployed = id == data.getSelectedBackpack();
-        boolean joined = compactBags() ? bagId == id : deployed;
-        int ink = joined ? 0xFFE0F2E9 : INK;
-        int secondaryInk = joined ? JOINED_MINT : MUTED;
+        int ink = INK;
+        int secondaryInk = deployed ? AMBER : MUTED;
         if (b.active) {
             // The overlaid edit action receives the pointer instead of the row beneath it.
             boolean overEdit = editOwner == id && editButton != null && editButton.isMouseOver(lastX, lastY);
             boolean hot = !context.isVisible() && (keyboardFocus ? b.isFocused() : b.isHovered() && !overEdit);
-            bagFace(g, b, joined, !context.isVisible() && bagId == id, hot);
+            bagFace(g, b, deployed, !context.isVisible() && bagId == id, hot);
         } else {
             boolean current = bagId == id;
             if (current) {
-                horizontalGradient(g, x, y, b.getWidth(), h, readOnly(0xB0374F47), 0x00374F47);
+                horizontalGradient(g, x, y, b.getWidth(), h, readOnly(0xB0246255), 0x00246255);
             }
-            ink = readOnly(current ? READ_ONLY_CURRENT_INK : READ_ONLY_INK);
+            ink = readOnly(current ? ACTIVE_INK : READ_ONLY_INK);
             secondaryInk = readOnly(READ_ONLY_INK);
         }
         if (compactBags()) {
@@ -466,10 +464,9 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         int left = x + px(6);
         float nameScale = 1.12f;
         if (bagWidth > px(110)) {
-            int numberInk = b.active && joined ? ACTIVE_INK : secondaryInk;
             int center = x + INDEX_WIDTH / 2 - 1;
             text(g, number, center - textWidth(number, nameScale) / 2, y + (h - lineHeight(nameScale)) / 2,
-                    INDEX_WIDTH - 4, nameScale, numberInk);
+                    INDEX_WIDTH - 4, nameScale, secondaryInk);
             left = x + INDEX_WIDTH + 4;
         }
         // Keep both focus corners clear of the number and the independent edit action.
@@ -484,7 +481,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         int statusHeight = deployed ? lineHeight(1f) + px(1) : 0;
         int top = y + (h - nameHeight - statusHeight) / 2;
         text(g, b.getMessage(), left, top, remaining, nameScale, ink);
-        if (deployed) text(g, label("deployed"), left, top + nameHeight + px(1), remaining, 1f, secondaryInk);
+        if (deployed) checkedLabel(g, label("deployed"), left, top + nameHeight + px(1), remaining);
     }
 
     private void drawSlot(GuiGraphics g, Button b, BackpackSlot slot) {
@@ -504,7 +501,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         float nameScale = w < px(75) ? 1f : 1.12f;
         Component role = slotLabel(slot);
         int roleY = Math.max(frame.top() + 3, y + padY);
-        int roleInk = current ? 0xFFE0FAED : MUTED;
+        int roleInk = current ? ACTIVE_INK : stack.isEmpty() ? MUTED : INFO;
         if (slot.isEquipmentSlot()) {
             boolean compact = w <= px(60);
             int iconW = compact ? Math.min(px(9), h / 3) : w / 4;
@@ -550,21 +547,21 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         BackpackEquipmentRenderer.renderCardIcon(g, stack, artX, artTop, w, artHeight, 68, labelBand);
         text(g, role, left, roleY, right - left, 1f, roleInk);
         if (typeW > 0) {
-            text(g, prefix, left, baselineBottom - lineHeight(1f), typeW, 1f, current ? JOINED_MINT : MUTED);
+            text(g, prefix, left, baselineBottom - lineHeight(1f), typeW, 1f, current ? MINT : MUTED);
         }
         if (stack.isEmpty() && !current) text(g, name, nameX, nameY, right - nameX, nameScale, MUTED);
         else itemName(g, name, nameX, nameY, right - nameX, nameScale, current);
     }
 
     private void drawEmptySlot(GuiGraphics g, int x, int y, boolean current) {
-        int ink = current ? JOINED_MINT : 0x987C9996;
+        int ink = current ? MINT : 0x98839CB5;
         LoadoutPlate.slotMark(g, x, y, 4, editing, ink);
     }
 
     private void drawRefit(GuiGraphics g, Button b) {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
         float light = actionFace(g, b, highlighted(b), LoadoutPlate.Tone.REFIT);
-        int iconInk = LoadoutFeedback.mix(light, 0xFFEDC080, AMBER);
+        int iconInk = LoadoutFeedback.mix(light, AMBER, 0xFFFFE3AE);
         int gap = REFIT_GAP - (refitSlotWidth - w) / 4;
         int iconX = x + gap, midY = y + h / 2;
         // Two adjustment sliders on the canvas pixel grid.
@@ -614,10 +611,10 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             Component count = Component.literal(String.format(Locale.ROOT, "%02d / %d",
                     data.getBackpackCount(), BackpackConfig.MAX_BACKPACKS));
             int w = textWidth(count, 1f);
-            text(g, count, bagRight - w, headingY, w, 1f, MUTED);
+            text(g, count, bagRight - w, headingY, w, 1f, INFO);
             int ruleY = headingY + lineHeight(1f) + px(4);
             int capacity = Math.round((bagRight - margin) * data.getBackpackCount() / (float) BackpackConfig.MAX_BACKPACKS);
-            if (capacity > 0) cutPlate(g, margin, ruleY - 1, capacity, 2, 0, 1, JOINED_MINT);
+            if (capacity > 0) cutPlate(g, margin, ruleY - 1, capacity, 2, 0, 1, INFO);
         }
         var bag = data.getBackpacks_MAP().get(bagId);
         if (bag != null) {

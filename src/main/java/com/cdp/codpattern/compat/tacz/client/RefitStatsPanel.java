@@ -37,8 +37,8 @@ final class RefitStatsPanel {
     private static final int GAP = 2;
     private static final int INSET = 7;
     private static final int SCROLLBAR_SPACE = 5;
-    private static final int GOOD = 0xFF8FD9BE;
-    private static final int BAD = 0xFFE8A093;
+    private static final int GOOD = BackpackUi.MINT;
+    private static final int BAD = 0xFFFF958D;
 
     record Row(Component title, Component value, double baseBar, double changeBar, int changeColor) {}
     private record Stat(Row row, boolean common, boolean changed) {}
@@ -306,8 +306,8 @@ final class RefitStatsPanel {
             int thumb = Math.min(height, Math.max(8, (int) ((double) height * height / (height + max))));
             int thumbY = y + (int) Math.round((height - thumb) * (double) offset / max);
             int right = x + width;
-            g.fill(right - 1, y, right, bottom, 0x66394F50);
-            g.fill(right - 1, thumbY, right, thumbY + thumb, 0xFF87B8AF);
+            g.fill(right - 1, y, right, bottom, 0x663A4856);
+            g.fill(right - 1, thumbY, right, thumbY + thumb, BackpackUi.INFO);
         }
     }
 
@@ -338,8 +338,8 @@ final class RefitStatsPanel {
         if (w <= 0 || h <= 0) return;
         // Keep the text legible over a close-up while the backing fades into the stage.
         int feather = Math.min(INSET, w / 2);
-        BackpackUi.horizontalGradient(g, x, y, feather, h, 0x00112025, 0xEB112025);
-        BackpackUi.horizontalGradient(g, x + feather, y, w - feather, h, 0xEB112025, 0x80112025);
+        BackpackUi.horizontalGradient(g, x, y, feather, h, 0x00111720, 0xEB111720);
+        BackpackUi.horizontalGradient(g, x + feather, y, w - feather, h, 0xEB111720, 0x80111720);
     }
 
     private static void drawBar(GuiGraphics g, Row row, int left, int right, int y) {
@@ -347,8 +347,8 @@ final class RefitStatsPanel {
         double base = Mth.clamp(row.baseBar(), 0, 1);
         int baseline = left + (int) Math.round((right - left) * base);
         int current = left + (int) Math.round((right - left) * Mth.clamp(row.baseBar() + row.changeBar(), 0, 1));
-        g.fill(left, y, right, y + 2, 0xFF455B5D);
-        if (baseline > left) BackpackUi.horizontalGradient(g, left, y, baseline - left, 2, 0xFF82B4AC, 0xFFB0E0CB);
+        g.fill(left, y, right, y + 2, 0xFF3A4856);
+        if (baseline > left) BackpackUi.horizontalGradient(g, left, y, baseline - left, 2, 0xFF6B98D8, 0xFF9BD9FF);
         if (current != baseline) g.fill(Math.min(current, baseline), y, Math.max(current, baseline), y + 2, row.changeColor());
     }
 }

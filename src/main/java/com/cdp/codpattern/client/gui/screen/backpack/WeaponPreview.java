@@ -71,9 +71,9 @@ public final class WeaponPreview {
                 int bleedX = Mth.ceil(viewport.width() * (1f - LoadoutScale.FACTOR));
                 int bleedY = Mth.ceil(viewport.height() * (1f - LoadoutScale.FACTOR));
                 int seam = caption.top() - 8;
-                g.fillGradient(-bleedX, seam - 92, viewport.width() + bleedX, seam, 0x000C171C, 0xB80C171C);
+                g.fillGradient(-bleedX, seam - 92, viewport.width() + bleedX, seam, 0x000E1117, 0xB80E1117);
                 g.fillGradient(-bleedX, seam, viewport.width() + bleedX, viewport.height() + bleedY,
-                        0xB80C171C, 0xEF0C171C);
+                        0xB80E1117, 0xEF0E1117);
                 BackpackUi.caption(g, slot, stack, caption.left(), caption.top(), caption.width(), true);
             } finally {
                 g.flush();

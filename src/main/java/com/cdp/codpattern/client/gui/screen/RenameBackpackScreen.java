@@ -68,7 +68,7 @@ public class RenameBackpackScreen extends Screen {
                 Component.translatable("screen.codpattern.common.cancel"),
                 btn -> onClose(),
                 BackpackUi.INK,
-                BackpackUi.JOINED_MINT
+                BackpackUi.INFO
         );
 
         addRenderableWidget(confirmButton);
@@ -97,7 +97,7 @@ public class RenameBackpackScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         // Repaint the native border without changing EditBox text insets, selection or cursor placement.
         graphics.renderOutline(nameBox.getX() - 1, nameBox.getY() - 1, nameBox.getWidth() + 2, nameBox.getHeight() + 2,
-                nameBox.isFocused() ? BackpackUi.JOINED_MINT : 0xFF526E6C);
+                nameBox.isFocused() ? BackpackUi.MINT : 0xFF53677D);
     }
 
     private void drawLine(GuiGraphics graphics, Component line, int y, int ink) {

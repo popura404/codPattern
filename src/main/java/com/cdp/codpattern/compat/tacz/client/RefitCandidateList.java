@@ -286,9 +286,9 @@ final class RefitCandidateList {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mx, int my, float partialTick) {
-            g.fill(getX(), top, getX() + width, bottom, 0xA537474A);
+            g.fill(getX(), top, getX() + width, bottom, 0xA53A4856);
             g.fill(getX(), thumbY(), getX() + width, thumbY() + thumbHeight(),
-                    isHoveredOrFocused() ? BackpackUi.INK : BackpackUi.ACCENT);
+                    isHoveredOrFocused() ? BackpackUi.INK : BackpackUi.INFO);
         }
 
         @Override

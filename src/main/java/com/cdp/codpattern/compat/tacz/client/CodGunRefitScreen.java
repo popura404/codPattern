@@ -215,7 +215,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
         int spare = w - iconWidth - BackpackUi.textWidth(button.getMessage(), textScale);
         int gap = Mth.clamp(spare / 3, 1, 4 * step);
         int iconX = x + Math.max(1, (spare - gap) / 2);
-        int ink = LoadoutFeedback.mix(light, BackpackUi.JOINED_MINT, BackpackUi.INK);
+        int ink = LoadoutFeedback.mix(light, BackpackUi.INFO, BackpackUi.INK);
         for (int i = -2; i <= 2; i++) {
             int dy = (detailed ? 1 - Math.abs(i) : Math.abs(i) - 1) * step;
             int dx = (i + 2) * step;
@@ -228,7 +228,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
 
     private void paintSlotHeader(GuiGraphics g, Button b, AttachmentType type) {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
-        int ink = highlighted(b) ? BackpackUi.ACCENT : BackpackUi.MUTED;
+        int ink = highlighted(b) ? BackpackUi.INFO : BackpackUi.MUTED;
         int mid = y + h / 2;
         for (int i = 0; i < 4; i++) {
             g.fill(x + i, mid - i, x + i + 1, mid - i + 1, ink);
@@ -355,7 +355,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
             var slider = sliders.get(i);
             var label = Component.translatable(i == 0 ? "screen.codpattern.refit.hue" : "screen.codpattern.refit.saturation");
             int w = Math.min(slider.getX() - margin, BackpackUi.textWidth(label, .85f) + 5);
-            g.fill(slider.getX() - w - 3, slider.getY(), slider.getX(), slider.getY() + slider.getHeight(), 0xEB213033);
+            g.fill(slider.getX() - w - 3, slider.getY(), slider.getX(), slider.getY() + slider.getHeight(), 0xEB232C39);
             BackpackUi.text(g, label, slider.getX() - w, slider.getY() + 4, w, .85f, BackpackUi.INK);
         }
 

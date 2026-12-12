@@ -21,7 +21,7 @@ import java.util.Locale;
 final class RefitSlotPainter {
     private static final int SIDE_INSET = 7;
     private static final int ICON_GAP = 6;
-    private static final int MUTED_INK = 0xFF879793;
+    private static final int MUTED_INK = 0xFF8A97A7;
 
     private RefitSlotPainter() {}
 
