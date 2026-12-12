@@ -5,6 +5,7 @@ import com.cdp.codpattern.client.ClientTdmState;
 import com.cdp.codpattern.client.DamageDirectionClient;
 import com.cdp.codpattern.client.TdmCombatMarkerTracker;
 import com.cdp.codpattern.client.gui.minimap.MinimapOverlay;
+import com.cdp.codpattern.client.gui.minimap.TdmMinimap;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -23,6 +24,7 @@ public class ClientTickHandler {
             ClientTdmState.clientTick();
             DamageDirectionClient.clientTick();
             TdmCombatMarkerTracker.INSTANCE.clientTick();
+            TdmMinimap.tick();
             MinimapOverlay.tick();
         }
     }

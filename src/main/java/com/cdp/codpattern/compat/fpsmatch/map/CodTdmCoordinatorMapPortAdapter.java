@@ -2,6 +2,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.tdm.service.TeamBalanceService;
 import com.cdp.codpattern.app.tdm.service.TeamPlayerSnapshotService;
+import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -26,6 +27,7 @@ final record CodTdmCoordinatorMapPortAdapter(
         Consumer<UUID> removePlayerByIdAction,
         Supplier<String> gameTypeSupplier,
         Supplier<ServerLevel> serverLevelSupplier,
+        Supplier<AreaData> mapAreaSupplier,
         Supplier<List<ServerPlayer>> joinedPlayersSupplier,
         Supplier<List<ServerPlayer>> spectatorPlayersSupplier,
         Supplier<List<String>> missingSpawnTeamsSupplier,
@@ -88,6 +90,11 @@ final record CodTdmCoordinatorMapPortAdapter(
     @Override
     public ServerLevel serverLevel() {
         return serverLevelSupplier.get();
+    }
+
+    @Override
+    public AreaData mapArea() {
+        return mapAreaSupplier.get();
     }
 
     @Override

@@ -203,7 +203,9 @@ FTL 与 TDM 正式对局中，准星外围的深红色弧线标出此次扣血�
 
 ### 4.6 玩法模组接入小地图（CDP 0.9.10b 起）
 
-小地图默认关闭。玩法模组在**客户端主线程**使用 `com.cdp.codpattern.client.gui.minimap` 包的 `MinimapClient` 和 `MinimapData`。服务端决定何时显示的玩法，可以在现有玩法状态包的客户端处理器里调用。示例中的 `source` 是附属自己的 `ResourceLocation`，`roomKey` 和 `dimension` 来自该次玩法事件。
+内置冲锋团队竞技和战术团队竞技在 `PLAYING` 阶段自动开启小地图。服务端随阶段包同步赛场维度与水平边界，客户端在当前房间和维度一致时显示地形。对局结束或退房时关闭。基础地图不依赖连杀附属，雷达标记由附属单独提供。
+
+其他玩法默认关闭。玩法模组在**客户端主线程**使用 `com.cdp.codpattern.client.gui.minimap` 包的 `MinimapClient` 和 `MinimapData`。服务端决定何时显示的玩法，可以在现有玩法状态包的客户端处理器里调用。示例中的 `source` 是附属自己的 `ResourceLocation`，`roomKey` 和 `dimension` 来自该次玩法事件。
 
 ```java
 MinimapClient.currentSession()

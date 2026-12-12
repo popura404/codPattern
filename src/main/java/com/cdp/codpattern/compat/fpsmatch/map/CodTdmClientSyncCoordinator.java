@@ -1,6 +1,7 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.model.MinimapArea;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.runtime.roster.RoomRosterSyncCoordinator;
@@ -36,6 +37,7 @@ final class CodTdmClientSyncCoordinator {
     private final IntSupplier phaseTimerSupplier;
     private final IntSupplier gameTimeTicksSupplier;
     private final Supplier<Map<String, Integer>> teamScoresSupplier;
+    private final Supplier<MinimapArea> minimapArea;
     private final RoomRosterSyncCoordinator<ServerPlayer> rosterCoordinator;
     private Map<String, List<PlayerInfo>> settlementRoster;
 
@@ -44,13 +46,15 @@ final class CodTdmClientSyncCoordinator {
             Supplier<TdmGamePhase> phaseSupplier,
             IntSupplier phaseTimerSupplier,
             IntSupplier gameTimeTicksSupplier,
-            Supplier<Map<String, Integer>> teamScoresSupplier
+            Supplier<Map<String, Integer>> teamScoresSupplier,
+            Supplier<MinimapArea> minimapArea
     ) {
         this.port = port;
         this.phaseSupplier = phaseSupplier;
         this.phaseTimerSupplier = phaseTimerSupplier;
         this.gameTimeTicksSupplier = gameTimeTicksSupplier;
         this.teamScoresSupplier = teamScoresSupplier;
+        this.minimapArea = minimapArea;
         this.rosterCoordinator = new RoomRosterSyncCoordinator<>(
                 new TdmRosterSource(),
                 new TdmRosterPublisher(),
@@ -75,7 +79,8 @@ final class CodTdmClientSyncCoordinator {
                 ModeCapability.READY_STATE, waiting,
                 ModeCapability.START_VOTE, waiting,
                 ModeCapability.END_VOTE, phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING));
-        GamePhasePacket phasePacket = new GamePhasePacket(roomView);
+        GamePhasePacket phasePacket = new GamePhasePacket(roomView,
+                phase == TdmGamePhase.PLAYING ? minimapArea.get() : null);
         ScoreUpdatePacket scorePacket = new ScoreUpdatePacket(teamScores, gameTimeTicks);
         CombatMarkerConfigPacket markerConfigPacket = new CombatMarkerConfigPacket(
                 config.getMarkerFocusHalfAngleDegrees(),

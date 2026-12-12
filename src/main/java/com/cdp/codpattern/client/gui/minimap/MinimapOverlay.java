@@ -19,7 +19,10 @@ import net.minecraftforge.client.gui.overlay.ForgeGui;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
 
 public final class MinimapOverlay {
     private static final int FRAME = 0xBE758887;
@@ -108,16 +111,20 @@ public final class MinimapOverlay {
         }
     }
 
-    private record Contact(MinimapData.Marker marker, int color) {}
+    record Contact(MinimapData.Marker marker, int color) {}
 
-    private static void drawMarkers(GuiGraphics graphics, MinimapData.Arena arena, MinimapProjection projection,
-                                    float rotation, long tick, float partialTick) {
+    static List<Contact> contacts(MinimapData.Arena arena, Collection<MinimapData.Layer> layers,
+                                  long tick, float partialTick) {
         var contacts = new ArrayList<Contact>();
-        for (var layer : MinimapClient.layers()) {
+        // A legacy radar and a mode can publish the same objective independently.
+        var objectives = layers.size() > 1 ? new HashSet<MinimapData.Marker>() : null;
+        for (var layer : layers) {
             float progress = layer.scan() == null ? -1 : layer.scan().progress(tick, partialTick);
             for (var marker : layer.markers()) {
                 if (marker.x() < arena.minX() || marker.x() >= arena.maxX()
                         || marker.z() < arena.minZ() || marker.z() >= arena.maxZ()) continue;
+                if (objectives != null && MinimapData.OBJECTIVE.equals(marker.type()) && !marker.style().scanContact()
+                        && !objectives.add(marker)) continue;
                 int color = marker.style().color();
                 if (marker.style().scanContact()) {
                     if (progress < 0) continue;
@@ -128,7 +135,12 @@ public final class MinimapOverlay {
             }
         }
         contacts.sort(Comparator.comparingInt(contact -> contact.marker().style().order()));
-        for (var contact : contacts) {
+        return contacts;
+    }
+
+    private static void drawMarkers(GuiGraphics graphics, MinimapData.Arena arena, MinimapProjection projection,
+                                    float rotation, long tick, float partialTick) {
+        for (var contact : contacts(arena, MinimapClient.layers(), tick, partialTick)) {
             var marker = contact.marker();
             var style = marker.style();
             float angle = style.rotatesWithWorld() ? rotation + marker.yaw() + 180f : marker.yaw();
@@ -153,7 +165,8 @@ public final class MinimapOverlay {
     private static void drawDefaultMarker(GuiGraphics graphics, MinimapData.Marker marker, int color) {
         var type = marker.type();
         if (type.equals(MinimapData.OBJECTIVE)) {
-            graphics.fill(-4, -5, 5, 5, 0xD1192327);
+            int halfWidth = Math.max(4, Minecraft.getInstance().font.width(marker.label()) / 2 + 1);
+            graphics.fill(-halfWidth, -5, halfWidth + 1, 5, 0xD1192327);
         } else if (type.equals(MinimapData.ALLY)) {
             arrow(graphics, color);
         } else if (type.equals(MinimapData.ENEMY) || type.equals(MinimapData.TRACKED)) {

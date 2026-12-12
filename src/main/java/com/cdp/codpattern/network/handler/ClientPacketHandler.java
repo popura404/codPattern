@@ -5,11 +5,13 @@ import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.app.match.model.ModeObjectState;
+import com.cdp.codpattern.app.match.model.MinimapArea;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.ClientModeObjectState;
 import com.cdp.codpattern.client.ClientModeRuntimeState;
 import com.cdp.codpattern.client.TdmCombatMarkerTracker;
+import com.cdp.codpattern.client.gui.minimap.TdmMinimap;
 import com.cdp.codpattern.client.gui.screen.BackpackMenuScreen;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackCanvasScreen;
 import com.cdp.codpattern.client.gui.screen.ModeRoomScreen;
@@ -237,6 +239,10 @@ public class ClientPacketHandler {
     }
 
     public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
+        handleGamePhase(phase, remainingTicks, roomView, null);
+    }
+
+    public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, MinimapArea minimap) {
         Minecraft minecraft = Minecraft.getInstance();
         applyRoomPacket(minecraft, () -> {
             if (roomView != null) {
@@ -255,6 +261,7 @@ public class ClientPacketHandler {
                 }
             }
             ClientMatchState.updatePhase(phase, remainingTicks);
+            TdmMinimap.update(roomView, minimap);
         });
     }
 

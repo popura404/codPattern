@@ -40,6 +40,7 @@ final class CodTdmMapComponentsAssembler {
                 playerId -> map.getMapTeams().removePlayer(playerId),
                 map::getGameType,
                 map::getServerLevel,
+                map::getMapArea,
                 () -> CodTdmMapTeamViews.joinedPlayers(map),
                 () -> CodTdmMapTeamViews.spectatorPlayers(map),
                 () -> CodTdmMapTeamViews.randomizeAllTeamSpawnsAndCollectMissingTeams(map),

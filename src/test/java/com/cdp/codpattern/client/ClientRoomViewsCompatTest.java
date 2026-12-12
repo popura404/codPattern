@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client;
 
+import com.cdp.codpattern.app.match.model.MinimapArea;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.app.match.model.RoomViewFrame;
@@ -12,6 +13,8 @@ import com.cdp.codpattern.network.match.GamePhasePacket;
 import com.cdp.codpattern.network.match.ScoreUpdatePacket;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.AABB;
 
 import java.util.UUID;
 import java.util.Map;
@@ -58,6 +61,7 @@ public final class ClientRoomViewsCompatTest {
             require(ClientRoomViews.accept(new RoomViewFrame(rematch, 23), "presentation"), "rematch view is active");
             checkOptionalWireTails(new RoomViewFrame(rematch, 24));
             checkPhaseActionsWire(new RoomViewFrame(rematch, 25));
+            checkMinimapWire(new RoomViewFrame(a, 26));
 
             var foreign = new RoomViewContext(UUID.randomUUID(), a.room(), a.generation(), a.membership());
             require(!ClientRoomViews.change(rematch, foreign, 24), "server message for a different viewer");
@@ -209,6 +213,32 @@ public final class ClientRoomViewsCompatTest {
 
     private static void require(boolean condition, String detail) {
         if (!condition) throw new AssertionError(detail);
+    }
+
+    private static void checkMinimapWire(RoomViewFrame frame) {
+        var wire = new FriendlyByteBuf(Unpooled.buffer());
+        var area = MinimapArea.fromBlockBounds(ResourceLocation.fromNamespaceAndPath("fixture", "city"),
+                new AABB(-22, 0, -10, 23, 72, 11));
+        try {
+            for (var actions : List.of(Map.of(ModeCapability.END_VOTE, true), Map.<ModeCapability, Boolean>of())) {
+                wire.clear();
+                wire.writeUtf("PLAYING").writeInt(41);
+                wire.writeNullable(frame, (buf, value) -> value.write(buf));
+                wire.writeMap(actions, FriendlyByteBuf::writeEnum, FriendlyByteBuf::writeBoolean);
+                area.write(wire);
+                var packet = GamePhasePacket.decode(wire);
+                require(!wire.isReadable(), "phase did not consume minimap data");
+                wire.clear();
+                packet.encode(wire);
+                require("PLAYING".equals(wire.readUtf()) && wire.readInt() == 41
+                                && frame.equals(wire.readNullable(RoomViewFrame::read))
+                                && actions.equals(wire.readMap(buf -> buf.readEnum(ModeCapability.class), FriendlyByteBuf::readBoolean)),
+                        "minimap broke previous phase reader");
+                require(area.equals(MinimapArea.read(wire)) && !wire.isReadable(), "phase lost minimap bounds");
+            }
+        } finally {
+            wire.release();
+        }
     }
 
     private static void checkPhaseActionsWire(RoomViewFrame frame) {
