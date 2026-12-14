@@ -8,6 +8,7 @@ import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponPreview;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.tacz.guns.api.client.gameplay.IClientPlayerGunOperator;
+import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.attachment.AttachmentType;
 import com.tacz.guns.client.animation.screen.RefitTransform;
 import com.tacz.guns.client.gui.GunRefitScreen;
@@ -62,9 +63,27 @@ public class CodGunRefitScreen extends GunRefitScreen {
     private long expandedAt;
     private int refreshTicks;
     private List<RefitStatsPanel.Row> statsRows = List.of();
-    @Nullable private ItemStack previewCandidate;
-    private ItemStack comparedGun = ItemStack.EMPTY;
+    @Nullable private CandidatePreview preview;
     private boolean keyboardNavigation;
+
+    /** The model and the comparison panel share one projection, never the live inventory stacks. */
+    private record CandidatePreview(ItemStack candidate, ItemStack original, ItemStack model) {
+        @Nullable
+        static CandidatePreview create(ItemStack gun, AttachmentType type, @Nullable ItemStack candidate) {
+            // A null candidate is outside the list. EMPTY is the explicit "no attachment" row.
+            if (candidate == null || type == AttachmentType.NONE) return null;
+            var item = IGun.getIGunOrNull(gun);
+            if (item == null) return null;
+            ItemStack original = gun.copy();
+            if (ItemStack.isSameItemSameTags(item.getAttachment(original, type), candidate)) {
+                return new CandidatePreview(candidate, original, original);
+            }
+            ItemStack model = original.copy();
+            if (candidate.isEmpty()) item.unloadAttachment(model, type);
+            else item.installAttachment(model, candidate.copy());
+            return new CandidatePreview(candidate, original, model);
+        }
+    }
 
     public CodGunRefitScreen() {
         this(null);
@@ -88,7 +107,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
     public void init() {
         weaponPreview = WeaponPreview.nativeView(weaponSlot, weaponPreview);
         AttachmentType type = RefitTransform.getCurrentTransformType();
-        previewCandidate = null;
+        preview = null;
         candidateList.begin(type);
         // TaCZ supplies the installation callback and the exact session inventory it reads.
         super.init();
@@ -129,8 +148,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
         var nativeUnloads = widgets(RefitUnloadButton.class);
         var unload = nativeUnloads.stream().filter(button -> button.active && button.visible).findFirst().orElse(null);
         nativeUnloads.forEach(this::removeWidget);
-        candidateList.layout(cardColumn, listY, backBounds.top() - GAP, rowHeight,
-                minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem(), unload);
+        candidateList.layout(cardColumn, listY, backBounds.top() - GAP, rowHeight, currentGun(), unload);
         for (var button : widgets(FlatColorButton.class)) {
             if (button.getMessage().equals(Component.translatable("gui.tacz.gun_refit.property_diagrams.show"))
                     || button.getMessage().equals(Component.translatable("gui.tacz.gun_refit.property_diagrams.hide"))
@@ -248,15 +266,27 @@ public class CodGunRefitScreen extends GunRefitScreen {
     @Override
     public void tick() {
         super.tick();
-        if (++refreshTicks % 5 == 0 && (previewCandidate == null || minecraft.player == null
-                || !ItemStack.matches(comparedGun, minecraft.player.getMainHandItem()))) refreshStats();
+        if (++refreshTicks % 5 == 0 && (preview == null || !ItemStack.matches(preview.original(), currentGun()))) {
+            refreshPreview(preview == null ? null : preview.candidate());
+        }
+    }
+
+    private ItemStack currentGun() {
+        return minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem();
+    }
+
+    private void refreshPreview(@Nullable ItemStack candidate) {
+        preview = CandidatePreview.create(currentGun(), RefitTransform.getCurrentTransformType(), candidate);
+        refreshStats();
     }
 
     private void refreshStats() {
-        ItemStack gun = minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem();
-        statsRows = RefitStatsPanel.rows(gun, detailed, RefitTransform.getCurrentTransformType(), previewCandidate);
-        comparedGun = previewCandidate == null ? ItemStack.EMPTY : gun.copy();
-        if (previewCandidate == null) statsScroll = Math.min(statsScroll, RefitStatsPanel.maxScroll(statsRows, statsWidth, statsHeight));
+        if (preview != null) {
+            statsRows = RefitStatsPanel.rows(preview.original(), detailed, preview.model());
+        } else {
+            statsRows = RefitStatsPanel.rows(currentGun(), detailed, null);
+            statsScroll = Math.min(statsScroll, RefitStatsPanel.maxScroll(statsRows, statsWidth, statsHeight));
+        }
     }
 
     @Override
@@ -333,22 +363,24 @@ public class CodGunRefitScreen extends GunRefitScreen {
         }
     }
 
-    private void renderContent(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        ItemStack gun = minecraft.player == null ? ItemStack.EMPTY : minecraft.player.getMainHandItem();
-        weaponPreview.render(g, gun, camera.sample(gun));
-        BackpackUi.title(g, margin, headerY, listWidth, TITLE, titleScale);
-        if (RefitTransform.getCurrentTransformType() == AttachmentType.NONE) {
-            BackpackUi.heading(g, Component.translatable("screen.codpattern.refit.slots"), margin, headingY, listWidth);
-        }
+    private ItemStack modelForFrame(int mouseX, int mouseY) {
         ItemStack hovered = candidateList.hoveredCandidate(mouseX, mouseY);
         if (keyboardNavigation && children().contains(getFocused())) {
             hovered = null;
             if (getFocused() instanceof RefitCandidateList.Row row) hovered = row.stack;
             else if (getFocused() instanceof RefitCandidateList.NoAttachmentRow) hovered = ItemStack.EMPTY;
         }
-        if (previewCandidate != hovered) {
-            previewCandidate = hovered;
-            refreshStats();
+        // Rows keep stable stack references until the screen rebuilds, even while scrolling.
+        if (hovered != (preview == null ? null : preview.candidate())) refreshPreview(hovered);
+        return preview == null ? currentGun() : preview.model();
+    }
+
+    private void renderContent(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        ItemStack model = modelForFrame(mouseX, mouseY);
+        weaponPreview.render(g, model, camera.sample(model));
+        BackpackUi.title(g, margin, headerY, listWidth, TITLE, titleScale);
+        if (RefitTransform.getCurrentTransformType() == AttachmentType.NONE) {
+            BackpackUi.heading(g, Component.translatable("screen.codpattern.refit.slots"), margin, headingY, listWidth);
         }
         drawStats(g);
         for (int i = 0; i < sliders.size(); i++) {
@@ -363,7 +395,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
         for (Renderable child : renderables) {
             if (child instanceof AbstractWidget w && !w.visible) continue;
             if (child instanceof GunAttachmentSlot slot) {
-                RefitSlotPainter.category(g, slot, gun, rowHeight, slot.isMouseOver(mouseX, mouseY));
+                RefitSlotPainter.category(g, slot, model, rowHeight, slot.isMouseOver(mouseX, mouseY));
             } else if (child instanceof AbstractWidget w && actions.containsKey(w)) {
                 paintAction(g, w, mouseX, mouseY);
             } else {
@@ -383,7 +415,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
         if (offset > 0) LoadoutScale.scissor(g, statsX, statsY, statsX + statsWidth, statsY + statsHeight);
         try {
             RefitStatsPanel.render(g, statsRows, statsX, statsY + offset, statsWidth, statsHeight,
-                    previewCandidate == null ? statsScroll : 0);
+                    preview == null ? statsScroll : 0);
         } finally {
             if (offset > 0) g.disableScissor();
         }

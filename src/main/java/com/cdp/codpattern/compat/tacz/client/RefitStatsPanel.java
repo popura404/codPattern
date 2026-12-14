@@ -6,7 +6,6 @@ import com.tacz.guns.api.GunProperties;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.item.IGun;
-import com.tacz.guns.api.item.attachment.AttachmentType;
 import com.tacz.guns.api.modifier.IAttachmentModifier.DiagramsData;
 import com.tacz.guns.resource.modifier.AttachmentCacheProperty;
 import com.tacz.guns.resource.modifier.AttachmentPropertyManager;
@@ -46,21 +45,14 @@ final class RefitStatsPanel {
 
     private RefitStatsPanel() {}
 
-    static List<Row> rows(ItemStack gun, boolean detailed, AttachmentType slot, @Nullable ItemStack candidate) {
-        IGun item = IGun.getIGunOrNull(gun);
+    static List<Row> rows(ItemStack current, boolean detailed, @Nullable ItemStack previewModel) {
+        IGun item = IGun.getIGunOrNull(current);
         if (item == null) return List.of();
-        var index = TimelessAPI.getCommonGunIndex(item.getGunId(gun)).orElse(null);
+        var index = TimelessAPI.getCommonGunIndex(item.getGunId(current)).orElse(null);
         if (index == null) return List.of();
         GunData data = index.getGunData();
-        boolean comparing = candidate != null && slot != AttachmentType.NONE;
-        // Run both sides of a hover comparison through the same TaCZ calculation, on private stacks.
-        ItemStack current = comparing ? gun.copy() : gun;
-        ItemStack preview = current;
-        if (comparing && !ItemStack.isSameItemSameTags(item.getAttachment(current, slot), candidate)) {
-            preview = current.copy();
-            if (candidate.isEmpty()) item.unloadAttachment(preview, slot);
-            else item.installAttachment(preview, candidate.copy());
-        }
+        boolean comparing = previewModel != null;
+        ItemStack preview = comparing ? previewModel : current;
         AttachmentCacheProperty before = properties(current, data);
         AttachmentCacheProperty after = preview == current ? before : properties(preview, data);
 

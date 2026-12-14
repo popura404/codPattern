@@ -189,6 +189,12 @@ final class LargeCatalogProbe {
                     }
                 }
                 if (value(screen, "scroll") != 0) throw new AssertionError("Reopened scope list did not start at the top");
+                var next = RefitScreenProbe.visibleCandidates(screen).get(1);
+                var none = RefitScreenProbe.verifyNoAttachment(screen, false);
+                verifyPreview(screen, next.getX() + 2, next.getY() + 2, RefitScreenProbe.candidate(next));
+                verifyPreview(screen, none.getX() + 2, none.getY() + 2, ItemStack.EMPTY);
+                verifyPreview(screen, none.getX() - 1, none.getY() + 2, null);
+                ClientProbeMod.evidence("temporaryModelPreview", true);
                 // Use the real scrollbar thumb to traverse the 1,057-entry directory.
                 var scrollbar = screen.children().stream().filter(AbstractWidget.class::isInstance)
                         .map(AbstractWidget.class::cast)
@@ -262,6 +268,8 @@ final class LargeCatalogProbe {
                 }
                 ClientProbeMod.evidence("categoryScrollPixels", List.of(finalScroll, 0, 0));
                 ClientProbeMod.evidence("keyboardHomeEnd", true);
+                // Home focuses the empty row even when the pointer is outside the list.
+                verifyPreview(screen, 0, 0, ItemStack.EMPTY);
                 RefitScreenProbe.pressNoAttachment(screen, AttachmentType.SCOPE, false);
                 RefitScreenProbe.expected.put(AttachmentType.SCOPE, "");
                 step = 9;
@@ -294,6 +302,23 @@ final class LargeCatalogProbe {
             }
             case 13 -> ClientProbeMod.finish(true, "large_catalog_end", null);
             default -> throw new AssertionError("Unknown large-directory phase " + step);
+        }
+    }
+
+    private static void verifyPreview(Screen screen, int x, int y, ItemStack expected) throws Exception {
+        var player = Minecraft.getInstance().player;
+        var before = player.getMainHandItem().copy();
+        var method = screen.getClass().getDeclaredMethod("modelForFrame", int.class, int.class);
+        method.setAccessible(true);
+        var model = (ItemStack) method.invoke(screen, x, y);
+        if (expected == null) {
+            if (!ItemStack.matches(before, model)) throw new AssertionError("Pointer exit left the preview active");
+        } else {
+            var actual = IGun.getIGunOrNull(model).getAttachment(model, AttachmentType.SCOPE);
+            if (!ItemStack.matches(expected, actual)) throw new AssertionError("Model did not preview the exact candidate");
+        }
+        if (!ItemStack.matches(before, player.getMainHandItem()) || !RefitScreenProbe.acknowledged()) {
+            throw new AssertionError("Preview changed the working stack or sent an operation");
         }
     }
 
