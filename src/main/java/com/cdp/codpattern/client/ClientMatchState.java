@@ -34,6 +34,10 @@ public final class ClientMatchState {
         STORE.updatePhase(phase, time);
     }
 
+    public static void updatePhase(String phase, int time, String forcedWinnerTeam) {
+        STORE.updatePhase(phase, time, forcedWinnerTeam);
+    }
+
     public static void updateScore(int t1, int t2, int time) {
         STORE.updateScore(t1, t2, time);
     }

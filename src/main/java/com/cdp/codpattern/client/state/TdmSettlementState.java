@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.state;
 
+import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.app.tdm.service.TdmSettlementTiming;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 
@@ -12,6 +13,7 @@ import java.util.UUID;
 public final class TdmSettlementState {
     private final int kortacScore;
     private final int specgruScore;
+    private final String winningTeam;
     private final Map<String, List<PlayerInfo>> rosters;
     private final Map<UUID, String> teamByPlayer = new HashMap<>();
     private long startNanos;
@@ -20,8 +22,15 @@ public final class TdmSettlementState {
 
     TdmSettlementState(int kortacScore, int specgruScore, Map<String, List<PlayerInfo>> players,
                        int remainingTicks, long nowNanos) {
+        this(kortacScore, specgruScore, players, remainingTicks, nowNanos, "");
+    }
+
+    TdmSettlementState(int kortacScore, int specgruScore, Map<String, List<PlayerInfo>> players,
+                       int remainingTicks, long nowNanos, String forcedWinnerTeam) {
         this.kortacScore = kortacScore;
         this.specgruScore = specgruScore;
+        this.winningTeam = TdmTeamNames.isPlayableTeam(forcedWinnerTeam)
+                ? forcedWinnerTeam : winnerFromScores(kortacScore, specgruScore);
         Map<String, List<PlayerInfo>> snapshot = new HashMap<>();
         players.forEach((team, members) -> {
             snapshot.put(team, List.copyOf(members));
@@ -43,6 +52,16 @@ public final class TdmSettlementState {
 
     public int specgruScore() {
         return specgruScore;
+    }
+
+    /** Empty only for a draw. The winning team can have fewer points. */
+    public String winningTeam() {
+        return winningTeam;
+    }
+
+    public static String winnerFromScores(int kortacScore, int specgruScore) {
+        if (kortacScore == specgruScore) return "";
+        return kortacScore > specgruScore ? TdmTeamNames.KORTAC : TdmTeamNames.SPECGRU;
     }
 
     public String teamOf(UUID player) {

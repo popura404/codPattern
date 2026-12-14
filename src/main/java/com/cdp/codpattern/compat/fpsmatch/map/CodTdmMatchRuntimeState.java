@@ -10,6 +10,7 @@ final class CodTdmMatchRuntimeState {
     private int phaseTimer = 0;
     private int gameTimeTicks = 0;
     private final Map<String, Integer> teamScores = new HashMap<>();
+    private String forcedWinnerTeam = "";
     private long playingStartEpochMillis = 0L;
     private boolean resultExported = false;
 
@@ -49,6 +50,14 @@ final class CodTdmMatchRuntimeState {
         return new HashMap<>(teamScores);
     }
 
+    String forcedWinnerTeam() {
+        return forcedWinnerTeam;
+    }
+
+    void setForcedWinnerTeam(String team) {
+        forcedWinnerTeam = team;
+    }
+
     long playingStartEpochMillis() {
         return playingStartEpochMillis;
     }
@@ -71,6 +80,7 @@ final class CodTdmMatchRuntimeState {
         phaseTimer = 0;
         gameTimeTicks = 0;
         teamScores.clear();
+        forcedWinnerTeam = "";
         playingStartEpochMillis = 0L;
         resultExported = false;
     }

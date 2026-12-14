@@ -64,8 +64,8 @@ final record CodTdmMapLifecycleRuntime(
         transitionToCountdown();
     }
 
-    void transitionToEnded() {
-        phaseRuntime.transitionToPhase(TdmGamePhase.ENDED);
+    void transitionToEnded(String forcedWinnerTeam) {
+        phaseRuntime.transitionToEnded(forcedWinnerTeam);
     }
 
     boolean hasReachedVictoryGoal() {

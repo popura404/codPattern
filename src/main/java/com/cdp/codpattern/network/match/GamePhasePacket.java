@@ -4,6 +4,7 @@ import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.service.ServerRoomViews;
 import com.cdp.codpattern.app.tdm.model.TdmScoreGoal;
+import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.network.handler.ClientPacketBridge;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
@@ -18,6 +19,7 @@ public class GamePhasePacket extends RoomViewPacket {
     private final int remainingTicks;
     private final Map<ModeCapability, Boolean> actions;
     private final int scoreLimit;
+    private final String forcedWinnerTeam;
 
     public GamePhasePacket(String phase, int remainingTicks) {
         captureOrigin();
@@ -25,6 +27,7 @@ public class GamePhasePacket extends RoomViewPacket {
         this.remainingTicks = remainingTicks;
         this.actions = Map.of();
         this.scoreLimit = 0;
+        this.forcedWinnerTeam = "";
     }
 
     /** Carry the built-in room controls with the phase that governs them, independently of vote dialogs. */
@@ -33,9 +36,14 @@ public class GamePhasePacket extends RoomViewPacket {
     }
 
     public GamePhasePacket(ModeRuntimeStateSnapshot roomView, int scoreLimit) {
+        this(roomView, scoreLimit, "");
+    }
+
+    public GamePhasePacket(ModeRuntimeStateSnapshot roomView, int scoreLimit, String forcedWinnerTeam) {
         useOrigin(ServerRoomViews.snapshotOrigin(roomView));
         this.scoreLimit = Math.max(0, scoreLimit);
         this.phase = roomView.phaseKey();
+        this.forcedWinnerTeam = settlementWinner(phase, forcedWinnerTeam);
         this.remainingTicks = roomView.remainingTimeTicks();
         this.actions = new EnumMap<>(ModeCapability.class);
         for (ModeCapability capability : ModeCapability.values()) {
@@ -51,6 +59,15 @@ public class GamePhasePacket extends RoomViewPacket {
                 ? buf.readMap(buffer -> buffer.readEnum(ModeCapability.class), FriendlyByteBuf::readBoolean)
                 : Map.of();
         this.scoreLimit = buf.isReadable() ? Math.max(0, buf.readVarInt()) : 0;
+        this.forcedWinnerTeam = buf.isReadable() ? settlementWinner(phase, buf.readUtf(16)) : "";
+    }
+
+    private static String settlementWinner(String phase, String team) {
+        return "ENDED".equals(phase) && TdmTeamNames.isPlayableTeam(team) ? team : "";
+    }
+
+    public String forcedWinnerTeam() {
+        return forcedWinnerTeam;
     }
 
     public void encode(FriendlyByteBuf buf) {
@@ -59,10 +76,11 @@ public class GamePhasePacket extends RoomViewPacket {
         if (frame() != null) {
             writeFrame(buf);
             // Protocol 19 readers before 0.9.16b stop after the frame.
-            if (!actions.isEmpty() || scoreLimit > 0) {
+            if (!actions.isEmpty() || scoreLimit > 0 || !forcedWinnerTeam.isEmpty()) {
                 buf.writeMap(actions, FriendlyByteBuf::writeEnum, FriendlyByteBuf::writeBoolean);
-                // Older action-aware readers stop after the map. Only built-in matches add a target.
-                if (scoreLimit > 0) buf.writeVarInt(scoreLimit);
+                // Append the award only to ENDED frames. Score-based matches keep their wire format.
+                if (scoreLimit > 0 || !forcedWinnerTeam.isEmpty()) buf.writeVarInt(scoreLimit);
+                if (!forcedWinnerTeam.isEmpty()) buf.writeUtf(forcedWinnerTeam, 16);
             }
         }
     }
@@ -81,7 +99,7 @@ public class GamePhasePacket extends RoomViewPacket {
     public void handle(Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             if (!acceptFrame("phase")) return;
-            ClientPacketBridge.gamePhase(phase, remainingTicks, roomView());
+            ClientPacketBridge.gamePhase(phase, remainingTicks, roomView(), forcedWinnerTeam);
         });
         ctx.get().setPacketHandled(true);
     }

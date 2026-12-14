@@ -154,7 +154,8 @@ public class TdmHudOverlay implements IGuiOverlay {
             TdmSettlementRenderer.render(graphics, font, screenWidth, screenHeight,
                     settlement.elapsedSeconds(System.nanoTime(), minecraft.isPaused()),
                     settlement.kortacScore(), settlement.specgruScore(), settlement.teamOf(localId), localId,
-                    settlement.rosters(), resolveModeName(resolveRoomDisplayInfo().gameType()), true);
+                    settlement.rosters(), resolveModeName(resolveRoomDisplayInfo().gameType()), true,
+                    settlement.winningTeam());
             return;
         }
         renderCountdownOverlay(graphics, font, screenWidth, screenHeight);

@@ -36,7 +36,44 @@ public final class TdmSettlementStateCompatTest {
         TdmSettlementState rejoined = new TdmSettlementState(75, 67, Map.of(), 120, start);
         check(6.5, rejoined.elapsedSeconds(start, false));
         verifyPacketLifecycle();
-        System.out.println("PASS TDM settlement clock and roster");
+        verifyForcedWinner();
+        System.out.println("PASS TDM settlement clock, roster and winner");
+    }
+
+    private static void verifyForcedWinner() {
+        ClientMatchStateStore store = new ClientMatchStateStore();
+        store.setRoomContext("frontline|first");
+        store.updateScore(8, 19, 400);
+        store.updatePhase("ENDED", 250, "kortac");
+        TdmSettlementState result = store.settlement();
+        if (!"kortac".equals(result.winningTeam()) || result.kortacScore() != 8 || result.specgruScore() != 19) {
+            throw new AssertionError("awarding the trailing team must preserve both scores");
+        }
+        store.updateScore(0, 0, 0);
+        store.updatePhase("ENDED", 120);
+        if (store.settlement() != result || !"kortac".equals(result.winningTeam())) {
+            throw new AssertionError("duplicate phase lost the awarded win");
+        }
+
+        store.updatePhase("WAITING", 0);
+        store.updatePhase("ENDED", 250);
+        if (!store.settlement().winningTeam().isEmpty()) throw new AssertionError("new draw inherited winner");
+
+        store.setRoomContext("teamdeathmatch|second");
+        store.updateScore(7, 7, 200);
+        store.updatePhase("ENDED", 100, "specgru");
+        TdmSettlementState tied = store.settlement();
+        if (!"specgru".equals(tied.winningTeam()) || tied.kortacScore() != 7 || tied.specgruScore() != 7) {
+            throw new AssertionError("tied scores overrode the awarded win on rejoin");
+        }
+        store.setRoomContext("frontline|third");
+        store.updateScore(13, 12, 100);
+        store.updatePhase("ENDED", 250, "");
+        if (!"kortac".equals(store.settlement().winningTeam())) throw new AssertionError("room retained old winner");
+        store.updatePhase("PLAYING", 500);
+        store.updateScore(3, 4, 120);
+        store.updatePhase("ENDED", 250, "spectator");
+        if (!"specgru".equals(store.settlement().winningTeam())) throw new AssertionError("invalid winner accepted");
     }
 
     private static void verifyPacketLifecycle() {

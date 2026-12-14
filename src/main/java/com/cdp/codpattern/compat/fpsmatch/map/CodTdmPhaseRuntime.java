@@ -34,6 +34,12 @@ final class CodTdmPhaseRuntime {
         }
     }
 
+    void transitionToEnded(String forcedWinnerTeam) {
+        // enterPhase exports the result synchronously, before the first ENDED packet.
+        matchState.setForcedWinnerTeam(forcedWinnerTeam);
+        transitionToPhase(TdmGamePhase.ENDED);
+    }
+
     void transitionToPhase(TdmGamePhase newPhase) {
         if (newPhase != matchState.phase()) {
             voteRuntime.clearActiveVoteSession();

@@ -237,6 +237,11 @@ public class ClientPacketHandler {
     }
 
     public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
+        handleGamePhase(phase, remainingTicks, roomView, "");
+    }
+
+    public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView,
+                                       String forcedWinnerTeam) {
         Minecraft minecraft = Minecraft.getInstance();
         applyRoomPacket(minecraft, () -> {
             if (roomView != null) {
@@ -254,7 +259,7 @@ public class ClientPacketHandler {
                     minecraft.setScreen(null);
                 }
             }
-            ClientMatchState.updatePhase(phase, remainingTicks);
+            ClientMatchState.updatePhase(phase, remainingTicks, forcedWinnerTeam);
         });
     }
 

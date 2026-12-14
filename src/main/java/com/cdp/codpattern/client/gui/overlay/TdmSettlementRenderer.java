@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.overlay;
 import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.app.tdm.service.TdmSettlementTiming;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.state.TdmSettlementState;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
@@ -67,14 +68,20 @@ public final class TdmSettlementRenderer {
     static void render(GuiGraphics graphics, Font font, int width, int height, double elapsedSeconds,
                        int kortacScore, int specgruScore, String localTeam, UUID localId,
                        Map<String, List<PlayerInfo>> rosters, String modeName, boolean builtIn) {
+        render(graphics, font, width, height, elapsedSeconds, kortacScore, specgruScore, localTeam, localId,
+                rosters, modeName, builtIn, TdmSettlementState.winnerFromScores(kortacScore, specgruScore));
+    }
+
+    static void render(GuiGraphics graphics, Font font, int width, int height, double elapsedSeconds,
+                       int kortacScore, int specgruScore, String localTeam, UUID localId,
+                       Map<String, List<PlayerInfo>> rosters, String modeName, boolean builtIn, String winningTeam) {
         boolean isKortac = TdmTeamNames.KORTAC.equalsIgnoreCase(localTeam);
         boolean affiliated = isKortac || TdmTeamNames.SPECGRU.equalsIgnoreCase(localTeam);
         int homeScore = isKortac ? kortacScore : specgruScore;
         int awayScore = isKortac ? specgruScore : kortacScore;
-        boolean neutralWin = !affiliated && homeScore != awayScore;
-        Verdict verdict = homeScore == awayScore || neutralWin ? Verdict.DRAW
-                : homeScore > awayScore ? Verdict.VICTORY : Verdict.DEFEAT;
-        String winningTeam = kortacScore > specgruScore ? TdmTeamNames.KORTAC : TdmTeamNames.SPECGRU;
+        boolean neutralWin = !affiliated && !winningTeam.isEmpty();
+        Verdict verdict = winningTeam.isEmpty() || neutralWin ? Verdict.DRAW
+                : winningTeam.equalsIgnoreCase(localTeam) ? Verdict.VICTORY : Verdict.DEFEAT;
         float scale = GuiTextHelper.referenceScale();
         int w = Math.round(width / scale), h = Math.round(height / scale);
         boolean reducedMotion = Minecraft.getInstance().options.hideLightningFlash().get();

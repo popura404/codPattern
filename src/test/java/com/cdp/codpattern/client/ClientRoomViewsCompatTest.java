@@ -240,7 +240,7 @@ public final class ClientRoomViewsCompatTest {
             current.encode(wire);
             wire.writeVarInt(120);
             var withGoal = GamePhasePacket.decode(wire);
-            require(!wire.isReadable() && TdmScoreGoal.limit(withGoal.roomView()) == 120,
+            require(!wire.isReadable() && TdmScoreGoal.limit(withGoal.roomView()) == 120 && withGoal.forcedWinnerTeam().isEmpty(),
                     "a custom target travels with the phase");
             wire.clear();
             withGoal.encode(wire);
@@ -250,6 +250,24 @@ public final class ClientRoomViewsCompatTest {
             require(TdmScoreGoal.progress(30, 120) == 0.25f && TdmScoreGoal.progress(60, 120) == 0.5f
                     && TdmScoreGoal.progress(-1, 120) == 0 && TdmScoreGoal.progress(121, 120) == 1,
                     "each score uses the full target and stays inside its own track");
+
+            require(new GamePhasePacket(view, 120, "kortac").forcedWinnerTeam().isEmpty(),
+                    "an award cannot leak into a non-settlement phase");
+            for (String team : List.of("kortac", "specgru")) {
+                wire.clear();
+                wire.writeUtf("ENDED").writeInt(250);
+                wire.writeNullable(frame, (buf, value) -> value.write(buf));
+                wire.writeMap(actions, FriendlyByteBuf::writeEnum, FriendlyByteBuf::writeBoolean);
+                wire.writeVarInt(120);
+                wire.writeUtf(team);
+                var ended = GamePhasePacket.decode(wire);
+                require(!wire.isReadable() && team.equals(ended.forcedWinnerTeam()), "awarded team decoded");
+                wire.clear();
+                ended.encode(wire);
+                var result = GamePhasePacket.decode(wire);
+                require(!wire.isReadable() && frame.equals(result.frame()) && team.equals(result.forcedWinnerTeam())
+                        && TdmScoreGoal.limit(result.roomView()) == 120, "award survives phase packet round-trip");
+            }
         } finally {
             wire.release();
         }

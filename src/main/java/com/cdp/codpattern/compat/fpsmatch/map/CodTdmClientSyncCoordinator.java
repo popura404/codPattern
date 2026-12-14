@@ -36,6 +36,7 @@ final class CodTdmClientSyncCoordinator {
     private final IntSupplier phaseTimerSupplier;
     private final IntSupplier gameTimeTicksSupplier;
     private final Supplier<Map<String, Integer>> teamScoresSupplier;
+    private final Supplier<String> forcedWinnerSupplier;
     private final RoomRosterSyncCoordinator<ServerPlayer> rosterCoordinator;
     private Map<String, List<PlayerInfo>> settlementRoster;
 
@@ -44,13 +45,15 @@ final class CodTdmClientSyncCoordinator {
             Supplier<TdmGamePhase> phaseSupplier,
             IntSupplier phaseTimerSupplier,
             IntSupplier gameTimeTicksSupplier,
-            Supplier<Map<String, Integer>> teamScoresSupplier
+            Supplier<Map<String, Integer>> teamScoresSupplier,
+            Supplier<String> forcedWinnerSupplier
     ) {
         this.port = port;
         this.phaseSupplier = phaseSupplier;
         this.phaseTimerSupplier = phaseTimerSupplier;
         this.gameTimeTicksSupplier = gameTimeTicksSupplier;
         this.teamScoresSupplier = teamScoresSupplier;
+        this.forcedWinnerSupplier = forcedWinnerSupplier;
         this.rosterCoordinator = new RoomRosterSyncCoordinator<>(
                 new TdmRosterSource(),
                 new TdmRosterPublisher(),
@@ -75,7 +78,7 @@ final class CodTdmClientSyncCoordinator {
                 ModeCapability.READY_STATE, waiting,
                 ModeCapability.START_VOTE, waiting,
                 ModeCapability.END_VOTE, phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING));
-        GamePhasePacket phasePacket = new GamePhasePacket(roomView, config.getScoreLimit());
+        GamePhasePacket phasePacket = new GamePhasePacket(roomView, config.getScoreLimit(), forcedWinnerSupplier.get());
         ScoreUpdatePacket scorePacket = new ScoreUpdatePacket(teamScores, gameTimeTicks);
         CombatMarkerConfigPacket markerConfigPacket = new CombatMarkerConfigPacket(
                 config.getMarkerFocusHalfAngleDegrees(),

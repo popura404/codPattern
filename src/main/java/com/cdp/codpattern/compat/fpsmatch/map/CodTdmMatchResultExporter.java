@@ -121,7 +121,7 @@ final class CodTdmMatchResultExporter {
                 endedAt,
                 Instant.ofEpochMilli(endedAt).toString(),
                 Math.max(0L, (endedAt - startedAt) / 1000L),
-                resolveWinnerTeam(teamScores),
+                matchState.forcedWinnerTeam().isEmpty() ? resolveWinnerTeam(teamScores) : matchState.forcedWinnerTeam(),
                 teamScores,
                 players
         );

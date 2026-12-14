@@ -13,6 +13,7 @@ import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
 import com.cdp.codpattern.app.teammatch.TeamMatchRuntime;
 import com.cdp.codpattern.app.tdm.model.TdmTeamMatchPolicies;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
+import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.app.tdm.port.CodTdmActionPort;
 import com.cdp.codpattern.app.tdm.port.CodTdmReadPort;
 import com.cdp.codpattern.app.tdm.service.VoteService;
@@ -166,10 +167,31 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
 
     @Override
     public void victory() {
-        if (lifecycleRuntime.phaseSupplier().get() == TdmGamePhase.ENDED) return;
+        endMatch("");
+    }
+
+    /**
+     * Awards the current match to {@link TdmTeamNames#KORTAC} or {@link TdmTeamNames#SPECGRU}
+     * without changing the score or player statistics. Call on the server thread.
+     * @return true only when a PLAYING match enters settlement for this request
+     */
+    public boolean forceVictory(String teamName) {
+        if (!getServerLevel().getServer().isSameThread() || !readPort.isPlayingPhase() || recoveryBlocked()) {
+            return false;
+        }
+        String team = teamName == null ? "" : teamName.trim().toLowerCase(Locale.ROOT);
+        return TdmTeamNames.isPlayableTeam(team) && readPort.hasTeam(team) && endMatch(team);
+    }
+
+    private boolean endMatch(String forcedWinnerTeam) {
+        if (lifecycleRuntime.phaseSupplier().get() == TdmGamePhase.ENDED) return false;
         var service = RoomTerminationService.get(getServerLevel().getServer());
         var room = RoomTerminationService.id(this);
-        if (service.beginResult(room, service.generation(room), "NORMAL_END")) lifecycleRuntime.transitionToEnded();
+        String reason = forcedWinnerTeam.isEmpty() ? "NORMAL_END" : "FORCED_VICTORY";
+        if (service.terminationContext(room).isPresent()
+                || !service.beginResult(room, service.generation(room), reason)) return false;
+        lifecycleRuntime.transitionToEnded(forcedWinnerTeam);
+        return true;
     }
 
     @Override

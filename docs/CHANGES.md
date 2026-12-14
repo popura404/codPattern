@@ -418,4 +418,22 @@ For multiplayer, update both the client and the server.
 - Unified scaling and card layout across the loadout editor, weapon picker, and gunsmith. The weapon list fits five complete cards, and the two equipment buttons align with the left and right edges of the equipment card.
 - Adjusted the gunsmith's weapon perspective and panel layering. After scaling, the stats toggle keeps its full label, and controls respond to clicks where they are drawn.
 
+### v0.10.5b
+
+#### 中文
+
+- 在「军械改造」中悬停候选配件或用键盘移动焦点，模型和属性对比会同步预览。移到「无配件」可预览卸下效果，当前装配保持不变。
+- 调整背包和改装界面的配色、边框与详情布局，区分选中、鼠标悬停和键盘焦点。改装详情新增枪械介绍。
+- 冲锋团队竞技和战术团队竞技的 HUD 按目标分数显示双方进度。结算背景淡入更缓，比分区域保留更多留白。
+- 附属模组可在服务端调用 [`forceVictory(teamName)`](GUIDE.md#附属模组指定胜方)，让指定阵营立即获胜。玩家和观战者都会看到对应结果。战绩 JSON 用 `winnerTeam` 记录胜方，`terminationReason` 为 `FORCED_VICTORY`，实际比分和玩家统计保持不变。
+- 使用指定胜方功能时，请将服务端和客户端同步更新至 `0.10.5b`，旧客户端仍会按比分显示胜负。
+
+#### English
+
+- Hover over an attachment or focus it with the keyboard to preview the model and stat changes together in the gunsmith. The empty slot option previews removal without changing the current loadout.
+- Updated colors, borders, and detail panels in the loadout editor and gunsmith. Selection, hover, and keyboard focus now have distinct visual cues. The gunsmith also displays weapon descriptions.
+- The Frontline and Team Deathmatch HUD shows each team's progress toward the score limit. The results backdrop fades in more gradually and leaves more space around the scores.
+- Server addons can call [`forceVictory(teamName)`](GUIDE.md#附属模组指定胜方) to award an immediate win. Players and spectators see the result. The JSON export records the winning side in `winnerTeam` and sets `terminationReason` to `FORCED_VICTORY`, preserving the actual scores and player stats.
+- Update both server and clients to `0.10.5b` when using this feature. Older clients still determine the winner from the scores.
+
 ###### _**注意：0.5.5b 与其旧版本配置文件不再适用于新版本，需要手动移除，否则有可能导致崩溃。自 0.6.5b 及以后版本起，不再需要安装 fpsmatch 模组作为前置依赖。**_

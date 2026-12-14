@@ -133,6 +133,10 @@ public final class ClientPacketBridge {
         handler.gamePhase(phase, remainingTicks, roomView);
     }
 
+    public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, String forcedWinnerTeam) {
+        handler.gamePhase(phase, remainingTicks, roomView, forcedWinnerTeam);
+    }
+
     public static void countdown(int countdown, boolean blackout) {
         handler.countdown(countdown, blackout);
     }
@@ -241,6 +245,10 @@ public final class ClientPacketBridge {
 
         default void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
             gamePhase(phase, remainingTicks);
+        }
+
+        default void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, String forcedWinnerTeam) {
+            gamePhase(phase, remainingTicks, roomView);
         }
 
         default void countdown(int countdown, boolean blackout) {

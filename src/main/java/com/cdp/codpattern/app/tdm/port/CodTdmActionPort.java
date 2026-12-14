@@ -23,6 +23,11 @@ public interface CodTdmActionPort extends ModeRoomActionPort {
 
     String mapName();
 
+    /** Server thread only. Returns true if this PLAYING match accepted the team as winner. */
+    default boolean forceVictory(String teamName) {
+        return false;
+    }
+
     void onPlayerDamaged(ServerPlayer player);
 
     void onPlayerKill(ServerPlayer killer, ServerPlayer victim);

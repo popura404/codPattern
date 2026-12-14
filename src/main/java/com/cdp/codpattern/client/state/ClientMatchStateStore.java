@@ -276,6 +276,10 @@ public final class ClientMatchStateStore {
     }
 
     public void updatePhase(String phase, int time) {
+        updatePhase(phase, time, "");
+    }
+
+    public void updatePhase(String phase, int time, String forcedWinnerTeam) {
         lastPhaseSyncAtMs = System.currentTimeMillis();
         String oldPhase = currentPhase;
         if (!phase.equals(oldPhase)) {
@@ -302,7 +306,8 @@ public final class ClientMatchStateStore {
         if (!"ENDED".equals(phase)) {
             settlement = null;
         } else if (settlement == null && BuiltInGameModes.isTeamMatchRoom(roomContextName)) {
-            settlement = new TdmSettlementState(team1Score, team2Score, teamPlayers, time, System.nanoTime());
+            settlement = new TdmSettlementState(team1Score, team2Score, teamPlayers, time, System.nanoTime(),
+                    forcedWinnerTeam);
         }
         previousPhase = oldPhase;
         currentPhase = phase;

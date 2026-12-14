@@ -119,6 +119,11 @@ final class CodTdmMapActions {
         }
 
         @Override
+        public boolean forceVictory(String teamName) {
+            return map.forceVictory(teamName);
+        }
+
+        @Override
         public void onPlayerDamaged(ServerPlayer player) {
             if (terminated()) return;
             combatRuntime.onPlayerDamaged(player);

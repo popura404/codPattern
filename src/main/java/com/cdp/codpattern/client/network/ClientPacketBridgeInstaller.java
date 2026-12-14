@@ -190,6 +190,11 @@ public final class ClientPacketBridgeInstaller {
             }
 
             @Override
+            public void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, String forcedWinnerTeam) {
+                ClientPacketHandler.handleGamePhase(phase, remainingTicks, roomView, forcedWinnerTeam);
+            }
+
+            @Override
             public void countdown(int countdown, boolean blackout) {
                 ClientPacketHandler.handleCountdown(countdown, blackout);
             }

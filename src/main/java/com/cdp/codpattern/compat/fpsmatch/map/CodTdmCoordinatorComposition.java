@@ -163,7 +163,8 @@ final class CodTdmCoordinatorComposition {
                 matchState::phase,
                 matchState::phaseTimer,
                 matchState::gameTimeTicks,
-                matchState::teamScores
+                matchState::teamScores,
+                matchState::forcedWinnerTeam
         );
 
         return new CoordinatorsBundle(
