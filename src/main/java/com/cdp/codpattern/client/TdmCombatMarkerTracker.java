@@ -16,8 +16,10 @@ import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -108,8 +110,8 @@ public final class TdmCombatMarkerTracker {
         EntityHitResult aimed = MarkerAim.pick(minecraft, localPlayer, enemyBarMaxDistance);
         MarkerSmoke smoke = null;
         for (UUID enemyId : currentEnemies) {
-            Player enemy = level.getPlayerByUUID(enemyId);
-            if (!latestSnapshot.isLiving(enemyId) || enemy == null || !enemy.isAlive() || enemy.isRemoved()
+            Player enemy = latestSnapshot.isLiving(enemyId) ? level.getPlayerByUUID(enemyId) : null;
+            if (enemy == null || !enemy.isAlive() || enemy.isRemoved()
                     || localPlayer.distanceToSqr(enemy) > maxDistanceSqr || !localPlayer.hasLineOfSight(enemy)) {
                 enemyFocus.remove(enemyId);
                 continue;
@@ -183,27 +185,15 @@ public final class TdmCombatMarkerTracker {
         Set<String> activeColorTeams = new HashSet<>();
         applyHighlightColor(resolvePlayerTeam(localPlayer), TEAM_HIGHLIGHT_COLOR, activeColorTeams);
 
-        for (Map.Entry<UUID, String> entry : latestSnapshot.teamByPlayer().entrySet()) {
-            UUID playerId = entry.getKey();
-            if (playerId == null || playerId.equals(localPlayer.getUUID()) || !latestSnapshot.isLiving(playerId)) {
-                continue;
-            }
-
+        for (UUID playerId : latestSnapshot.teamByPlayer().keySet()) {
+            ChatFormatting color = latestSnapshot.highlightColor(playerId, warmup);
+            if (color == null) continue;
             Player tracked = level.getPlayerByUUID(playerId);
             if (tracked == null || !tracked.isAlive() || tracked.isRemoved()) {
                 continue;
             }
-
-            if (latestSnapshot.isTeammate(playerId)) {
-                desiredHighlights.add(playerId);
-                applyHighlightColor(resolvePlayerTeam(tracked), TEAM_HIGHLIGHT_COLOR, activeColorTeams);
-                continue;
-            }
-
-            if (warmup && latestSnapshot.isEnemy(playerId)) {
-                desiredHighlights.add(playerId);
-                applyHighlightColor(resolvePlayerTeam(tracked), ENEMY_WARMUP_HIGHLIGHT_COLOR, activeColorTeams);
-            }
+            desiredHighlights.add(playerId);
+            applyHighlightColor(resolvePlayerTeam(tracked), color, activeColorTeams);
         }
 
         syncHighlightedPlayers(level, desiredHighlights);
@@ -328,6 +318,7 @@ public final class TdmCombatMarkerTracker {
         private final boolean individual;
         private final Set<UUID> teammates;
         private final Set<UUID> enemies;
+        private final List<UUID> invincibilityMarkers;
 
         private TeamVisionSnapshot(UUID localPlayerId, ClientRosterIndex roster, TeamRules rules, boolean individual) {
             this.localPlayerId = localPlayerId;
@@ -337,17 +328,21 @@ public final class TdmCombatMarkerTracker {
             localTeam = localPlayerId == null ? null : roster.teamByPlayer().get(localPlayerId);
             if (localTeam == null) {
                 teammates = enemies = Set.of();
+                invincibilityMarkers = List.of();
                 return;
             }
             Set<UUID> allies = new HashSet<>();
             Set<UUID> opponents = new HashSet<>();
+            List<UUID> markers = new ArrayList<>();
             roster.teamByPlayer().forEach((id, team) -> {
                 if (localPlayerId.equals(id)) return;
+                if (roster.isInvincible(id) && roster.isLiving(id)) markers.add(id);
                 if (individual || rules.isEnemy(localTeam, team)) opponents.add(id);
                 else allies.add(id);
             });
             teammates = Set.copyOf(allies);
             enemies = Set.copyOf(opponents);
+            invincibilityMarkers = List.copyOf(markers);
         }
 
         TeamVisionSnapshot update(UUID viewer, ClientRosterIndex next, TeamRules policy, boolean freeForAll) {
@@ -384,6 +379,16 @@ public final class TdmCombatMarkerTracker {
 
         public boolean isInvincible(UUID playerId) {
             return roster.isInvincible(playerId);
+        }
+
+        public List<UUID> invincibilityMarkers() {
+            return invincibilityMarkers;
+        }
+
+        ChatFormatting highlightColor(UUID playerId, boolean warmup) {
+            if (!isLiving(playerId)) return null;
+            if (isTeammate(playerId)) return TEAM_HIGHLIGHT_COLOR;
+            return warmup && isEnemy(playerId) ? ENEMY_WARMUP_HIGHLIGHT_COLOR : null;
         }
 
         public boolean isTeammate(UUID playerId) {

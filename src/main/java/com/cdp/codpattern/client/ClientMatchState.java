@@ -183,6 +183,14 @@ public final class ClientMatchState {
         return STORE.rosterVersion();
     }
 
+    public static long rosterRevision() {
+        return STORE.rosterRevision();
+    }
+
+    public static long scoreRevision() {
+        return STORE.scoreRevision();
+    }
+
     public static long lastPhaseSyncAtMs() {
         return STORE.lastPhaseSyncAtMs();
     }

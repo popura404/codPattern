@@ -77,6 +77,9 @@ public final class ClientMatchStateStore {
     private String roomContextName = "";
     private String syncedMapName = "";
     private int rosterVersion = 0;
+    // Local revisions survive room changes. A full correction may reuse both the wire version and timestamp.
+    private long rosterRevision;
+    private long scoreRevision;
     private long lastPhaseSyncAtMs = 0L;
     private long lastScoreSyncAtMs = 0L;
     private long lastRosterSyncAtMs = 0L;
@@ -188,6 +191,14 @@ public final class ClientMatchStateStore {
         return rosterVersion;
     }
 
+    public long rosterRevision() {
+        return rosterRevision;
+    }
+
+    public long scoreRevision() {
+        return scoreRevision;
+    }
+
     public long lastPhaseSyncAtMs() {
         return lastPhaseSyncAtMs;
     }
@@ -218,6 +229,7 @@ public final class ClientMatchStateStore {
     }
 
     private void clearRoster() {
+        rosterRevision++;
         teamPlayers.clear();
         rosterIndex = null;
         standings = null;
@@ -369,6 +381,7 @@ public final class ClientMatchStateStore {
         }
         boolean changed = !teamScores.equals(scores);
         if (changed) {
+            scoreRevision++;
             standings = null;
             teamScores.clear();
             teamScores.putAll(scores);
@@ -433,6 +446,7 @@ public final class ClientMatchStateStore {
         lastScoreSyncAtMs = 0L;
         team1Score = 0;
         team2Score = 0;
+        scoreRevision++;
         teamScores.clear();
     }
 

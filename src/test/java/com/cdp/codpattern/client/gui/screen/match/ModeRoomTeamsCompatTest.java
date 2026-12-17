@@ -6,6 +6,7 @@ import com.cdp.codpattern.app.match.model.RoomSummaryMetric;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.app.match.model.TeamDescriptor;
 import com.cdp.codpattern.app.match.team.FreeForAll;
+import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 
@@ -21,6 +22,48 @@ public final class ModeRoomTeamsCompatTest {
         freeForAll();
         roomListUpdates();
         restoreMembership();
+        liveRevisions();
+    }
+
+    private static void liveRevisions() {
+        var live = new JoinedRoomLiveState();
+        var blue = player("blue", 1, 0);
+        var red = player("red", 2, 1);
+        String room = "frontline|one";
+        try {
+            ClientMatchState.updateTeamPlayers(room, 7, Map.of("blue", List.of(blue)));
+            ClientMatchState.updateScore(Map.of("blue", 1), 0, 0, 30);
+            live.refreshFromClientState(1000, 1000, 1000);
+            ClientMatchState.updateTeamPlayers(room, 7, Map.of("red", List.of(red)));
+            ClientMatchState.updateScore(Map.of("red", 2), 0, 0, 30);
+            live.refreshFromClientState(1000, 1000, 1000);
+            require(live.rosterVersion() == 7 && live.teamPlayers().equals(Map.of("red", List.of(red)))
+                    && live.teamScores().equals(Map.of("red", 2)), "same millisecond full corrections replace both views");
+            var roster = live.teamPlayers();
+            var scores = live.teamScores();
+            ClientMatchState.updateScore(Map.of("red", 2), 0, 0, 29);
+            live.refreshFromClientState(1000, 2000, 1000);
+            require(live.teamPlayers() == roster && live.teamScores() == scores
+                    && !live.isStale(4999) && live.isStale(5000), "heartbeat changes freshness without copying data");
+            live.clear();
+            live.refreshFromClientState();
+            require(live.teamPlayers().equals(roster) && live.teamScores().equals(scores),
+                    "cleared screen re-reads unchanged client data");
+            ClientMatchState.clearRoomContext();
+            live.refreshFromClientState();
+            require(live.teamPlayers().isEmpty() && live.teamScores().isEmpty() && live.rosterVersion() == 0,
+                    "clearing client state invalidates both views");
+            var emptyScores = live.teamScores();
+            live.refreshFromClientState();
+            require(live.teamScores() == emptyScores, "empty scores are reusable");
+            ClientMatchState.updateTeamPlayers("frontline|two", 7, Map.of("blue", List.of(blue)));
+            ClientMatchState.updateScore(Map.of("blue", 1), 0, 0, 30);
+            live.refreshFromClientState(1000, 1000, 1000);
+            require(live.teamPlayers().containsKey("blue") && live.teamScores().containsKey("blue"),
+                    "wire versions can repeat in another room");
+        } finally {
+            ClientMatchState.clearRoomContext();
+        }
     }
 
     private static ModeRoomSessionState frontlineLobby() {

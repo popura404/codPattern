@@ -6,7 +6,6 @@ import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
@@ -34,6 +33,7 @@ public final class WeaponCatalog {
         }
 
         var catalog = new LinkedHashMap<String, List<ItemStack>>();
+        var blocked = BackpackNamespaceFilter.snapshotBlockedWeapons(filter);
         for (String tab : tabs) {
             List<ItemStack> raw = switch (tab) {
                 case "melee" -> LrTacticalClientApi.fillLrItemCategory(true);
@@ -41,8 +41,7 @@ public final class WeaponCatalog {
                 default -> TaczClientApi.fillGunItemCategory(tab);
             };
             List<ItemStack> items = raw.stream().filter(stack -> !stack.isEmpty())
-                    .filter(stack -> !BackpackNamespaceFilter.isBlocked(filter, stack,
-                            BuiltInRegistries.ITEM.getKey(stack.getItem())))
+                    .filter(blocked.negate())
                     .toList();
             if (!items.isEmpty()) catalog.put(tab, items);
         }

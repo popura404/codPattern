@@ -7,6 +7,7 @@ import com.cdp.codpattern.client.state.ClientMatchStateStore;
 import com.cdp.codpattern.client.state.KillFeedEntry;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
+import net.minecraft.ChatFormatting;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
@@ -19,7 +20,7 @@ public final class ClientRosterCompatTest {
         ClientMatchStateStore store = new ClientMatchStateStore();
         String room = "frontline|one";
         UUID viewer = UUID.randomUUID(), ally = UUID.randomUUID(), enemy = UUID.randomUUID();
-        var local = player(viewer, "Local", true, false);
+        var local = player(viewer, "Local", true, true);
         var teammate = player(ally, "Ally", true, true);
         var opponent = player(enemy, "Enemy", true, false);
         store.updateTeamPlayers(room, 1, Map.of("blue", List.of(local, teammate), "red", List.of(opponent)));
@@ -42,8 +43,13 @@ public final class ClientRosterCompatTest {
         check(initial == initial.update(viewer, index, TeamRules.DEFAULT, false)
                 && initial.isTeammate(ally) && initial.isInvincible(ally) && initial.isEnemy(enemy),
                 "unchanged roster reuses marker classification");
+        check(initial.invincibilityMarkers().equals(List.of(ally)) && initial.highlightColor(viewer, true) == null
+                && initial.highlightColor(ally, false) == ChatFormatting.WHITE
+                && initial.highlightColor(enemy, true) == ChatFormatting.YELLOW
+                && initial.highlightColor(enemy, false) == null, "skip self and show opponents only during warmup");
         var ffa = initial.update(viewer, index, TeamRules.DEFAULT, true);
-        check(ffa.enemyPlayers().equals(Set.of(ally, enemy)), "FFA has no allies or self targets");
+        check(ffa.enemyPlayers().equals(Set.of(ally, enemy)) && ffa.highlightColor(ally, false) == null
+                && ffa.invincibilityMarkers().equals(List.of(ally)), "FFA keeps enemy protection markers without glow");
         var truce = new TeamRules() {
             @Override public boolean isEnemy(String first, String second) { return false; }
         };
@@ -53,12 +59,17 @@ public final class ClientRosterCompatTest {
         var fallen = player(ally, "Ally", false, false);
         var death = new RoomRosterDelta(ally, "blue", RoomRosterDelta.CHANGE_LIFE, fallen);
         var unknown = new RoomRosterDelta(UUID.randomUUID(), "blue", RoomRosterDelta.CHANGE_LIFE, fallen);
+        long revision = store.rosterRevision();
         check(store.applyTeamPlayerDelta(room, 2, List.of(death, unknown)) == RosterDeltaApplyResult.PLAYER_MISSING
                 && store.applyTeamPlayerDelta(room, 3, List.of(death)) == RosterDeltaApplyResult.VERSION_GAP
-                && store.rosterIndex() == index && index.isLiving(ally), "rejected delta must be atomic");
-        check(store.applyTeamPlayerDelta(room, 2, List.of(death)) == RosterDeltaApplyResult.APPLIED, "valid delta");
+                && store.rosterIndex() == index && index.isLiving(ally)
+                && store.rosterRevision() == revision, "rejected delta must be atomic");
+        check(store.applyTeamPlayerDelta(room, 2, List.of(death)) == RosterDeltaApplyResult.APPLIED
+                && store.rosterRevision() != revision, "valid delta publishes a fresh roster");
         var after = initial.update(viewer, store.rosterIndex(), TeamRules.DEFAULT, false);
-        check(!after.isLiving(ally) && !after.isInvincible(ally) && initial.isLiving(ally), "isolated life changes");
+        check(!after.isLiving(ally) && !after.isInvincible(ally) && initial.isLiving(ally)
+                && after.invincibilityMarkers().isEmpty() && after.highlightColor(ally, true) == null,
+                "isolated life changes");
         store.updateTeamPlayers(room, 2, Map.of("green", List.of(local)));
         check("green".equals(store.rosterIndex().firstTeamOf(viewer)) && store.rosterIndex().teamOfName("Ally").isEmpty(),
                 "same version full replacement");

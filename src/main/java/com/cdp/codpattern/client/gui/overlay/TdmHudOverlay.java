@@ -592,29 +592,17 @@ public class TdmHudOverlay implements IGuiOverlay {
                 || !snapshot.localPlayerId().equals(localPlayer.getUUID())) {
             return;
         }
-        for (Map.Entry<UUID, String> entry : snapshot.teamByPlayer().entrySet()) {
-            UUID playerId = entry.getKey();
-            if (playerId == null || playerId.equals(localPlayer.getUUID()) || !snapshot.isLiving(playerId)) {
-                continue;
-            }
-
+        for (UUID playerId : snapshot.invincibilityMarkers()) {
             Player tracked = level.getPlayerByUUID(playerId);
-            if (tracked == null || !tracked.isAlive() || tracked.isRemoved()) {
+            if (tracked == null || !tracked.isAlive() || tracked.isRemoved() || !localPlayer.hasLineOfSight(tracked)) {
                 continue;
             }
-
-            if (snapshot.isInvincible(playerId) && localPlayer.hasLineOfSight(tracked)) {
-                ScreenProjection invincibleProjection = projectWorldToScreen(
-                        minecraft,
-                        partialTick,
-                        interpolatePlayerHeadPos(tracked, partialTick, INVINCIBILITY_MARKER_HEAD_OFFSET),
-                        screenWidth,
-                        screenHeight);
-                if (invincibleProjection != null) {
-                    drawInvincibilityMarker(graphics, invincibleProjection.x(), invincibleProjection.y(), partialTick);
-                }
+            ScreenProjection marker = projectWorldToScreen(minecraft, partialTick,
+                    interpolatePlayerHeadPos(tracked, partialTick, INVINCIBILITY_MARKER_HEAD_OFFSET),
+                    screenWidth, screenHeight);
+            if (marker != null) {
+                drawInvincibilityMarker(graphics, marker.x(), marker.y(), partialTick);
             }
-
         }
     }
 
