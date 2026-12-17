@@ -105,8 +105,9 @@ public class AttachmentEditSessionManager {
     public static List<ItemStack> snapshotVisibleAttachmentCandidates(ServerPlayer player, WeaponFilterConfig filter) {
         List<ItemStack> candidates = snapshotAttachmentCandidates(player);
         List<ItemStack> visible = new ArrayList<>(candidates.size());
+        var blocked = BackpackAttachmentFilter.snapshotBlockedAttachments(filter);
         for (ItemStack candidate : candidates) {
-            visible.add(BackpackAttachmentFilter.isAttachmentBlocked(filter, candidate) ? ItemStack.EMPTY : candidate);
+            visible.add(blocked.test(candidate) ? ItemStack.EMPTY : candidate);
         }
         return visible;
     }

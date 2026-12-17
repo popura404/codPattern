@@ -1,5 +1,6 @@
 package com.cdp.codpattern.app.refit.gametest;
 
+import com.cdp.codpattern.app.backpack.service.BackpackAttachmentFilter;
 import com.cdp.codpattern.core.refit.AttachmentRefitInventory;
 import com.cdp.codpattern.core.refit.AttachmentCandidateTransfer;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -225,7 +227,10 @@ public final class AttachmentCandidateGameTests {
         List<ItemStack> source = taczCandidates();
         source.set(3, ItemStack.EMPTY);
         WeaponFilterConfig filter = new WeaponFilterConfig();
-        filter.setBlockedAttachmentIds(List.of(attachmentId(0).toString(), attachmentId(CANDIDATE_COUNT - 1).toString()));
+        filter.setBlockedAttachmentIds(List.of(attachmentId(CANDIDATE_COUNT - 1).toString()));
+        // Addons can edit the lists directly, bypassing the setters' normalization.
+        filter.getBlockedAttachmentIds().add(null);
+        filter.getBlockedAttachmentIds().add(" " + attachmentId(0).toString().toUpperCase(Locale.ROOT) + " ");
         filter.setBlockedAttachmentNamespaces(List.of());
         try {
             AttachmentEditSessionManager.startSession(player, 7, "primary", new ItemStack(Items.EMERALD), source);
@@ -236,7 +241,13 @@ public final class AttachmentCandidateGameTests {
             assertAttachmentId(helper, blocked.get(1), 1, "neighbor after a blocked first candidate");
             helper.assertTrue(!AttachmentEditSessionManager.snapshotAttachmentCandidates(player).get(0).isEmpty(),
                     "server catalog retains initially blocked identities for future unbans");
-            filter.setBlockedAttachmentIds(List.of());
+            var batch = BackpackAttachmentFilter.snapshotBlockedAttachments(filter);
+            helper.assertTrue(BackpackAttachmentFilter.isAttachmentBlocked(filter, source.get(0)),
+                    "live checks and snapshots both normalize raw attachment rules");
+            filter.getBlockedAttachmentIds().clear();
+            helper.assertTrue(batch.test(source.get(0))
+                            && !BackpackAttachmentFilter.isAttachmentBlocked(filter, source.get(0)),
+                    "an in-place update affects live checks without changing a captured batch");
             filter.setBlockedAttachmentNamespaces(List.of(" CODPATTERN_REFIT "));
             List<ItemStack> namespaceBlocked = AttachmentEditSessionManager.snapshotVisibleAttachmentCandidates(player, filter);
             helper.assertTrue(namespaceBlocked.size() == CANDIDATE_COUNT

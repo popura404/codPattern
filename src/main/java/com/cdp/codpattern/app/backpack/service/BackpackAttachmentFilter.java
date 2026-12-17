@@ -7,25 +7,44 @@ import com.tacz.guns.api.item.attachment.AttachmentType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.List;
-import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 public final class BackpackAttachmentFilter {
     private BackpackAttachmentFilter() {
     }
 
     public static boolean isAttachmentBlocked(WeaponFilterConfig filterConfig, ItemStack attachmentStack) {
-        return resolveBlockedAttachmentId(
-                filterConfig,
-                TaczGatewayProvider.gateway().resolveAttachmentId(attachmentStack).stream()).isPresent();
+        return filterConfig != null && attachmentId(attachmentStack)
+                .filter(id -> ResourceBlocklist.matches(id, filterConfig.getBlockedAttachmentNamespaces(),
+                        filterConfig.getBlockedAttachmentIds()))
+                .isPresent();
+    }
+
+    /** Capture one batch of rules. A later sync must see changes to the mutable configuration. */
+    public static Predicate<ItemStack> snapshotBlockedAttachments(WeaponFilterConfig filterConfig) {
+        if (filterConfig == null) return stack -> false;
+        var blocked = snapshotBlockedIds(filterConfig);
+        return stack -> attachmentId(stack).filter(blocked).isPresent();
+    }
+
+    private static Predicate<ResourceLocation> snapshotBlockedIds(WeaponFilterConfig filterConfig) {
+        return ResourceBlocklist.snapshot(filterConfig.getBlockedAttachmentNamespaces(), filterConfig.getBlockedAttachmentIds());
+    }
+
+    private static Optional<ResourceLocation> attachmentId(ItemStack stack) {
+        return TaczGatewayProvider.gateway().resolveAttachmentId(stack).map(ResourceLocation::tryParse);
     }
 
     public static Optional<ResourceLocation> findFirstBlockedInstalledAttachmentId(WeaponFilterConfig filterConfig,
             ItemStack gunStack) {
-        return resolveBlockedAttachmentId(
-                filterConfig,
-                TaczGatewayProvider.gateway().resolveInstalledAttachmentIds(gunStack).stream());
+        if (filterConfig == null) return Optional.empty();
+        return TaczGatewayProvider.gateway().resolveInstalledAttachmentIds(gunStack).stream()
+                .map(ResourceLocation::tryParse)
+                .filter(Objects::nonNull)
+                .filter(snapshotBlockedIds(filterConfig))
+                .findFirst();
     }
 
     public static boolean removeBlockedInstalledAttachments(WeaponFilterConfig filterConfig, ItemStack gunStack) {
@@ -37,58 +56,19 @@ public final class BackpackAttachmentFilter {
             return false;
         }
 
+        var blocked = snapshotBlockedAttachments(filterConfig);
         boolean changed = false;
         for (AttachmentType type : AttachmentType.values()) {
             if (type == AttachmentType.NONE || !iGun.allowAttachmentType(gunStack, type)) {
                 continue;
             }
             ItemStack attachmentStack = iGun.getAttachment(gunStack, type);
-            if (attachmentStack.isEmpty() || !isAttachmentBlocked(filterConfig, attachmentStack)) {
+            if (attachmentStack.isEmpty() || !blocked.test(attachmentStack)) {
                 continue;
             }
             iGun.unloadAttachment(gunStack, type);
             changed = true;
         }
         return changed;
-    }
-
-    private static Optional<ResourceLocation> resolveBlockedAttachmentId(WeaponFilterConfig filterConfig,
-            java.util.stream.Stream<String> attachmentIdStream) {
-        if (filterConfig == null) {
-            return Optional.empty();
-        }
-
-        return attachmentIdStream
-                .map(ResourceLocation::tryParse)
-                .filter(java.util.Objects::nonNull)
-                .filter(attachmentId -> isNamespaceBlocked(filterConfig.getBlockedAttachmentNamespaces(), attachmentId)
-                        || isAttachmentIdBlocked(filterConfig.getBlockedAttachmentIds(), attachmentId))
-                .findFirst();
-    }
-
-    private static boolean isNamespaceBlocked(List<String> blockedNamespaces, ResourceLocation attachmentId) {
-        if (blockedNamespaces == null || blockedNamespaces.isEmpty()) {
-            return false;
-        }
-        String normalizedNamespace = attachmentId.getNamespace().toLowerCase(Locale.ROOT);
-        for (String value : blockedNamespaces) {
-            if (value != null && normalizedNamespace.equals(value.trim().toLowerCase(Locale.ROOT))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isAttachmentIdBlocked(List<String> blockedAttachmentIds, ResourceLocation attachmentId) {
-        if (blockedAttachmentIds == null || blockedAttachmentIds.isEmpty()) {
-            return false;
-        }
-        String normalizedAttachmentId = attachmentId.toString().toLowerCase(Locale.ROOT);
-        for (String value : blockedAttachmentIds) {
-            if (value != null && normalizedAttachmentId.equals(value.trim().toLowerCase(Locale.ROOT))) {
-                return true;
-            }
-        }
-        return false;
     }
 }

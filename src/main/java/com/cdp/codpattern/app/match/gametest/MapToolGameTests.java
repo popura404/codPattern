@@ -8,7 +8,10 @@ import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorToolModes;
 import com.phasetranscrystal.fpsmatch.common.packet.MapCreatorToolActionC2SPacket;
 import com.phasetranscrystal.fpsmatch.common.packet.OpenMapCreatorToolScreenS2CPacket;
+import com.phasetranscrystal.fpsmatch.common.packet.SpawnPointToolActionC2SPacket;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
+import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
+import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -132,6 +135,25 @@ public final class MapToolGameTests {
                     "an authorized legacy alias can still create and persist a built-in map");
             helper.assertTrue(MapManagementService.list(player.server).stream().anyMatch(row -> row.roomId().mapName().equals(name)),
                     "the independent management catalog still discovers created maps");
+            var team = core.getMapByTypeWithName("frontline", name).orElseThrow().getMapTeams().getTeams().get(0);
+            var point = new SpawnPointData(helper.getLevel().dimension(), new BlockPos(1, 1, 1), 0, 0);
+            team.addSpawnPointData(point);
+            team.addSpawnPointData(new SpawnPointData(helper.getLevel().dimension(), new BlockPos(2, 1, 1), 0, 0));
+            team.addSpawnPointData(point.withKind(SpawnPointKind.DYNAMIC_CANDIDATE));
+            var tool = new ItemStack(FPSMItemRegister.SPAWN_POINT_TOOL.get());
+            player.setItemInHand(InteractionHand.MAIN_HAND, tool);
+            denied.setItemInHand(InteractionHand.MAIN_HAND, tool.copy());
+            var delete = new SpawnPointToolActionC2SPacket(SpawnPointToolActionC2SPacket.Action.DELETE_SELECTED,
+                    "cdptdm", name, team.name, "INITIAL", 1);
+            delete.process(denied);
+            helper.assertTrue(team.getSpawnPointsData().size() == 2, "point editing requires administration access");
+            delete.process(player);
+            helper.assertTrue(team.getSpawnPointsData().equals(List.of(point)), "delete removes only the selected point");
+            new SpawnPointToolActionC2SPacket(SpawnPointToolActionC2SPacket.Action.CLEAR_TEAM,
+                    "frontline", name, team.name, "INITIAL", 0).process(player);
+            helper.assertTrue(team.getSpawnPointsData().isEmpty()
+                            && team.getSpawnPointsData(SpawnPointKind.DYNAMIC_CANDIDATE).size() == 1,
+                    "clearing the initial layer preserves dynamic candidates");
         } finally {
             core.getMapByTypeWithName("frontline", name).ifPresent(map -> {
                 core.unregisterMap(map);

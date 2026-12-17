@@ -138,6 +138,10 @@ public class SpawnPointToolActionC2SPacket {
                 requestedAreaLayer,
                 requestedAreaIndex
         );
+        openScreen(player, stack, snapshot);
+    }
+
+    private static void openScreen(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot) {
         FPSMatch.sendToPlayer(player, new OpenSpawnPointToolScreenS2CPacket(
                 snapshot.availableTypes(),
                 snapshot.selectedType(),
@@ -160,359 +164,120 @@ public class SpawnPointToolActionC2SPacket {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> {
-            ServerPlayer player = ctx.get().getSender();
-            if (player == null) {
-                return;
-            }
-
-            ItemStack stack = player.getMainHandItem();
-            if (!(stack.getItem() instanceof SpawnPointTool)) {
-                return;
-            }
-            if (!ToolAccessHelper.ensureAdminAccess(player)) {
-                return;
-            }
-
-            if (!com.cdp.codpattern.config.storage.ServerMapStorage.canUse(
-                    com.cdp.codpattern.app.match.GameModeRegistry.canonicalize(selectedType))) {
-                player.sendSystemMessage(Component.translatable("message.codpattern.storage.locked")); return;
-            }
-            switch (action) {
-                case REFRESH -> sendScreen(
-                        player,
-                        stack,
-                        selectedType,
-                        selectedMap,
-                        selectedTeam,
-                        selectedKind,
-                        selectedIndex,
-                        editMode,
-                        selectedAreaLayer,
-                        selectedAreaIndex);
-                case SAVE_SELECTIONS -> resolveSelection(
-                        stack,
-                        selectedType,
-                        selectedMap,
-                        selectedTeam,
-                        selectedKind,
-                        selectedIndex,
-                        editMode,
-                        selectedAreaLayer,
-                        selectedAreaIndex);
-                case DELETE_SELECTED -> deleteSelected(player, stack);
-                case CLEAR_TEAM -> clearTeam(player, stack);
-                case MERGE_DYNAMIC -> mergeDynamicCandidates(player, stack);
-                case ADD_AREA -> addArea(player, stack);
-            }
-        });
+        ctx.get().enqueueWork(() -> process(ctx.get().getSender()));
         ctx.get().setPacketHandled(true);
     }
 
-    private void deleteSelected(ServerPlayer player, ItemStack stack) {
-        SelectionSnapshot snapshot = resolveSelection(
-                stack,
-                selectedType,
-                selectedMap,
-                selectedTeam,
-                selectedKind,
-                selectedIndex,
-                editMode,
-                selectedAreaLayer,
-                selectedAreaIndex
-        );
-        if (SpawnPointTool.EDIT_MODE_AREA.equals(snapshot.editMode())) {
-            deleteSelectedArea(player, stack, snapshot);
+    public void process(ServerPlayer player) {
+        if (player == null) {
             return;
         }
+
+        ItemStack stack = player.getMainHandItem();
+        if (!(stack.getItem() instanceof SpawnPointTool)) {
+            return;
+        }
+        if (!ToolAccessHelper.ensureAdminAccess(player)) {
+            return;
+        }
+
+        if (!com.cdp.codpattern.config.storage.ServerMapStorage.canUse(
+                GameModeRegistry.canonicalize(selectedType))) {
+            player.sendSystemMessage(Component.translatable("message.codpattern.storage.locked")); return;
+        }
+        SelectionSnapshot snapshot = resolveSelection(stack, selectedType, selectedMap, selectedTeam,
+                selectedKind, selectedIndex, action == Action.ADD_AREA ? SpawnPointTool.EDIT_MODE_AREA : editMode,
+                selectedAreaLayer, selectedAreaIndex);
+        switch (action) {
+            case REFRESH -> openScreen(player, stack, snapshot);
+            case SAVE_SELECTIONS -> { /* resolveSelection already updated the tool. */ }
+            case DELETE_SELECTED, CLEAR_TEAM -> {
+                if (SpawnPointTool.EDIT_MODE_AREA.equals(snapshot.editMode())) {
+                    removeAreas(player, stack, snapshot);
+                } else {
+                    removePoints(player, stack, snapshot);
+                }
+            }
+            case MERGE_DYNAMIC -> mergeDynamicCandidates(player, stack, snapshot);
+            case ADD_AREA -> addArea(player, stack, snapshot);
+        }
+    }
+
+    // Re-resolve the selection after a mutation or rollback so the screen shows the current layer.
+    private static void refresh(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot,
+            int pointIndex, int areaIndex) {
+        sendScreen(player, stack, snapshot.selectedType(), snapshot.selectedMap(), snapshot.selectedTeam(),
+                snapshot.selectedKind(), pointIndex, snapshot.editMode(), snapshot.selectedAreaLayer(), areaIndex);
+    }
+
+    private static void saveLayerEdit(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot,
+            Runnable rollback, int pointIndex, int areaIndex) {
+        try {
+            CodMapPersistence.saveMapOrRollback(snapshot.map().orElseThrow(), rollback);
+        } catch (RuntimeException e) {
+            player.displayClientMessage(Component.translatable("message.codpattern.map.save_failed",
+                    snapshot.selectedType(), snapshot.selectedMap()), false);
+            refresh(player, stack, snapshot, snapshot.selectedIndex(), snapshot.selectedAreaIndex());
+            return;
+        }
+        snapshot.map().ifPresent(BaseMap::syncToClient);
+        refresh(player, stack, snapshot, pointIndex, areaIndex);
+    }
+
+    private void removePoints(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot) {
         if (snapshot.team().isEmpty()) {
-            player.displayClientMessage(Component.translatable("message.fpsm.spawn_point_tool.team_not_found", snapshot.selectedTeam()), false);
+            player.displayClientMessage(Component.translatable("message.fpsm.spawn_point_tool.team_not_found",
+                    snapshot.selectedTeam()), false);
             return;
         }
-        if (snapshot.selectedIndex() < 0 || snapshot.selectedIndex() >= snapshot.spawnPoints().size()) {
-            sendScreen(
-                    player,
-                    stack,
-                    snapshot.selectedType(),
-                    snapshot.selectedMap(),
-                    snapshot.selectedTeam(),
-                    snapshot.selectedKind(),
-                    -1,
-                    snapshot.editMode(),
-                    snapshot.selectedAreaLayer(),
-                    snapshot.selectedAreaIndex()
-            );
+        int index = snapshot.selectedIndex();
+        if (action == Action.DELETE_SELECTED && (index < 0 || index >= snapshot.spawnPoints().size())) {
+            refresh(player, stack, snapshot, -1, snapshot.selectedAreaIndex());
             return;
         }
         if (snapshot.mapEditPort().isEmpty()) {
-            player.displayClientMessage(Component.translatable("command.codpattern.map.invalid_kind", snapshot.selectedKind()), false);
+            player.displayClientMessage(Component.translatable("command.codpattern.map.invalid_kind",
+                    snapshot.selectedKind()), false);
             return;
         }
 
-        BaseTeam team = snapshot.team().get();
+        String team = snapshot.team().get().name;
+        String layer = snapshot.selectedKind();
         ModeMapEditPort editPort = snapshot.mapEditPort().get();
-        List<ModePointData> previousPoints = snapshot.pointLayerPoints();
-        Optional<ModePointData> removed = editPort.removePointLayerPoint(
-                team.name,
-                snapshot.selectedKind(),
-                snapshot.selectedIndex());
-        if (removed.isEmpty()) {
-            sendScreen(
-                    player,
-                    stack,
-                    snapshot.selectedType(),
-                    snapshot.selectedMap(),
-                    snapshot.selectedTeam(),
-                    snapshot.selectedKind(),
-                    -1,
-                    snapshot.editMode(),
-                    snapshot.selectedAreaLayer(),
-                    snapshot.selectedAreaIndex()
-            );
+        if (action == Action.CLEAR_TEAM) {
+            editPort.clearPointLayerPoints(team, layer);
+            index = -1;
+        } else if (editPort.removePointLayerPoint(team, layer, index).isEmpty()) {
+            refresh(player, stack, snapshot, -1, snapshot.selectedAreaIndex());
             return;
         }
-        try {
-            CodMapPersistence.saveMapOrRollback(
-                    snapshot.map().orElseThrow(),
-                    () -> editPort.replacePointLayerPoints(team.name, snapshot.selectedKind(), previousPoints));
-        } catch (RuntimeException e) {
-            player.displayClientMessage(Component.translatable(
-                    "message.codpattern.map.save_failed",
-                    snapshot.selectedType(),
-                    snapshot.selectedMap()), false);
-            sendScreen(
-                    player,
-                    stack,
-                    snapshot.selectedType(),
-                    snapshot.selectedMap(),
-                    snapshot.selectedTeam(),
-                    snapshot.selectedKind(),
-                    snapshot.selectedIndex(),
-                    snapshot.editMode(),
-                    snapshot.selectedAreaLayer(),
-                    snapshot.selectedAreaIndex()
-            );
-            return;
-        }
-        snapshot.map().ifPresent(BaseMap::syncToClient);
-        sendScreen(
-                player,
-                stack,
-                snapshot.selectedType(),
-                snapshot.selectedMap(),
-                snapshot.selectedTeam(),
-                snapshot.selectedKind(),
-                snapshot.selectedIndex(),
-                snapshot.editMode(),
-                snapshot.selectedAreaLayer(),
-                snapshot.selectedAreaIndex()
-        );
+        saveLayerEdit(player, stack, snapshot,
+                () -> editPort.replacePointLayerPoints(team, layer, snapshot.pointLayerPoints()),
+                index, snapshot.selectedAreaIndex());
     }
 
-    private void deleteSelectedArea(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot) {
+    private void removeAreas(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot) {
+        String layer = snapshot.selectedAreaLayer();
         if (snapshot.areaMapEditPort().isEmpty()) {
-            player.displayClientMessage(Component.literal("Unsupported area layer: " + snapshot.selectedAreaLayer()), false);
-            return;
-        }
-        if (snapshot.selectedAreaIndex() < 0 || snapshot.selectedAreaIndex() >= snapshot.areas().size()) {
-            sendScreen(
-                    player,
-                    stack,
-                    snapshot.selectedType(),
-                    snapshot.selectedMap(),
-                    snapshot.selectedTeam(),
-                    snapshot.selectedKind(),
-                    snapshot.selectedIndex(),
-                    snapshot.editMode(),
-                    snapshot.selectedAreaLayer(),
-                    -1
-            );
-            return;
-        }
-
-        ModeMapEditPort editPort = snapshot.areaMapEditPort().get();
-        List<ModeAreaData> previousAreas = snapshot.areas();
-        Optional<ModeAreaData> removed = editPort.removeAreaLayerArea(
-                snapshot.selectedAreaLayer(),
-                snapshot.selectedAreaIndex());
-        if (removed.isEmpty()) {
-            sendScreen(
-                    player,
-                    stack,
-                    snapshot.selectedType(),
-                    snapshot.selectedMap(),
-                    snapshot.selectedTeam(),
-                    snapshot.selectedKind(),
-                    snapshot.selectedIndex(),
-                    snapshot.editMode(),
-                    snapshot.selectedAreaLayer(),
-                    -1
-            );
-            return;
-        }
-        try {
-            CodMapPersistence.saveMapOrRollback(
-                    snapshot.map().orElseThrow(),
-                    () -> editPort.replaceAreaLayerAreas(snapshot.selectedAreaLayer(), previousAreas));
-        } catch (RuntimeException e) {
-            player.displayClientMessage(Component.translatable(
-                    "message.codpattern.map.save_failed",
-                    snapshot.selectedType(),
-                    snapshot.selectedMap()), false);
-            sendScreen(
-                    player,
-                    stack,
-                    snapshot.selectedType(),
-                    snapshot.selectedMap(),
-                    snapshot.selectedTeam(),
-                    snapshot.selectedKind(),
-                    snapshot.selectedIndex(),
-                    snapshot.editMode(),
-                    snapshot.selectedAreaLayer(),
-                    snapshot.selectedAreaIndex()
-            );
-            return;
-        }
-        snapshot.map().ifPresent(BaseMap::syncToClient);
-        sendScreen(
-                player,
-                stack,
-                snapshot.selectedType(),
-                snapshot.selectedMap(),
-                snapshot.selectedTeam(),
-                snapshot.selectedKind(),
-                snapshot.selectedIndex(),
-                snapshot.editMode(),
-                snapshot.selectedAreaLayer(),
-                snapshot.selectedAreaIndex()
-        );
-    }
-
-    private void clearTeam(ServerPlayer player, ItemStack stack) {
-        SelectionSnapshot snapshot = resolveSelection(
-                stack,
-                selectedType,
-                selectedMap,
-                selectedTeam,
-                selectedKind,
-                selectedIndex,
-                editMode,
-                selectedAreaLayer,
-                selectedAreaIndex
-        );
-        if (SpawnPointTool.EDIT_MODE_AREA.equals(snapshot.editMode())) {
-            clearAreaLayer(player, stack, snapshot);
-            return;
-        }
-        if (snapshot.team().isEmpty()) {
-            player.displayClientMessage(Component.translatable("message.fpsm.spawn_point_tool.team_not_found", snapshot.selectedTeam()), false);
-            return;
-        }
-        if (snapshot.mapEditPort().isEmpty()) {
-            player.displayClientMessage(Component.translatable("command.codpattern.map.invalid_kind", snapshot.selectedKind()), false);
-            return;
-        }
-
-        BaseTeam team = snapshot.team().get();
-        ModeMapEditPort editPort = snapshot.mapEditPort().get();
-        List<ModePointData> previousPoints = snapshot.pointLayerPoints();
-        editPort.clearPointLayerPoints(team.name, snapshot.selectedKind());
-        try {
-            CodMapPersistence.saveMapOrRollback(
-                    snapshot.map().orElseThrow(),
-                    () -> editPort.replacePointLayerPoints(team.name, snapshot.selectedKind(), previousPoints));
-        } catch (RuntimeException e) {
-            player.displayClientMessage(Component.translatable(
-                    "message.codpattern.map.save_failed",
-                    snapshot.selectedType(),
-                    snapshot.selectedMap()), false);
-            sendScreen(
-                    player,
-                    stack,
-                    snapshot.selectedType(),
-                    snapshot.selectedMap(),
-                    snapshot.selectedTeam(),
-                    snapshot.selectedKind(),
-                    snapshot.selectedIndex(),
-                    snapshot.editMode(),
-                    snapshot.selectedAreaLayer(),
-                    snapshot.selectedAreaIndex()
-            );
-            return;
-        }
-        snapshot.map().ifPresent(BaseMap::syncToClient);
-        sendScreen(
-                player,
-                stack,
-                snapshot.selectedType(),
-                snapshot.selectedMap(),
-                snapshot.selectedTeam(),
-                snapshot.selectedKind(),
-                -1,
-                snapshot.editMode(),
-                snapshot.selectedAreaLayer(),
-                snapshot.selectedAreaIndex()
-        );
-    }
-
-    private void clearAreaLayer(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot) {
-        if (snapshot.areaMapEditPort().isEmpty()) {
-            player.displayClientMessage(Component.literal("Unsupported area layer: " + snapshot.selectedAreaLayer()), false);
+            player.displayClientMessage(Component.literal("Unsupported area layer: " + layer), false);
             return;
         }
         ModeMapEditPort editPort = snapshot.areaMapEditPort().get();
-        List<ModeAreaData> previousAreas = snapshot.areas();
-        editPort.clearAreaLayerAreas(snapshot.selectedAreaLayer());
-        try {
-            CodMapPersistence.saveMapOrRollback(
-                    snapshot.map().orElseThrow(),
-                    () -> editPort.replaceAreaLayerAreas(snapshot.selectedAreaLayer(), previousAreas));
-        } catch (RuntimeException e) {
-            player.displayClientMessage(Component.translatable(
-                    "message.codpattern.map.save_failed",
-                    snapshot.selectedType(),
-                    snapshot.selectedMap()), false);
-            sendScreen(
-                    player,
-                    stack,
-                    snapshot.selectedType(),
-                    snapshot.selectedMap(),
-                    snapshot.selectedTeam(),
-                    snapshot.selectedKind(),
-                    snapshot.selectedIndex(),
-                    snapshot.editMode(),
-                    snapshot.selectedAreaLayer(),
-                    snapshot.selectedAreaIndex()
-            );
+        int index = snapshot.selectedAreaIndex();
+        if (action == Action.CLEAR_TEAM) {
+            editPort.clearAreaLayerAreas(layer);
+            index = -1;
+        } else if (index < 0 || index >= snapshot.areas().size()
+                || editPort.removeAreaLayerArea(layer, index).isEmpty()) {
+            refresh(player, stack, snapshot, snapshot.selectedIndex(), -1);
             return;
         }
-        snapshot.map().ifPresent(BaseMap::syncToClient);
-        sendScreen(
-                player,
-                stack,
-                snapshot.selectedType(),
-                snapshot.selectedMap(),
-                snapshot.selectedTeam(),
-                snapshot.selectedKind(),
-                snapshot.selectedIndex(),
-                snapshot.editMode(),
-                snapshot.selectedAreaLayer(),
-                -1
-        );
+        saveLayerEdit(player, stack, snapshot,
+                () -> editPort.replaceAreaLayerAreas(layer, snapshot.areas()),
+                snapshot.selectedIndex(), index);
     }
 
-    private void addArea(ServerPlayer player, ItemStack stack) {
-        SelectionSnapshot snapshot = resolveSelection(
-                stack,
-                selectedType,
-                selectedMap,
-                selectedTeam,
-                selectedKind,
-                selectedIndex,
-                SpawnPointTool.EDIT_MODE_AREA,
-                selectedAreaLayer,
-                selectedAreaIndex
-        );
+    private static void addArea(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot) {
         if (snapshot.map().isEmpty()) {
             player.displayClientMessage(Component.translatable("message.fpsm.spawn_point_tool.map_not_found", snapshot.selectedMap()), false);
             return;
@@ -564,49 +329,16 @@ public class SpawnPointToolActionC2SPacket {
                     "message.codpattern.map.save_failed",
                     map.getGameType(),
                     map.getMapName()), false);
-            sendScreen(
-                    player,
-                    stack,
-                    snapshot.selectedType(),
-                    snapshot.selectedMap(),
-                    snapshot.selectedTeam(),
-                    snapshot.selectedKind(),
-                    snapshot.selectedIndex(),
-                    snapshot.editMode(),
-                    snapshot.selectedAreaLayer(),
-                    snapshot.selectedAreaIndex()
-            );
+            refresh(player, stack, snapshot, snapshot.selectedIndex(), snapshot.selectedAreaIndex());
             return;
         }
 
         map.syncToClient();
         player.displayClientMessage(Component.literal("Added area to " + snapshot.selectedAreaLayer()), false);
-        sendScreen(
-                player,
-                stack,
-                snapshot.selectedType(),
-                snapshot.selectedMap(),
-                snapshot.selectedTeam(),
-                snapshot.selectedKind(),
-                snapshot.selectedIndex(),
-                snapshot.editMode(),
-                snapshot.selectedAreaLayer(),
-                snapshot.areas().size()
-        );
+        refresh(player, stack, snapshot, snapshot.selectedIndex(), snapshot.areas().size());
     }
 
-    private void mergeDynamicCandidates(ServerPlayer player, ItemStack stack) {
-        SelectionSnapshot snapshot = resolveSelection(
-                stack,
-                selectedType,
-                selectedMap,
-                selectedTeam,
-                selectedKind,
-                selectedIndex,
-                editMode,
-                selectedAreaLayer,
-                selectedAreaIndex
-        );
+    private static void mergeDynamicCandidates(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot) {
         if (snapshot.map().isEmpty()) {
             player.displayClientMessage(Component.translatable("message.fpsm.spawn_point_tool.map_not_found", snapshot.selectedMap()), false);
             return;

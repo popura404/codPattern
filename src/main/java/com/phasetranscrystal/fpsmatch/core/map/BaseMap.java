@@ -101,7 +101,7 @@ public abstract class BaseMap {
     }
 
     public boolean checkSpecHasPlayer(Player player) {
-        return mapTeams.getSpecPlayers().contains(player.getUUID());
+        return mapTeams.getSpectatorTeam().hasPlayer(player.getUUID());
     }
 
     public void join(ServerPlayer player) {
