@@ -86,31 +86,32 @@ final class CodTdmClientSyncCoordinator {
                 config.getMarkerBarMaxDistance(),
                 config.getMarkerVisibleGraceTicks());
 
+        Map<UUID, ServerPlayer> recipients = currentRecipients();
         if (phase == TdmGamePhase.ENDED) {
             if (settlementRoster == null) {
                 settlementRoster = port.getTeamPlayers(true);
                 // Deliver the deciding kill and both rosters before starting the presentation.
-                rosterCoordinator.broadcastFullSnapshot();
+                rosterCoordinator.broadcastFullSnapshot(recipients);
             } else {
                 // Bootstrap new recipients before their first ENDED packet.
-                rosterCoordinator.synchronize(false);
+                rosterCoordinator.synchronize(false, recipients);
             }
         } else {
             settlementRoster = null;
         }
-        for (ServerPlayer player : currentRecipients()) {
+        for (ServerPlayer player : recipients.values()) {
             ModNetworkChannel.sendToPlayer(scorePacket, player);
             ModNetworkChannel.sendToPlayer(phasePacket, player);
             ModNetworkChannel.sendToPlayer(markerConfigPacket, player);
         }
         if (phase != TdmGamePhase.ENDED) {
-            rosterCoordinator.synchronize(false);
+            rosterCoordinator.synchronize(false, recipients);
         }
         CodTdmRoomManager.getInstance().markRoomListDirty();
     }
 
     void tick() {
-        rosterCoordinator.synchronize(true);
+        rosterCoordinator.synchronize(true, currentRecipients());
     }
 
     void requestRosterResync(ServerPlayer player) {
@@ -121,7 +122,7 @@ final class CodTdmClientSyncCoordinator {
         rosterCoordinator.requestPreview(player);
     }
 
-    private Collection<ServerPlayer> currentRecipients() {
+    private Map<UUID, ServerPlayer> currentRecipients() {
         Map<UUID, ServerPlayer> recipients = new LinkedHashMap<>();
         for (ServerPlayer player : port.getJoinedPlayers()) {
             recipients.put(player.getUUID(), player);
@@ -129,7 +130,7 @@ final class CodTdmClientSyncCoordinator {
         for (ServerPlayer player : port.getSpectatorPlayers()) {
             recipients.put(player.getUUID(), player);
         }
-        return recipients.values();
+        return recipients;
     }
 
     private final class TdmRosterSource implements RoomRosterSyncCoordinator.Source<ServerPlayer> {
@@ -151,7 +152,7 @@ final class CodTdmClientSyncCoordinator {
 
         @Override
         public Collection<ServerPlayer> liveRecipients() {
-            return currentRecipients();
+            return currentRecipients().values();
         }
 
         @Override
@@ -161,8 +162,7 @@ final class CodTdmClientSyncCoordinator {
 
         @Override
         public boolean canRequestResync(ServerPlayer requester) {
-            UUID requesterId = requester.getUUID();
-            return currentRecipients().stream().anyMatch(player -> player.getUUID().equals(requesterId));
+            return currentRecipients().containsKey(requester.getUUID());
         }
     }
 

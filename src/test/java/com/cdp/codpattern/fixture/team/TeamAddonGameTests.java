@@ -68,15 +68,23 @@ public final class TeamAddonGameTests {
                 """.formatted(level.dimension().location())).getAsJsonObject();
         var map = (CodTacticalTdmMap) provider.createRenamed(level, legacy, name + "-old");
         try {
+            var handle = map.roomHandle();
             helper.assertTrue(map.getMapTeams().getTeamByName(AMBER).orElseThrow().getPlayerLimit() == 4
                     && map.readPort().getMaxPlayerCapacity() == 9 && ZERO.equals(map.teams().scores()),
                     "Combine saved capacities with the registered team");
             var point = new SpawnPointData(level.dimension(), spawn, 0, 0);
             map.getMapTeams().getTeams().forEach(team -> team.addSpawnPointData(point));
             map.setMatchEndTeleportPoint(point);
+            helper.assertTrue(handle == map.roomHandle()
+                            && handle.summaryPort().configuredEndPoint().orElseThrow().equals(point),
+                    "The same room handle must reflect later map edits");
             var saved = provider.captureDefinition(map);
             var copy = provider.createRenamed(level, saved, name + "-copy");
             try {
+                var renamed = ((CodTacticalTdmMap) copy).roomHandle();
+                helper.assertTrue(renamed != handle && renamed.roomId().mapName().equals(name + "-copy")
+                                && handle.roomId().mapName().equals(name + "-old"),
+                        "A renamed map must own a separate handle and leave the source identity intact");
                 helper.assertTrue(copy.getMapTeams().getTeamByName(AMBER).orElseThrow()
                         .getSpawnProfile().initialSpawnPoints().get(0).getPosition().equals(spawn),
                         "Added team spawn lost on save and reload");

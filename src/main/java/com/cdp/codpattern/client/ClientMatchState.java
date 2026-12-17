@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client;
 
 import com.cdp.codpattern.client.state.ClientMatchStateStore;
+import com.cdp.codpattern.client.state.ClientRosterIndex;
 import com.cdp.codpattern.client.state.KillFeedEntry;
 import com.cdp.codpattern.client.state.TdmSettlementState;
 import com.cdp.codpattern.client.state.TeamStandings;
@@ -63,6 +64,10 @@ public final class ClientMatchState {
         return STORE.teamPlayersSnapshot();
     }
 
+    public static ClientRosterIndex rosterIndex() {
+        return STORE.rosterIndex();
+    }
+
     public static Map<String, Integer> teamScoresSnapshot() {
         return STORE.teamScoresSnapshot();
     }
@@ -120,6 +125,10 @@ public final class ClientMatchState {
 
     public static List<KillFeedEntry> killFeedSnapshot() {
         return STORE.killFeedSnapshot();
+    }
+
+    public static List<KillFeedEntry> killFeedSnapshot(int limit) {
+        return STORE.killFeedSnapshot(limit);
     }
 
     public static void clearKillFeed() {

@@ -23,8 +23,44 @@ public final class RoomRosterSyncCoordinatorCompatTest {
 
     public static void main(String[] args) {
         deltaModePreservesVersionBootstrapAndCadence();
+        sharedAudiencePreservesReconnectAndTeamSwitch();
         fullOnlyModePreservesRecipientPolicySeparation();
         System.out.println("PASS room roster sync coordinator compat");
+    }
+
+    private static void sharedAudiencePreservesReconnectAndTeamSwitch() {
+        MutableSource source = new MutableSource();
+        source.snapshot.put("kortac", List.of(player(PLAYER, false, 50), player(SECOND, false, 50)));
+        RecordingPublisher publisher = new RecordingPublisher();
+        var coordinator = new RoomRosterSyncCoordinator<>(source, publisher,
+                RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), () -> 1000L);
+
+        var audience = new LinkedHashMap<UUID, String>();
+        audience.put(PLAYER, "one");
+        audience.put(SECOND, "two");
+        coordinator.synchronize(true, audience);
+        require(publisher.last().recipients.equals(List.of("one", "two")),
+                "the supplied audience must preserve the packet order");
+        audience.remove(SECOND);
+        coordinator.synchronize(false, audience);
+        audience.put(SECOND, "reconnected");
+        coordinator.synchronize(false, audience);
+        require(publisher.events.size() == 2 && publisher.last().version == 1
+                        && publisher.last().recipients.equals(List.of("reconnected")),
+                "only the returning recipient should bootstrap, even when the caller reuses its map");
+
+        source.snapshot.put("kortac", List.of(player(PLAYER, true, 50), player(SECOND, false, 50)));
+        coordinator.synchronize(false, audience);
+        source.snapshot.put("kortac", List.of(player(PLAYER, true, 50)));
+        source.snapshot.put("specgru", List.of(player(SECOND, false, 50)));
+        coordinator.synchronize(true, audience);
+        coordinator.synchronize(true, audience);
+        require(publisher.events.size() == 3 && publisher.last().kind.equals("full") && publisher.last().version == 2,
+                "a team switch must discard any pending player deltas and send a single full update");
+        coordinator.broadcastFullSnapshot(audience);
+        require(publisher.last().version == 2 && publisher.last().recipients.equals(List.of("one", "reconnected"))
+                        && source.audienceReads == 0,
+                "a settlement broadcast must reuse the supplied audience and current version");
     }
 
     private static void deltaModePreservesVersionBootstrapAndCadence() {
@@ -137,6 +173,7 @@ public final class RoomRosterSyncCoordinatorCompatTest {
     }
 
     private static final class MutableSource implements RoomRosterSyncCoordinator.Source<String> {
+        private int audienceReads;
         private final Map<String, List<PlayerInfo>> snapshot = new LinkedHashMap<>();
         private final List<String> recipients = new ArrayList<>();
         private final Set<String> authorized = new LinkedHashSet<>();
@@ -154,6 +191,7 @@ public final class RoomRosterSyncCoordinatorCompatTest {
 
         @Override
         public Collection<String> liveRecipients() {
+            audienceReads++;
             return recipients;
         }
 

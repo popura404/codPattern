@@ -20,6 +20,7 @@ import java.util.List;
 
 public final class ClientRoomViewsCompatTest {
     public static void main(String[] args) {
+        ClientRosterCompatTest.main(args);
         checkRoomTransfers();
         checkNativeRefitPhases();
         UUID viewer = UUID.randomUUID();

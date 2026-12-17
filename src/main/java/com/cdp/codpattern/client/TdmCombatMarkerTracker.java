@@ -4,7 +4,8 @@ import com.cdp.codpattern.config.tdm.CodTdmConfig;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ModeFamily;
 import com.cdp.codpattern.app.match.team.TeamRegistry;
-import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
+import com.cdp.codpattern.app.match.team.TeamRules;
+import com.cdp.codpattern.client.state.ClientRosterIndex;
 import com.cdp.codpattern.mixin.accessor.EntityAccessor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -17,7 +18,6 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -79,7 +79,7 @@ public final class TdmCombatMarkerTracker {
             return;
         }
 
-        latestSnapshot = buildSnapshot(localPlayer.getUUID(), ClientTdmState.teamPlayersSnapshot());
+        latestSnapshot = buildSnapshot(localPlayer.getUUID(), ClientMatchState.rosterIndex());
         String phase = ClientTdmState.currentPhase();
         boolean warmup = "WARMUP".equals(phase);
         boolean playing = "PLAYING".equals(phase);
@@ -211,10 +211,8 @@ public final class TdmCombatMarkerTracker {
     }
 
     private void syncHighlightedPlayers(ClientLevel level, Set<UUID> desiredHighlights) {
-        Set<UUID> staleHighlights = new HashSet<>(highlightedPlayers);
-        staleHighlights.removeAll(desiredHighlights);
-        for (UUID playerId : staleHighlights) {
-            setPlayerHighlight(level, playerId, false);
+        for (UUID playerId : highlightedPlayers) {
+            if (!desiredHighlights.contains(playerId)) setPlayerHighlight(level, playerId, false);
         }
         for (UUID playerId : desiredHighlights) {
             setPlayerHighlight(level, playerId, true);
@@ -281,62 +279,19 @@ public final class TdmCombatMarkerTracker {
         return player != null && player.getTeam() instanceof PlayerTeam playerTeam ? playerTeam : null;
     }
 
-    private TeamVisionSnapshot buildSnapshot(UUID localPlayerId, Map<String, List<PlayerInfo>> teamPlayers) {
-        if (localPlayerId == null || teamPlayers == null || teamPlayers.isEmpty()) {
+    private TeamVisionSnapshot buildSnapshot(UUID localPlayerId, ClientRosterIndex roster) {
+        if (localPlayerId == null || roster.isEmpty()) {
             return TeamVisionSnapshot.empty();
         }
-
-        Map<UUID, String> teamByPlayer = new HashMap<>();
-        Set<UUID> livingPlayers = new HashSet<>();
-        Set<UUID> invinciblePlayers = new HashSet<>();
-
-        for (Map.Entry<String, List<PlayerInfo>> entry : teamPlayers.entrySet()) {
-            String teamName = entry.getKey() == null ? "" : entry.getKey();
-            List<PlayerInfo> players = entry.getValue();
-            if (players == null || players.isEmpty()) {
-                continue;
-            }
-            for (PlayerInfo info : players) {
-                if (info == null || info.uuid() == null) {
-                    continue;
-                }
-                teamByPlayer.put(info.uuid(), teamName);
-                if (info.isAlive()) {
-                    livingPlayers.add(info.uuid());
-                }
-                if (info.isInvincible()) {
-                    invinciblePlayers.add(info.uuid());
-                }
-            }
+        if (!roster.teamByPlayer().containsKey(localPlayerId)) {
+            return latestSnapshot.update(localPlayerId, roster, TeamRules.DEFAULT, false);
         }
-
-        String localTeam = teamByPlayer.get(localPlayerId);
-        if (localTeam == null) {
-            return new TeamVisionSnapshot(localPlayerId, null, Map.copyOf(teamByPlayer), Set.copyOf(livingPlayers),
-                    Set.copyOf(invinciblePlayers), Set.of(), Set.of());
-        }
-
-        Set<UUID> teammates = new HashSet<>();
-        Set<UUID> enemies = new HashSet<>();
         var view = ClientRoomViews.current();
         String mode = view == null ? "" : view.room().gameType();
         var rules = TeamRegistry.current().rules(mode);
         boolean individual = GameModeRegistry.findDefinition(mode)
                 .map(def -> def.family() == ModeFamily.PVP_FREE_FOR_ALL).orElse(false);
-        for (Map.Entry<UUID, String> entry : teamByPlayer.entrySet()) {
-            UUID playerId = entry.getKey();
-            if (localPlayerId.equals(playerId)) {
-                continue;
-            }
-            if (!individual && !rules.isEnemy(localTeam, entry.getValue())) {
-                teammates.add(playerId);
-            } else {
-                enemies.add(playerId);
-            }
-        }
-
-        return new TeamVisionSnapshot(localPlayerId, localTeam, Map.copyOf(teamByPlayer), Set.copyOf(livingPlayers),
-                Set.copyOf(invinciblePlayers), Set.copyOf(teammates), Set.copyOf(enemies));
+        return latestSnapshot.update(localPlayerId, roster, rules, individual);
     }
 
     private boolean isInsideEnemyFocusCone(LocalPlayer localPlayer, Player enemy) {
@@ -363,31 +318,44 @@ public final class TdmCombatMarkerTracker {
     }
 
     public static final class TeamVisionSnapshot {
-        private static final TeamVisionSnapshot EMPTY = new TeamVisionSnapshot(null, null, Map.of(), Set.of(), Set.of(),
-                Set.of(), Set.of());
+        private static final TeamVisionSnapshot EMPTY = new TeamVisionSnapshot(null, ClientRosterIndex.EMPTY,
+                TeamRules.DEFAULT, false);
 
         private final UUID localPlayerId;
         private final String localTeam;
-        private final Map<UUID, String> teamByPlayer;
-        private final Set<UUID> livingPlayers;
-        private final Set<UUID> invinciblePlayers;
+        private final ClientRosterIndex roster;
+        private final TeamRules rules;
+        private final boolean individual;
         private final Set<UUID> teammates;
         private final Set<UUID> enemies;
 
-        private TeamVisionSnapshot(UUID localPlayerId,
-                String localTeam,
-                Map<UUID, String> teamByPlayer,
-                Set<UUID> livingPlayers,
-                Set<UUID> invinciblePlayers,
-                Set<UUID> teammates,
-                Set<UUID> enemies) {
+        private TeamVisionSnapshot(UUID localPlayerId, ClientRosterIndex roster, TeamRules rules, boolean individual) {
             this.localPlayerId = localPlayerId;
-            this.localTeam = localTeam;
-            this.teamByPlayer = teamByPlayer;
-            this.livingPlayers = livingPlayers;
-            this.invinciblePlayers = invinciblePlayers;
-            this.teammates = teammates;
-            this.enemies = enemies;
+            this.roster = roster;
+            this.rules = rules;
+            this.individual = individual;
+            localTeam = localPlayerId == null ? null : roster.teamByPlayer().get(localPlayerId);
+            if (localTeam == null) {
+                teammates = enemies = Set.of();
+                return;
+            }
+            Set<UUID> allies = new HashSet<>();
+            Set<UUID> opponents = new HashSet<>();
+            roster.teamByPlayer().forEach((id, team) -> {
+                if (localPlayerId.equals(id)) return;
+                if (individual || rules.isEnemy(localTeam, team)) opponents.add(id);
+                else allies.add(id);
+            });
+            teammates = Set.copyOf(allies);
+            enemies = Set.copyOf(opponents);
+        }
+
+        TeamVisionSnapshot update(UUID viewer, ClientRosterIndex next, TeamRules policy, boolean freeForAll) {
+            // Registered rules are stateless. Entity visibility and aim still update every tick.
+            if (next == roster && viewer.equals(localPlayerId) && rules == policy && individual == freeForAll) {
+                return this;
+            }
+            return new TeamVisionSnapshot(viewer, next, policy, freeForAll);
         }
 
         public static TeamVisionSnapshot empty() {
@@ -407,15 +375,15 @@ public final class TdmCombatMarkerTracker {
         }
 
         public Map<UUID, String> teamByPlayer() {
-            return teamByPlayer;
+            return roster.teamByPlayer();
         }
 
         public boolean isLiving(UUID playerId) {
-            return playerId != null && livingPlayers.contains(playerId);
+            return roster.isLiving(playerId);
         }
 
         public boolean isInvincible(UUID playerId) {
-            return playerId != null && invinciblePlayers.contains(playerId);
+            return roster.isInvincible(playerId);
         }
 
         public boolean isTeammate(UUID playerId) {

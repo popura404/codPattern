@@ -119,7 +119,7 @@ public final class ModeSplitPacketSendRouteCompatTest {
         String source = source("com.cdp.codpattern.compat.fpsmatch.map.CodTdmClientSyncCoordinator");
         requireTokens(source,
                 "rosterCoordinator.requestResync(player);",
-                "return currentRecipients().stream().anyMatch(player -> player.getUUID().equals(requesterId));",
+                "return currentRecipients().containsKey(requester.getUUID());",
                 "rosterCoordinator.requestPreview(player);",
                 "new RoomPreviewRosterPacket(roomKey, version, snapshot)",
                 "for (ServerPlayer player : port.getJoinedPlayers())",
@@ -128,7 +128,7 @@ public final class ModeSplitPacketSendRouteCompatTest {
                 "new RoomPlayerDeltaPacket(roomKey, version, updates)");
 
         int previewMethod = source.indexOf("void requestRosterPreview(ServerPlayer player)");
-        int recipientsMethod = source.indexOf("private Collection<ServerPlayer> currentRecipients", previewMethod);
+        int recipientsMethod = source.indexOf("private Map<UUID, ServerPlayer> currentRecipients", previewMethod);
         require(previewMethod >= 0 && recipientsMethod > previewMethod,
                 "TDM preview method boundary must remain discoverable");
         String previewBody = source.substring(previewMethod, recipientsMethod);

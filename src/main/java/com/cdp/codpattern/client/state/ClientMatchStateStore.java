@@ -33,6 +33,10 @@ public final class ClientMatchStateStore {
     private static final int KILL_FEED_ENTRY_DURATION = 250;
     private static final int KILL_FEED_FADE_TICKS = 10;
     private static final int MAX_KILL_FEED_ENTRIES = 6;
+    private static final Comparator<PlayerInfo> PLAYER_ORDER = Comparator
+            .comparingInt(PlayerInfo::kills).reversed()
+            .thenComparingInt(PlayerInfo::deaths)
+            .thenComparing(PlayerInfo::name, String.CASE_INSENSITIVE_ORDER);
     private static final int BLACKOUT_INFO_FADE_IN_TICKS = 50;
     private static final SoundEvent COUNTDOWN_20S_SOUND = SoundEvent.createVariableRangeEvent(
             ResourceLocation.fromNamespaceAndPath(CodPatternConstants.MOD_ID, "tdm.countdown_20s"));
@@ -77,6 +81,7 @@ public final class ClientMatchStateStore {
     private long lastScoreSyncAtMs = 0L;
     private long lastRosterSyncAtMs = 0L;
     private final Map<String, List<PlayerInfo>> teamPlayers = new HashMap<>();
+    private ClientRosterIndex rosterIndex;
     private final List<ActiveKillFeedEntry> killFeedEntries = new ArrayList<>();
 
     public String currentPhase() {
@@ -207,6 +212,17 @@ public final class ClientMatchStateStore {
         return snapshot;
     }
 
+    public ClientRosterIndex rosterIndex() {
+        if (rosterIndex == null) rosterIndex = ClientRosterIndex.of(teamPlayers);
+        return rosterIndex;
+    }
+
+    private void clearRoster() {
+        teamPlayers.clear();
+        rosterIndex = null;
+        standings = null;
+    }
+
     public Map<String, Integer> teamScoresSnapshot() {
         return new HashMap<>(teamScores);
     }
@@ -226,9 +242,14 @@ public final class ClientMatchStateStore {
     }
 
     public List<KillFeedEntry> killFeedSnapshot() {
-        List<KillFeedEntry> snapshot = new ArrayList<>(killFeedEntries.size());
-        for (ActiveKillFeedEntry entry : killFeedEntries) {
-            snapshot.add(entry.snapshot());
+        return killFeedSnapshot(killFeedEntries.size());
+    }
+
+    public List<KillFeedEntry> killFeedSnapshot(int limit) {
+        int count = Math.min(killFeedEntries.size(), Math.max(0, limit));
+        List<KillFeedEntry> snapshot = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            snapshot.add(killFeedEntries.get(index).snapshot());
         }
         return snapshot;
     }
@@ -242,8 +263,7 @@ public final class ClientMatchStateStore {
         syncedMapName = roomKey;
         rosterVersion = Math.max(0, latestRosterVersion);
         lastRosterSyncAtMs = now;
-        standings = null;
-        teamPlayers.clear();
+        clearRoster();
         if (latestTeamPlayers == null || latestTeamPlayers.isEmpty()) {
             return;
         }
@@ -279,7 +299,7 @@ public final class ClientMatchStateStore {
             }
         }
         for (List<PlayerInfo> players : snapshot.values()) {
-            players.sort(playerComparator());
+            players.sort(PLAYER_ORDER);
         }
 
         syncedMapName = roomKey;
@@ -290,8 +310,7 @@ public final class ClientMatchStateStore {
         roomContextName = roomKey;
         rosterVersion = nextRosterVersion;
         lastRosterSyncAtMs = System.currentTimeMillis();
-        standings = null;
-        teamPlayers.clear();
+        clearRoster();
         teamPlayers.putAll(snapshot);
         return ClientMatchState.RosterDeltaApplyResult.APPLIED;
     }
@@ -410,8 +429,7 @@ public final class ClientMatchStateStore {
         syncedMapName = "";
         rosterVersion = 0;
         lastRosterSyncAtMs = 0L;
-        teamPlayers.clear();
-        standings = null;
+        clearRoster();
         lastScoreSyncAtMs = 0L;
         team1Score = 0;
         team2Score = 0;
@@ -484,13 +502,6 @@ public final class ClientMatchStateStore {
             }
         }
         return false;
-    }
-
-    private Comparator<PlayerInfo> playerComparator() {
-        return Comparator
-                .comparingInt(PlayerInfo::kills).reversed()
-                .thenComparingInt(PlayerInfo::deaths)
-                .thenComparing(PlayerInfo::name, String.CASE_INSENSITIVE_ORDER);
     }
 
     public void updateCountdown(int count, boolean black) {

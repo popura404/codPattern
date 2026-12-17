@@ -141,19 +141,28 @@ public final class RoomRosterSyncCoordinator<R> {
     }
 
     public synchronized void synchronize(boolean fromTick) {
-        Map<UUID, R> recipients = currentRecipients();
-        captureRosterChanges(recipients);
+        synchronize(fromTick, currentRecipients());
+    }
+
+    /** Uses the caller's UUID-indexed audience for this publication only. */
+    public synchronized void synchronize(boolean fromTick, Map<UUID, R> recipients) {
+        captureRosterSnapshot();
         if (settings.deliveryMode() == DeliveryMode.FULL_SNAPSHOT_ONLY) {
             publishFullSnapshot(recipients.values(), false, clock.getAsLong());
             return;
         }
+        trackRecipients(recipients.keySet());
+        captureRosterChanges();
         flushRosterSync(recipients, fromTick);
     }
 
     public synchronized void broadcastFullSnapshot() {
-        Map<UUID, R> recipients = currentRecipients();
-        pendingRosterSnapshot = deepCopyTeamPlayers(source.rosterSnapshot());
-        pendingRosterByPlayer = flatten(pendingRosterSnapshot);
+        broadcastFullSnapshot(currentRecipients());
+    }
+
+    /** Uses the same audience as the other packets in a mode's full-state publication. */
+    public synchronized void broadcastFullSnapshot(Map<UUID, R> recipients) {
+        captureRosterSnapshot();
         publishFullSnapshot(recipients.values(), false, clock.getAsLong());
     }
 
@@ -165,8 +174,7 @@ public final class RoomRosterSyncCoordinator<R> {
             return;
         }
         if (settings.deliveryMode() == DeliveryMode.FULL_SNAPSHOT_ONLY) {
-            pendingRosterSnapshot = deepCopyTeamPlayers(source.rosterSnapshot());
-            pendingRosterByPlayer = flatten(pendingRosterSnapshot);
+            captureRosterSnapshot();
             Collection<R> recipients = settings.resyncDelivery() == ResyncDelivery.REQUESTER_ONLY
                     ? List.of(requester)
                     : currentRecipients().values();
@@ -192,45 +200,43 @@ public final class RoomRosterSyncCoordinator<R> {
         return effectiveVersion();
     }
 
-    private void captureRosterChanges(Map<UUID, R> recipients) {
-        Map<String, List<PlayerInfo>> latestSnapshot = deepCopyTeamPlayers(source.rosterSnapshot());
-        Map<UUID, PlayerRosterState> latestByPlayer = flatten(latestSnapshot);
-        pendingRosterSnapshot = latestSnapshot;
-        pendingRosterByPlayer = latestByPlayer;
+    private void captureRosterSnapshot() {
+        pendingRosterSnapshot = deepCopyTeamPlayers(source.rosterSnapshot());
+        if (settings.deliveryMode() == DeliveryMode.FULL_AND_DELTA) {
+            // Each capture replaces this private index. A completed send can keep the prior index as-is.
+            pendingRosterByPlayer = flatten(pendingRosterSnapshot);
+        }
+    }
 
-        Set<UUID> currentRecipientIds = recipients.keySet();
-        Set<UUID> newRecipients = new HashSet<>(currentRecipientIds);
-        newRecipients.removeAll(knownRecipients);
-        knownRecipients.clear();
-        knownRecipients.addAll(currentRecipientIds);
+    private void trackRecipients(Set<UUID> currentRecipientIds) {
+        if (knownRecipients.equals(currentRecipientIds)) return;
+        knownRecipients.retainAll(currentRecipientIds);
         bootstrapRecipients.retainAll(currentRecipientIds);
-
-        if (!newRecipients.isEmpty()) {
+        for (UUID id : currentRecipientIds) {
+            if (!knownRecipients.add(id)) continue;
             if (pendingDeltaUpdates.isEmpty() && !fullSnapshotPendingForAll && rosterVersion > 0) {
-                bootstrapRecipients.addAll(newRecipients);
+                bootstrapRecipients.add(id);
             } else {
                 fullSnapshotPendingForAll = true;
             }
         }
+    }
 
+    private void captureRosterChanges() {
         if (rosterVersion <= 0) {
             fullSnapshotPendingForAll = true;
             return;
         }
-        if (hasStructuralChange(latestByPlayer)) {
-            pendingDeltaUpdates.clear();
-            bootstrapRecipients.clear();
-            fullSnapshotPendingForAll = true;
+        if (pendingRosterByPlayer.size() != lastSentRosterByPlayer.size()) {
+            requireFullSnapshot();
             return;
         }
 
-        for (Map.Entry<UUID, PlayerRosterState> entry : latestByPlayer.entrySet()) {
+        for (Map.Entry<UUID, PlayerRosterState> entry : pendingRosterByPlayer.entrySet()) {
             UUID playerId = entry.getKey();
             PlayerRosterState previousState = lastSentRosterByPlayer.get(playerId);
-            if (previousState == null) {
-                pendingDeltaUpdates.clear();
-                bootstrapRecipients.clear();
-                fullSnapshotPendingForAll = true;
+            if (previousState == null || !previousState.teamName().equals(entry.getValue().teamName())) {
+                requireFullSnapshot();
                 return;
             }
             PlayerInfo current = entry.getValue().player();
@@ -243,6 +249,12 @@ public final class RoomRosterSyncCoordinator<R> {
                         current));
             }
         }
+    }
+
+    private void requireFullSnapshot() {
+        pendingDeltaUpdates.clear();
+        bootstrapRecipients.clear();
+        fullSnapshotPendingForAll = true;
     }
 
     private void flushRosterSync(Map<UUID, R> recipients, boolean fromTick) {
@@ -299,7 +311,7 @@ public final class RoomRosterSyncCoordinator<R> {
         publisher.publishFull(source.roomKey(), version, pendingRosterSnapshot, recipients);
         if (settings.deliveryMode() == DeliveryMode.FULL_AND_DELTA) {
             rosterVersion = version;
-            lastSentRosterByPlayer = new HashMap<>(pendingRosterByPlayer);
+            lastSentRosterByPlayer = pendingRosterByPlayer;
             pendingDeltaUpdates.clear();
             bootstrapRecipients.clear();
             fullSnapshotPendingForAll = false;
@@ -316,7 +328,7 @@ public final class RoomRosterSyncCoordinator<R> {
                 new ArrayList<>(pendingDeltaUpdates.values()),
                 recipients);
         rosterVersion = nextVersion;
-        lastSentRosterByPlayer = new HashMap<>(pendingRosterByPlayer);
+        lastSentRosterByPlayer = pendingRosterByPlayer;
         pendingDeltaUpdates.clear();
         lastDeltaFlushAtMs = now;
     }
@@ -337,19 +349,6 @@ public final class RoomRosterSyncCoordinator<R> {
             }
         }
         return recipients;
-    }
-
-    private boolean hasStructuralChange(Map<UUID, PlayerRosterState> latestByPlayer) {
-        if (latestByPlayer.size() != lastSentRosterByPlayer.size()) {
-            return true;
-        }
-        for (Map.Entry<UUID, PlayerRosterState> entry : latestByPlayer.entrySet()) {
-            PlayerRosterState previous = lastSentRosterByPlayer.get(entry.getKey());
-            if (previous == null || !previous.teamName().equals(entry.getValue().teamName())) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static int buildChangedMask(PlayerInfo previous, PlayerInfo current) {

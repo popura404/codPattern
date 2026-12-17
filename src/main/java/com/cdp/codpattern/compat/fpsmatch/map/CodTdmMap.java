@@ -42,6 +42,7 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
     private final CodTdmActionPort actionPort;
     private final CodTdmReadPort readPort;
     private final TeamMatchRuntime teamMatchRuntime;
+    private ModeRoomHandle roomHandle;
 
     // 地图配置态
     private final CodTdmKitsRuntime kitsRuntime;
@@ -299,10 +300,14 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
     }
 
     @Override
-    public ModeRoomHandle roomHandle() {
-        return teamMatchRuntime.createRoomHandle(
-                new CodTdmCombatEventAdapter(readPort, actionPort),
-                mapEditPort(readPort, actionPort));
+    public synchronized ModeRoomHandle roomHandle() {
+        // Renames create a new map. These ports read live state for this instance across rounds.
+        if (roomHandle == null) {
+            roomHandle = teamMatchRuntime.createRoomHandle(
+                    new CodTdmCombatEventAdapter(readPort, actionPort),
+                    mapEditPort(readPort, actionPort));
+        }
+        return roomHandle;
     }
 
     private ModeMapEditPort mapEditPort(ModeRoomReadPort readPort, ModeRoomActionPort actionPort) {

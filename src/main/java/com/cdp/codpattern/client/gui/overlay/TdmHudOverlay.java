@@ -15,7 +15,6 @@ import com.cdp.codpattern.client.state.KillFeedEntry;
 import com.cdp.codpattern.client.state.TeamStandings;
 import com.cdp.codpattern.client.state.TdmSettlementState;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
-import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.math.Axis;
 import net.minecraft.Util;
@@ -447,14 +446,7 @@ public class TdmHudOverlay implements IGuiOverlay {
         UUID playerId = player.getUUID();
         var vision = TdmCombatMarkerTracker.INSTANCE.snapshot();
         if (playerId.equals(vision.localPlayerId()) && vision.hasLocalTeam()) return vision.localTeam();
-        for (Map.Entry<String, List<PlayerInfo>> entry : ClientTdmState.teamPlayersSnapshot().entrySet()) {
-            for (PlayerInfo playerInfo : entry.getValue()) {
-                if (playerInfo != null && playerId.equals(playerInfo.uuid())) {
-                    return entry.getKey();
-                }
-            }
-        }
-        return "";
+        return ClientMatchState.rosterIndex().firstTeamOf(playerId);
     }
 
     // Invoked by existing add-ons via a mixin accessor.
@@ -463,30 +455,28 @@ public class TdmHudOverlay implements IGuiOverlay {
     }
 
     private void renderKillFeedAt(GuiGraphics graphics, Font font, int maxWidth, int bottom, int panelHeight) {
-        List<KillFeedEntry> entries = ClientTdmState.killFeedSnapshot();
+        List<KillFeedEntry> entries = ClientMatchState.killFeedSnapshot(3);
         if (entries.isEmpty()) return;
 
         int height = Math.max(KILL_FEED_MIN_ROW_HEIGHT, font.lineHeight);
         int step = height + KILL_FEED_BACKGROUND_VERTICAL_PADDING * 2 + KILL_FEED_ROW_GAP;
         int rowY = panelHeight + KILL_FEED_START_OFFSET;
-        var roster = ClientTdmState.teamPlayersSnapshot();
-        for (int i = 0; i < Math.min(3, entries.size()); i++, rowY += step) {
+        for (KillFeedEntry entry : entries) {
             if (rowY + height + KILL_FEED_BACKGROUND_VERTICAL_PADDING > bottom) break;
-            renderKillFeedRow(graphics, font, KILL_FEED_BACKGROUND_LEFT_PADDING, rowY, maxWidth, height,
-                    entries.get(i), roster);
+            renderKillFeedRow(graphics, font, KILL_FEED_BACKGROUND_LEFT_PADDING, rowY, maxWidth, height, entry);
+            rowY += step;
         }
     }
 
     private void renderKillFeedRow(GuiGraphics graphics, Font font, int x, int y, int width, int contentHeight,
-            KillFeedEntry entry, Map<String, List<PlayerInfo>> roster) {
+            KillFeedEntry entry) {
         int alpha = clamp((int) (entry.alpha() * 255.0f), 0, 255);
         if (alpha <= 0) {
             return;
         }
 
         int textY = y + Math.max(0, (contentHeight - font.lineHeight) / 2);
-        int killerColor = resolveKillFeedTeamColor(entry.killerName(), 0xFFF3F3F3, roster);
-        int victimColor = resolveKillFeedTeamColor(entry.victimName(), 0xFFE7A5A5, roster);
+        int killerColor = resolveKillFeedTeamColor(entry.killerName(), 0xFFF3F3F3);
         KillFeedRowLayout layout = measureKillFeedRow(font, entry, width);
 
         if (entry.blunder()) {
@@ -511,6 +501,7 @@ public class TdmHudOverlay implements IGuiOverlay {
             return;
         }
 
+        int victimColor = resolveKillFeedTeamColor(entry.victimName(), 0xFFE7A5A5);
         String fittedKiller = GuiTextHelper.ellipsize(font, entry.killerName(), layout.killerMaxWidth());
         String fittedVictim = GuiTextHelper.ellipsize(font, entry.victimName(), layout.victimMaxWidth());
         int killerWidth = font.width(fittedKiller);
@@ -699,7 +690,7 @@ public class TdmHudOverlay implements IGuiOverlay {
         // Death also switches the player to spectator mode until the server respawns them.
         if (ClientTdmState.isDead()) {
             String killer = ClientTdmState.killerName();
-            String team = teamOf(killer, ClientTdmState.teamPlayersSnapshot());
+            String team = ClientMatchState.rosterIndex().teamOfName(killer);
             TdmPhaseHud.death(graphics, font, screenWidth, screenHeight, killer,
                     team.isBlank() ? "" : teamNameLabel(team));
         } else if ("PLAYING".equals(ClientTdmState.currentPhase())
@@ -707,23 +698,13 @@ public class TdmHudOverlay implements IGuiOverlay {
             Entity camera = minecraft.getCameraEntity();
             boolean following = camera != null && camera != minecraft.player;
             String team = following && camera instanceof Player player
-                    ? teamOf(player.getGameProfile().getName(), ClientTdmState.teamPlayersSnapshot()) : "";
+                    ? ClientMatchState.rosterIndex().teamOfName(player.getGameProfile().getName()) : "";
             TdmPhaseHud.spectate(graphics, font, screenWidth, screenHeight,
                     following ? camera.getName().getString() : "", team.isBlank() ? "" : teamNameLabel(team));
         }
     }
 
-    private String teamOf(String playerName, Map<String, List<PlayerInfo>> roster) {
-        if (playerName == null || playerName.isBlank()) return "";
-        for (Map.Entry<String, List<PlayerInfo>> entry : roster.entrySet()) {
-            for (PlayerInfo player : entry.getValue()) {
-                if (player != null && playerName.equals(player.name())) return entry.getKey();
-            }
-        }
-        return "";
-    }
-
-    private int resolveKillFeedTeamColor(String playerName, int fallbackColor, Map<String, List<PlayerInfo>> roster) {
+    private int resolveKillFeedTeamColor(String playerName, int fallbackColor) {
         if (playerName == null || playerName.isBlank()) {
             return fallbackColor;
         }
@@ -733,7 +714,8 @@ public class TdmHudOverlay implements IGuiOverlay {
             return 0xFFFFD54A;
         }
 
-        return TeamHudStyle.accent(ClientMatchState.teamStandings(), teamOf(playerName, roster), fallbackColor, true);
+        return TeamHudStyle.accent(ClientMatchState.teamStandings(),
+                ClientMatchState.rosterIndex().teamOfName(playerName), fallbackColor, true);
     }
 
     private KillFeedRowLayout measureKillFeedRow(Font font, KillFeedEntry entry, int maxWidth) {
