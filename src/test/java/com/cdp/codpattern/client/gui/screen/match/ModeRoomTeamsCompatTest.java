@@ -1,11 +1,15 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.app.match.model.MetricDisplay;
+import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.model.RoomSummaryMetric;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.app.match.model.TeamDescriptor;
 import com.cdp.codpattern.app.match.team.FreeForAll;
+import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -15,6 +19,68 @@ public final class ModeRoomTeamsCompatTest {
         teamPages();
         registeredScores();
         freeForAll();
+        roomListUpdates();
+        restoreMembership();
+    }
+
+    private static ModeRoomSessionState frontlineLobby() {
+        return new ModeRoomSessionState((key, summary) -> summary == null
+                ? key.startsWith("frontline|") : "frontline".equals(summary.gameType));
+    }
+
+    private static void roomListUpdates() {
+        var state = frontlineLobby();
+        var lobby = state.lobbySummaryState();
+        var actions = new ModeRoomActionController(state, new ModeRoomUiState(), () -> {});
+        var first = new ModeRoomData("frontline", "a", "WAITING", 1, 4, Map.of(), Map.of(), 0, true);
+        var second = new ModeRoomData("frontline", "b", "WAITING", 1, 4, Map.of(), Map.of(), 0, true);
+        var hidden = new ModeRoomData("other", "a", "WAITING", 1, 4, Map.of(), Map.of(), 0, true);
+        var source = new HashMap<>(Map.of(first.roomKey(), first, hidden.roomKey(), hidden));
+        lobby.queueSnapshot(source, 1, 1000);
+        source.clear();
+        require(actions.flushPendingRoomList(1000) && state.rooms().equals(Map.of(first.roomKey(), first)),
+                "first snapshot publishes immediately, filtered and detached from the packet");
+        var previous = state.rooms();
+        state.setSelectedRoom(first.roomKey());
+        lobby.queueSnapshot(Map.of(first.roomKey(), first), 2, 1100);
+        lobby.queueSnapshot(Map.of(second.roomKey(), second), 3, 1140);
+        require(!actions.flushPendingRoomList(1199) && state.rooms() == previous && lobby.snapshotVersion() == 1,
+                "a newer packet restarts the debounce window");
+        require(actions.flushPendingRoomList(1200) && state.rooms() != previous && previous.containsKey(first.roomKey())
+                && state.rooms().equals(Map.of(second.roomKey(), second)) && lobby.snapshotVersion() == 3
+                && lobby.lastUpdatedAtMs() == 1200 && state.selectedRoom() == null,
+                "publish only the latest map and clear a vanished preview");
+        lobby.queueSnapshot(null, 4, 1250);
+        lobby.discardPending();
+        require(!actions.flushPendingRoomList(1310) && lobby.snapshotVersion() == 3, "closing discards pending data");
+        lobby.queueSnapshot(null, 5, 1400);
+        require(actions.flushPendingRoomList(1460) && lobby.isEmpty(), "empty update");
+        lobby.queueSnapshot(Map.of(first.roomKey(), first), 6, 1461);
+        require(actions.flushPendingRoomList(1461), "an empty lobby always accepts a snapshot immediately");
+    }
+
+    private static void restoreMembership() {
+        UUID viewer = UUID.randomUUID();
+        var a = new RoomViewContext(viewer, RoomId.of("frontline", "a"), UUID.randomUUID(), UUID.randomUUID());
+        var b = new RoomViewContext(viewer, RoomId.of("frontline", "b"), UUID.randomUUID(), UUID.randomUUID());
+        var other = new RoomViewContext(viewer, RoomId.of("other", "c"), UUID.randomUUID(), UUID.randomUUID());
+        var state = frontlineLobby();
+        ClientRoomViews.bindViewer(viewer);
+        try {
+            require(ClientRoomViews.change(null, a, 1) && state.syncJoinedRoom(false)
+                    && a.equals(state.joinedView()) && a.room().encode().equals(state.selectedRoom()),
+                    "restoring a room on screen open requests a roster");
+            require(!state.syncJoinedRoom(true) && !state.syncJoinedRoom(false), "no second request on tick or resize");
+            require(ClientRoomViews.change(a, b, 2) && !state.syncJoinedRoom(true)
+                    && b.equals(state.joinedView()) && a.room().encode().equals(state.selectedRoom()),
+                    "a transfer keeps the current preview and relies on server roster packets");
+            state.setSelectedRoom(b.room().encode());
+            require(ClientRoomViews.change(b, other, 3) && !state.syncJoinedRoom(true) && state.joinedRoom() == null
+                    && state.selectedRoom() == null && !state.joinedRoomLiveState().hasLiveRoom()
+                    && !state.syncJoinedRoom(true), "a different mode clears live controls and cannot trigger a resync");
+        } finally {
+            ClientRoomViews.clear();
+        }
     }
 
     private static void teamPages() {

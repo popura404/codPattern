@@ -8,7 +8,6 @@ import com.phasetranscrystal.fpsmatch.core.map.BaseTeam;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.scores.Team;
 
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -29,7 +28,6 @@ final class CodTdmMapRuntimeAssembly {
             CodTdmMap map,
             Consumer<ServerPlayer> leaveFromBaseMapAction,
             Supplier<String> mapNameSupplier,
-            BooleanSupplier startedSupplier,
             Runnable markStartedAction,
             Runnable markStoppedAction
     ) {
@@ -55,7 +53,6 @@ final class CodTdmMapRuntimeAssembly {
                 endTeleportRuntime,
                 leaveFromBaseMapAction,
                 mapNameSupplier,
-                startedSupplier,
                 markStartedAction,
                 markStoppedAction
         );
@@ -76,7 +73,6 @@ final class CodTdmMapRuntimeAssembly {
             CodTdmEndTeleportRuntime endTeleportRuntime,
             Consumer<ServerPlayer> leaveFromBaseMapAction,
             Supplier<String> mapNameSupplier,
-            BooleanSupplier startedSupplier,
             Runnable markStartedAction,
             Runnable markStoppedAction
     ) {
@@ -109,7 +105,6 @@ final class CodTdmMapRuntimeAssembly {
                 endTeleportRuntime,
                 runtimeBundle,
                 mapNameSupplier,
-                startedSupplier,
                 markStartedAction,
                 markStoppedAction
         );

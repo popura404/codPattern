@@ -38,9 +38,7 @@ final class CodTdmMapComposition {
             Consumer<ServerPlayer> scheduleRespawnAction,
             BooleanSupplier hasMatchEndTeleportPointSupplier,
             Function<ServerPlayer, Boolean> teleportToMatchEndPointAction,
-            CodTdmHooksComposition.MapPort hooksMapPort,
-            CodTdmCoordinatorComposition.MapPort coordinatorMapPort,
-            Supplier<Iterable<ServerPlayer>> joinedPlayersSupplier,
+            CodTdmMapPortAdapter mapPort,
             Runnable startGameAction,
             LongFunction<VoteService.StartVoteAttempt> startVoteRequests,
             Runnable transitionToEndedAction,
@@ -50,7 +48,7 @@ final class CodTdmMapComposition {
         CodTdmHooksComposition.SupportHooksBundle supportHooks = CodTdmHooksComposition.createSupportHooks(
                 playerState,
                 matchState.rules,
-                hooksMapPort,
+                mapPort,
                 clearPlayerInventoryAction,
                 scheduleRespawnAction,
                 matchState::phase,
@@ -61,7 +59,7 @@ final class CodTdmMapComposition {
                 transitionToEndedAction
         );
         CodTdmCoordinatorComposition.CoordinatorsBundle coordinators = CodTdmCoordinatorComposition.create(
-                coordinatorMapPort,
+                mapPort,
                 playerState,
                 matchState,
                 supportHooks.voteService(),
@@ -74,7 +72,7 @@ final class CodTdmMapComposition {
                 resetGameAction
         );
         CodTdmMatchResultExporter matchResultExporter = new CodTdmMatchResultExporter(
-                coordinatorMapPort,
+                mapPort,
                 matchState,
                 playerState,
                 mapNameSupplier,
@@ -86,10 +84,10 @@ final class CodTdmMapComposition {
                 new CodTdmPhaseStateMapPortAdapter(
                         coordinators.roundLifecycleCoordinator(),
                         hasMatchEndTeleportPointSupplier,
-                        joinedPlayersSupplier,
+                        mapPort::joinedPlayers,
                         player -> teleportToMatchEndPointAction.apply(player),
                         mapNameSupplier,
-                        coordinatorMapPort::gameType,
+                        mapPort::gameType,
                         resetGameAction,
                         matchResultExporter::exportOnMatchEnded
                 )

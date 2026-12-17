@@ -199,6 +199,16 @@ public class ModeRoomActionController {
     public void updateRoomList(long snapshotVersion, Map<String, ModeRoomData> rooms) {
         long now = System.currentTimeMillis();
         roomState.lobbySummaryState().applySnapshot(rooms, snapshotVersion, now);
+        roomListUpdated(now);
+    }
+
+    public boolean flushPendingRoomList(long now) {
+        if (!roomState.applyPendingRoomList(now)) return false;
+        roomListUpdated(now);
+        return true;
+    }
+
+    private void roomListUpdated(long now) {
         roomState.selectedRoomPreviewState().syncFromLobby(roomState.lobbySummaryState(), now);
         if (switchRequest != null && !roomState.rooms().containsKey(switchTargetRoom)) {
             cancelSwitch();
@@ -299,7 +309,6 @@ public class ModeRoomActionController {
         }
         if (success) {
             roomState.setJoinedRoom(null);
-            roomState.clearTeamPlayers();
 
             showRoomNotice(Component.translatable("screen.codpattern.room.notice.left_room").getString(),
                     CodTheme.TEXT_SECONDARY);

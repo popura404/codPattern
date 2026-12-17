@@ -2,7 +2,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.tactical.port.CodTacticalTdmReadPort;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
-import com.cdp.codpattern.app.match.team.TeamRegistry;
+import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.model.CodTdmTeamPersistenceSnapshot;
 import com.cdp.codpattern.app.tdm.port.CodTdmReadPort;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
@@ -13,51 +13,33 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
 
 class CodTdmMapReadPortAdapter implements CodTdmReadPort {
     private final TeamMatchPolicy policy;
-    private final CodTdmMapReadViews readViews;
+    private final CodTdmMap map;
+    private final TeamRules rules;
     private final CodTdmMapReadRuntime readRuntime;
 
     protected CodTdmMapReadPortAdapter(
             TeamMatchPolicy policy,
-            CodTdmMapReadViews readViews,
+            CodTdmMap map,
             CodTdmMapReadRuntime readRuntime
     ) {
         this.policy = policy;
-        this.readViews = readViews;
+        this.map = map;
+        this.rules = readRuntime.matchState().rules;
         this.readRuntime = readRuntime;
     }
 
     static CodTdmReadPort fromMap(
             TeamMatchPolicy policy,
             CodTdmMap map,
-            CodTdmMapReadRuntime readRuntime,
-            Supplier<String> mapNameSupplier,
-            BooleanSupplier startedSupplier
+            CodTdmMapReadRuntime readRuntime
     ) {
-        CodTdmMapReadViews readViews = new CodTdmMapReadViews(
-                TeamRegistry.current().rules(policy.gameType()),
-                mapNameSupplier,
-                map::checkGameHasPlayer,
-                map::checkSpecHasPlayer,
-                startedSupplier,
-                () -> CodTdmMapTeamViews.teamPlayerCountsSnapshot(map),
-                () -> CodTdmMapTeamViews.maxPlayerCapacity(map),
-                teamName -> map.getMapTeams().checkTeam(teamName),
-                teamName -> map.getMapTeams().testTeamIsFull(teamName),
-                player -> CodTdmMapTeamViews.findTeamNameByPlayer(map, player),
-                () -> CodTdmMapTeamViews.teamBalanceSnapshots(map),
-                map::getMapArea,
-                () -> map.getServerLevel().dimension().location().toString(),
-                () -> CodTdmMapTeamViews.teamPersistenceSnapshots(map)
-        );
         if (policy.tacticalCompatibilityPorts()) {
-            return new TacticalReadPortAdapter(policy, readViews, readRuntime);
+            return new TacticalReadPortAdapter(policy, map, readRuntime);
         }
-        return new CodTdmMapReadPortAdapter(policy, readViews, readRuntime);
+        return new CodTdmMapReadPortAdapter(policy, map, readRuntime);
     }
 
     @Override
@@ -67,22 +49,22 @@ class CodTdmMapReadPortAdapter implements CodTdmReadPort {
 
     @Override
     public String mapName() {
-        return readViews.mapName();
+        return map.mapName;
     }
 
     @Override
     public boolean containsJoinedPlayer(UUID playerId) {
-        return readViews.containsJoinedPlayer(playerId);
+        return map.checkGameHasPlayer(playerId);
     }
 
     @Override
     public boolean containsSpectator(ServerPlayer player) {
-        return readViews.containsSpectator(player);
+        return map.checkSpecHasPlayer(player);
     }
 
     @Override
     public boolean isStarted() {
-        return readViews.isStarted();
+        return map.isStart;
     }
 
     @Override
@@ -128,52 +110,52 @@ class CodTdmMapReadPortAdapter implements CodTdmReadPort {
 
     @Override
     public Map<String, Integer> getTeamPlayerCountsSnapshot() {
-        return readViews.teamPlayerCountsSnapshot();
+        return CodTdmMapTeamViews.teamPlayerCountsSnapshot(map);
     }
 
     @Override
     public int getMaxPlayerCapacity() {
-        return readViews.maxPlayerCapacity();
+        return CodTdmMapTeamViews.maxPlayerCapacity(map);
     }
 
     @Override
     public boolean hasTeam(String teamName) {
-        return readViews.hasTeam(teamName);
+        return map.getMapTeams().checkTeam(teamName);
     }
 
     @Override
     public boolean isTeamFull(String teamName) {
-        return readViews.isTeamFull(teamName);
+        return map.getMapTeams().testTeamIsFull(teamName);
     }
 
     @Override
     public Optional<String> findTeamNameByPlayer(ServerPlayer player) {
-        return readViews.findTeamNameByPlayer(player);
+        return CodTdmMapTeamViews.findTeamNameByPlayer(map, player);
     }
 
     @Override
     public Optional<String> chooseAutoJoinTeam(int maxTeamDiff) {
-        return readViews.chooseAutoJoinTeam(maxTeamDiff);
+        return rules.autoJoin(List.copyOf(CodTdmMapTeamViews.teamBalanceSnapshots(map)), this::isTeamFull, maxTeamDiff);
     }
 
     @Override
     public boolean canJoinWithBalance(String teamName, int maxTeamDiff) {
-        return readViews.canJoinWithBalance(teamName, maxTeamDiff);
+        return rules.canJoin(List.copyOf(CodTdmMapTeamViews.teamBalanceSnapshots(map)), teamName, maxTeamDiff);
     }
 
     @Override
     public AreaData mapArea() {
-        return readViews.mapArea();
+        return map.getMapArea();
     }
 
     @Override
     public String dimensionId() {
-        return readViews.dimensionId();
+        return map.getServerLevel().dimension().location().toString();
     }
 
     @Override
     public List<CodTdmTeamPersistenceSnapshot> teamPersistenceSnapshots() {
-        return readViews.teamPersistenceSnapshots();
+        return CodTdmMapTeamViews.teamPersistenceSnapshots(map);
     }
 
     @Override
@@ -185,10 +167,10 @@ class CodTdmMapReadPortAdapter implements CodTdmReadPort {
             implements CodTacticalTdmReadPort {
         private TacticalReadPortAdapter(
                 TeamMatchPolicy policy,
-                CodTdmMapReadViews readViews,
+                CodTdmMap map,
                 CodTdmMapReadRuntime readRuntime
         ) {
-            super(policy, readViews, readRuntime);
+            super(policy, map, readRuntime);
         }
     }
 }

@@ -39,8 +39,6 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -51,10 +49,9 @@ public class ModeRoomScreen extends Screen {
     private static final int BASE_ROOM_HEADER_HEIGHT = 38;
     private static final int BACKGROUND_SCRIM = 0x50000000;
     private static final long ENTER_ANIMATION_MS = 180L;
-    private static final long ROOM_LIST_APPLY_DEBOUNCE_MS = 60L;
     private static final long INFO_CONTENT_FADE_MS = 85L;
 
-    private final ModeRoomSessionState roomState = new ModeRoomSessionState();
+    private final ModeRoomSessionState roomState;
     private final ModeRoomUiState uiState = new ModeRoomUiState();
     private final ModeRoomActionController actionController;
     private final String modeFilterGameType;
@@ -89,9 +86,6 @@ public class ModeRoomScreen extends Screen {
     // 视觉状态
     private long openedAtMs = 0L;
     private final Map<String, Long> roomEnteredAtMs = new HashMap<>();
-    private Map<String, ModeRoomData> pendingRoomListUpdate = null;
-    private long pendingRoomListSnapshotVersion = 0L;
-    private long pendingRoomListReceivedAtMs = 0L;
     private String infoContextKey = "";
     private long infoContentTransitionAtMs = 0L;
 
@@ -122,6 +116,7 @@ public class ModeRoomScreen extends Screen {
     public ModeRoomScreen(String modeFilterGameType, Screen previousScreen) {
         super(Component.translatable("screen.codpattern.room.title"));
         this.modeFilterGameType = normalizeModeFilter(modeFilterGameType);
+        this.roomState = new ModeRoomSessionState(this.modeFilterGameType == null ? null : this::matchesModeFilter);
         this.previousScreen = previousScreen;
         this.actionController = new ModeRoomActionController(roomState, uiState, this::updateButtonStates);
     }
@@ -156,7 +151,7 @@ public class ModeRoomScreen extends Screen {
         }
         roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
         openedAtMs = System.currentTimeMillis();
-        restoreJoinedRoomFromClientStateIfNeeded();
+        syncJoinedRoom(false);
         actionController.requestRoomList();
         addButtons();
         addRenderableWidget(new LobbyBackButton(backBounds, btn -> onClose()));
@@ -417,10 +412,8 @@ public class ModeRoomScreen extends Screen {
     public void tick() {
         super.tick();
         actionController.tick();
-        restoreJoinedRoomFromClientStateIfNeeded();
-        refreshJoinedRoomLiveState();
-        flushPendingRoomListUpdate(false);
-        sanitizeRoomStateForModeFilter();
+        syncJoinedRoom(true);
+        flushPendingRoomListUpdate(System.currentTimeMillis());
         refreshInfoContextTransition(false);
         updateButtonStates();
     }
@@ -626,18 +619,15 @@ public class ModeRoomScreen extends Screen {
      * 更新房间列表
      */
     public void updateRoomList(long snapshotVersion, Map<String, ModeRoomData> rooms) {
-        pendingRoomListUpdate = rooms == null ? new HashMap<>() : new HashMap<>(rooms);
-        pendingRoomListSnapshotVersion = Math.max(0L, snapshotVersion);
-        pendingRoomListReceivedAtMs = System.currentTimeMillis();
-        if (roomState.rooms().isEmpty()) {
-            flushPendingRoomListUpdate(true);
-        }
+        long now = System.currentTimeMillis();
+        roomState.lobbySummaryState().queueSnapshot(rooms, snapshotVersion, now);
+        if (roomState.rooms().isEmpty()) flushPendingRoomListUpdate(now);
     }
 
-    private void applyRoomListUpdate(Map<String, ModeRoomData> rooms) {
-        Set<String> previous = new HashSet<>(roomState.rooms().keySet());
-        actionController.updateRoomList(pendingRoomListSnapshotVersion, filterRoomsByMode(rooms));
-        sanitizeRoomStateForModeFilter();
+    private void flushPendingRoomListUpdate(long nowMs) {
+        Set<String> previous = roomState.rooms().keySet();
+        if (!actionController.flushPendingRoomList(nowMs)) return;
+        roomState.sanitizeModeFilter();
         roomCount = Component.translatable("screen.codpattern.room.room_count", roomState.rooms().size());
         if (displayedRoomKey() == null) {
             if (!compact && !roomState.rooms().isEmpty()) {
@@ -663,28 +653,19 @@ public class ModeRoomScreen extends Screen {
      * 更新当前房间的玩家列表
      */
     public void updatePlayerList(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
-        if (!matchesModeFilter(roomKey, roomState.rooms().get(roomKey))) {
-            sanitizeRoomStateForModeFilter();
-            return;
-        }
-        actionController.updatePlayerList(roomKey, rosterVersion, teamPlayers);
-        sanitizeRoomStateForModeFilter();
+        if (roomState.matchesModeFilter(roomKey)) actionController.updatePlayerList(roomKey, rosterVersion, teamPlayers);
+        roomState.sanitizeModeFilter();
     }
 
     public void updatePlayerDelta(String roomKey, int rosterVersion) {
-        if (!matchesModeFilter(roomKey, roomState.rooms().get(roomKey))) {
-            sanitizeRoomStateForModeFilter();
-            return;
-        }
-        actionController.updatePlayerDelta(roomKey, rosterVersion);
-        sanitizeRoomStateForModeFilter();
+        if (roomState.matchesModeFilter(roomKey)) actionController.updatePlayerDelta(roomKey, rosterVersion);
+        roomState.sanitizeModeFilter();
     }
 
     public void updatePreviewPlayerList(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
-        if (!matchesModeFilter(roomKey, roomState.rooms().get(roomKey))) {
-            return;
+        if (roomState.matchesModeFilter(roomKey)) {
+            actionController.updatePreviewPlayerList(roomKey, rosterVersion, teamPlayers);
         }
-        actionController.updatePreviewPlayerList(roomKey, rosterVersion, teamPlayers);
     }
 
     /**
@@ -692,26 +673,26 @@ public class ModeRoomScreen extends Screen {
      */
     public void setJoinedRoom(String roomKey) {
         actionController.setJoinedRoom(roomKey);
-        sanitizeRoomStateForModeFilter();
+        roomState.sanitizeModeFilter();
     }
 
     public void roomViewChanged(String roomKey) {
         actionController.roomViewChanged(roomKey);
-        sanitizeRoomStateForModeFilter();
+        roomState.sanitizeModeFilter();
     }
 
     public void handleJoinResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
         actionController.handleJoinResult(success, roomKey, reasonCode, reasonMessage);
-        sanitizeRoomStateForModeFilter();
+        roomState.sanitizeModeFilter();
     }
 
     public void handleLeaveResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
         actionController.handleLeaveResult(success, roomKey, reasonCode, reasonMessage);
-        sanitizeRoomStateForModeFilter();
+        roomState.sanitizeModeFilter();
     }
 
     public boolean canDisplayTransfer(String target) {
-        return matchesModeFilter(target, roomState.rooms().get(target));
+        return roomState.matchesModeFilter(target);
     }
 
     public boolean isSwitchingRooms() {
@@ -743,8 +724,7 @@ public class ModeRoomScreen extends Screen {
     @Override
     public void removed() {
         actionController.reset();
-        pendingRoomListUpdate = null;
-        pendingRoomListSnapshotVersion = 0L;
+        roomState.lobbySummaryState().discardPending();
         roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
         if (minecraft != null && minecraft.getConnection() != null) actionController.unsubscribeRoomList();
         super.removed();
@@ -753,20 +733,6 @@ public class ModeRoomScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
-    }
-
-    private void flushPendingRoomListUpdate(boolean force) {
-        if (pendingRoomListUpdate == null) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        if (!force && now - pendingRoomListReceivedAtMs < ROOM_LIST_APPLY_DEBOUNCE_MS) {
-            return;
-        }
-        Map<String, ModeRoomData> toApply = pendingRoomListUpdate;
-        pendingRoomListUpdate = null;
-        pendingRoomListReceivedAtMs = 0L;
-        applyRoomListUpdate(toApply);
     }
 
     private void refreshInfoContextTransition(boolean force) {
@@ -779,100 +745,13 @@ public class ModeRoomScreen extends Screen {
         }
     }
 
-    private void restoreJoinedRoomFromClientStateIfNeeded() {
-        if (roomState.joinedRoom() != null && !roomState.joinedRoom().isBlank()) {
-            sanitizeRoomStateForModeFilter();
-            return;
-        }
-        String restoredJoinedRoom = ClientRoomViews.currentRoomKey();
-        if (restoredJoinedRoom == null || restoredJoinedRoom.isBlank()
-                || !matchesModeFilter(restoredJoinedRoom, roomState.rooms().get(restoredJoinedRoom))) {
-            return;
-        }
-        roomState.setJoinedRoom(restoredJoinedRoom);
-        if ((roomState.selectedRoom() == null || roomState.selectedRoom().isBlank())
-                && restoredJoinedRoom != null
-                && !restoredJoinedRoom.isBlank()) {
-            roomState.setSelectedRoom(restoredJoinedRoom);
-        }
-        refreshJoinedRoomLiveState();
+    private void syncJoinedRoom(boolean refreshExisting) {
+        if (!roomState.syncJoinedRoom(refreshExisting)) return;
         ModeRoomClientPackets.requestRoomRosterResync();
         refreshInfoContextTransition(true);
     }
 
-    private void refreshJoinedRoomLiveState() {
-        String joinedRoom = roomState.joinedRoom();
-        if (joinedRoom == null || joinedRoom.isBlank()) {
-            roomState.joinedRoomLiveState().clear();
-            return;
-        }
-        String clientRoomContext = ClientRoomViews.currentRoomKey();
-        if (clientRoomContext != null
-                && !clientRoomContext.isBlank()
-                && !joinedRoom.equals(clientRoomContext)) {
-            if (!matchesModeFilter(clientRoomContext, roomState.rooms().get(clientRoomContext))) {
-                clearJoinedRoomForFilterMismatch(joinedRoom);
-                return;
-            }
-            roomState.setJoinedRoom(clientRoomContext);
-            joinedRoom = clientRoomContext;
-        }
-        if (!matchesModeFilter(joinedRoom, roomState.rooms().get(joinedRoom))) {
-            clearJoinedRoomForFilterMismatch(joinedRoom);
-            return;
-        }
-        roomState.joinedRoomLiveState().setRoomKey(joinedRoom);
-        roomState.joinedRoomLiveState().refreshFromClientState();
-    }
-
-    private void sanitizeRoomStateForModeFilter() {
-        if (modeFilterGameType == null || modeFilterGameType.isBlank()) {
-            return;
-        }
-        String joinedRoom = roomState.joinedRoom();
-        if (joinedRoom != null
-                && !joinedRoom.isBlank()
-                && !matchesModeFilter(joinedRoom, roomState.rooms().get(joinedRoom))) {
-            clearJoinedRoomForFilterMismatch(joinedRoom);
-        }
-        String selectedRoom = roomState.selectedRoom();
-        if (selectedRoom != null
-                && !selectedRoom.isBlank()
-                && !matchesModeFilter(selectedRoom, roomState.rooms().get(selectedRoom))) {
-            roomState.setSelectedRoom(null);
-        }
-        if ((roomState.selectedRoom() == null || roomState.selectedRoom().isBlank())
-                && roomState.joinedRoom() != null
-                && !roomState.joinedRoom().isBlank()) {
-            roomState.setSelectedRoom(roomState.joinedRoom());
-        }
-    }
-
-    private void clearJoinedRoomForFilterMismatch(String joinedRoom) {
-        roomState.setJoinedRoom(null);
-        roomState.joinedRoomLiveState().clear();
-        if (joinedRoom != null && joinedRoom.equals(roomState.selectedRoom())) {
-            roomState.setSelectedRoom(null);
-        }
-    }
-
-    private Map<String, ModeRoomData> filterRoomsByMode(Map<String, ModeRoomData> rooms) {
-        if (modeFilterGameType == null || modeFilterGameType.isBlank() || rooms == null || rooms.isEmpty()) {
-            return rooms == null ? new HashMap<>() : new HashMap<>(rooms);
-        }
-        Map<String, ModeRoomData> filtered = new LinkedHashMap<>();
-        for (Map.Entry<String, ModeRoomData> entry : rooms.entrySet()) {
-            if (matchesModeFilter(entry.getKey(), entry.getValue())) {
-                filtered.put(entry.getKey(), entry.getValue());
-            }
-        }
-        return filtered;
-    }
-
     private boolean matchesModeFilter(String roomKey, ModeRoomData roomData) {
-        if (modeFilterGameType == null || modeFilterGameType.isBlank()) {
-            return true;
-        }
         String roomGameType = roomData == null ? null : roomData.gameType;
         if (roomGameType == null || roomGameType.isBlank()) {
             try {

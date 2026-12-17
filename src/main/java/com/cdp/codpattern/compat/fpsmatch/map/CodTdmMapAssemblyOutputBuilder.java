@@ -4,7 +4,6 @@ import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
 import com.cdp.codpattern.app.tdm.port.CodTdmActionPort;
 import com.cdp.codpattern.app.tdm.port.CodTdmReadPort;
 
-import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 final class CodTdmMapAssemblyOutputBuilder {
@@ -19,7 +18,6 @@ final class CodTdmMapAssemblyOutputBuilder {
             CodTdmEndTeleportRuntime endTeleportRuntime,
             CodTdmMapRuntimeBundleBuilder.RuntimeBundle runtimeBundle,
             Supplier<String> mapNameSupplier,
-            BooleanSupplier startedSupplier,
             Runnable markStartedAction,
             Runnable markStoppedAction
     ) {
@@ -56,13 +54,7 @@ final class CodTdmMapAssemblyOutputBuilder {
                 endTeleportRuntime,
                 runtimeBundle.matchProgressRuntime()
         );
-        CodTdmReadPort readPort = CodTdmMapReadPortAdapter.fromMap(
-                policy,
-                map,
-                readRuntime,
-                mapNameSupplier,
-                startedSupplier
-        );
+        CodTdmReadPort readPort = CodTdmMapReadPortAdapter.fromMap(policy, map, readRuntime);
         return new CodTdmMapAssemblyOutput(lifecycleRuntime, actionPort, readPort);
     }
 }

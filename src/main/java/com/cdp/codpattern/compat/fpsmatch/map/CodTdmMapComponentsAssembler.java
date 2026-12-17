@@ -2,9 +2,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.MinecraftServer;
 
-import java.nio.file.Path;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -22,32 +20,6 @@ final class CodTdmMapComponentsAssembler {
             Supplier<String> mapNameSupplier,
             Consumer<ServerPlayer> leaveFromBaseMapAction
     ) {
-        CodTdmHooksMapPortAdapter hooksMapPort = new CodTdmHooksMapPortAdapter(
-                () -> CodTdmMapTeamViews.joinedPlayers(map),
-                player -> CodTdmMapTeamViews.findTeamNameByPlayer(map, player),
-                map::getServerLevel,
-                playerId -> map.getServerLevel().getPlayerByUUID(playerId)
-        );
-        CodTdmCoordinatorMapPortAdapter coordinatorMapPort = new CodTdmCoordinatorMapPortAdapter(
-                map::checkGameHasPlayer,
-                map::syncToClient,
-                () -> CodTdmMapTeamViews.teamBalanceSnapshots(map),
-                teamName -> map.getMapTeams().checkTeam(teamName),
-                teamName -> map.getMapTeams().testTeamIsFull(teamName),
-                player -> CodTdmMapTeamViews.findTeamNameByPlayer(map, player),
-                player -> map.getMapTeams().leaveTeam(player),
-                map::join,
-                playerId -> map.getMapTeams().removePlayer(playerId),
-                map::getGameType,
-                map::getServerLevel,
-                () -> CodTdmMapTeamViews.joinedPlayers(map),
-                () -> CodTdmMapTeamViews.spectatorPlayers(map),
-                () -> CodTdmMapTeamViews.randomizeAllTeamSpawnsAndCollectMissingTeams(map),
-                map::teleportPlayerToRoundStartPoint,
-                map::givePlayerKits,
-                map::givePlayerKitsSilently,
-                () -> CodTdmMapTeamViews.teamRosters(map)
-        );
         return CodTdmMapComposition.compose(
                 playerState,
                 matchState,
@@ -57,18 +29,12 @@ final class CodTdmMapComponentsAssembler {
                 respawnRuntime::scheduleRespawn,
                 endTeleportRuntime::hasMatchEndTeleportPoint,
                 endTeleportRuntime::teleportPlayerToMatchEndPoint,
-                hooksMapPort,
-                coordinatorMapPort,
-                coordinatorMapPort::joinedPlayers,
+                new CodTdmMapPortAdapter(map),
                 map::startGame,
                 map::openStartVote,
                 map::victory,
                 map::resetGame,
-                resolveMatchRecordDir(policy)
+                policy::resolveMatchRecordDirectory
         );
-    }
-
-    private static java.util.function.Function<MinecraftServer, Path> resolveMatchRecordDir(TeamMatchPolicy policy) {
-        return policy::resolveMatchRecordDirectory;
     }
 }

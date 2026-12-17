@@ -76,7 +76,6 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
                 this,
                 player -> CodTdmMap.super.leave(player),
                 () -> mapName,
-                () -> isStart,
                 () -> this.isStart = true,
                 () -> this.isStart = false
         );

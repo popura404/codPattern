@@ -6,14 +6,32 @@ import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 
 public class ModeRoomSessionState {
     private final LobbySummaryState lobbySummaryState = new LobbySummaryState();
     private final JoinedRoomLiveState joinedRoomLiveState = new JoinedRoomLiveState();
     private final SelectedRoomPreviewState selectedRoomPreviewState = new SelectedRoomPreviewState();
+    private final BiPredicate<String, ModeRoomData> modeFilter;
     private String selectedRoom;
     private String joinedRoom;
     private RoomViewContext joinedView;
+
+    public ModeRoomSessionState() {
+        this(null);
+    }
+
+    public ModeRoomSessionState(BiPredicate<String, ModeRoomData> modeFilter) {
+        this.modeFilter = modeFilter;
+    }
+
+    public boolean matchesModeFilter(String roomKey) {
+        return modeFilter == null || modeFilter.test(roomKey, rooms().get(roomKey));
+    }
+
+    boolean applyPendingRoomList(long nowMs) {
+        return lobbySummaryState.applyPending(nowMs, modeFilter);
+    }
 
     public LobbySummaryState lobbySummaryState() {
         return lobbySummaryState;
@@ -73,6 +91,7 @@ public class ModeRoomSessionState {
         return joinedRoomLiveState.teamPlayers();
     }
 
+    // Legacy entry point. The packet handler has already updated ClientMatchState.
     public void setTeamPlayers(Map<String, List<PlayerInfo>> teamPlayers) {
         joinedRoomLiveState.refreshFromClientState();
     }
@@ -89,7 +108,7 @@ public class ModeRoomSessionState {
             return false;
         }
         String clientRoomContext = ClientRoomViews.currentRoomKey();
-        if (clientRoomContext == null || clientRoomContext.isBlank()) {
+        if (clientRoomContext == null || clientRoomContext.isBlank() || !matchesModeFilter(clientRoomContext)) {
             return false;
         }
         setJoinedRoom(clientRoomContext);
@@ -104,6 +123,47 @@ public class ModeRoomSessionState {
         }
         joinedRoomLiveState.setRoomKey(joinedRoom);
         joinedRoomLiveState.refreshFromClientState();
+    }
+
+    /** A restored membership needs one resync. A normal tick or a transfer uses the existing packet flow. */
+    public boolean syncJoinedRoom(boolean refreshExisting) {
+        if (joinedRoom == null || joinedRoom.isBlank()) {
+            if (!restoreJoinedRoomFromClientState()) {
+                if (refreshExisting) sanitizeModeFilter();
+                return false;
+            }
+            if (selectedRoom == null || selectedRoom.isBlank()) setSelectedRoom(joinedRoom);
+            refreshJoinedRoomLiveState();
+            if (refreshExisting) sanitizeModeFilter();
+            return true;
+        }
+
+        sanitizeModeFilter();
+        if (!refreshExisting || joinedRoom == null) return false;
+        String current = ClientRoomViews.currentRoomKey();
+        if (current != null && !current.isBlank() && !current.equals(joinedRoom)) {
+            if (!matchesModeFilter(current)) {
+                clearFilteredRoom();
+                return false;
+            }
+            setJoinedRoom(current);
+        }
+        refreshJoinedRoomLiveState();
+        return false;
+    }
+
+    public void sanitizeModeFilter() {
+        if (modeFilter == null) return;
+        if (joinedRoom != null && !joinedRoom.isBlank() && !matchesModeFilter(joinedRoom)) clearFilteredRoom();
+        if (selectedRoom != null && !selectedRoom.isBlank() && !matchesModeFilter(selectedRoom)) setSelectedRoom(null);
+        if ((selectedRoom == null || selectedRoom.isBlank()) && joinedRoom != null && !joinedRoom.isBlank()) {
+            setSelectedRoom(joinedRoom);
+        }
+    }
+
+    private void clearFilteredRoom() {
+        if (joinedRoom.equals(selectedRoom)) setSelectedRoom(null);
+        setJoinedRoom(null);
     }
 
     public String currentRoomState(String fallbackPhase) {
