@@ -1,15 +1,17 @@
 package com.cdp.codpattern.client.gui.overlay;
 
-import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.app.tdm.service.TdmSettlementTiming;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.state.TeamStandings;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.Mth;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,21 +36,31 @@ final class TdmSettlementScoreboard {
     }
 
     private static Map<String, List<PlayerInfo>> lastRoster = Map.of();
-    private static List<Row> kortac = List.of(), specgru = List.of();
+    private static final Map<String, List<Row>> ranked = new HashMap<>();
 
     private TdmSettlementScoreboard() {}
 
-    static void draw(GuiGraphics g, Font font, int w, int h, double age, int homeScore, int awayScore,
-                     boolean homeIsKortac, boolean affiliated, UUID localId, Map<String, List<PlayerInfo>> rosters,
-                     boolean builtIn) {
+    static void draw(GuiGraphics g, Font font, int w, int h, double age, TeamStandings standings,
+                     String localTeam, boolean affiliated, UUID localId, Map<String, List<PlayerInfo>> rosters,
+                     boolean builtIn, String winner) {
         float alpha = ease(age / .25);
-        if (alpha < .016f) return;
+        if (alpha < .016f || standings.teams().isEmpty()) return;
         if (!lastRoster.equals(rosters)) {
-            kortac = rows(rosters, TdmTeamNames.KORTAC);
-            specgru = rows(rosters, TdmTeamNames.SPECGRU);
+            ranked.clear();
+            rosters.forEach((team, players) -> ranked.put(team, players.stream().sorted(RANK).map(Row::new).toList()));
             lastRoster = rosters;
         }
+        if (standings.teams().size() != 2) {
+            drawGrid(g, font, w, h, age, standings, localTeam, affiliated, localId, winner, alpha);
+            return;
+        }
 
+        // Keep the original two-column layout, with the local team on the left.
+        int homeIndex = standings.teams().get(0).equals(localTeam) ? 0 : 1;
+        String home = standings.teams().get(homeIndex);
+        String away = standings.teams().get(1 - homeIndex);
+        List<Row> homeRows = ranked.getOrDefault(home, List.of());
+        List<Row> awayRows = ranked.getOrDefault(away, List.of());
         int margin = w < 315 ? 6 : Math.round(Mth.clamp(w * .042f, 10, 42));
         int reportW = Math.min(540, w - 2 * margin);
         int gap = w < 315 ? 3 : Math.round(Mth.clamp(w * .021f, 5, 18));
@@ -59,13 +71,13 @@ final class TdmSettlementScoreboard {
         int headerH = shortScreen ? 12 : Math.round(Mth.clamp(h * .038f, 12, 20));
         int preferredRow = shortScreen ? 13 : Math.round(Mth.clamp(h * .046f, 14, 25));
 
-        String left = Integer.toString(homeScore), right = Integer.toString(awayScore);
+        String left = Integer.toString(standings.score(home)), right = Integer.toString(standings.score(away));
         float scoreHeight = shortScreen ? 26f : Mth.clamp(Math.min(w * .107f, h * .18f), 28, 83);
         float scoreScale = Math.min(scoreHeight / 8f, boardW * .61f / Math.max(1, Math.max(font.width(left), font.width(right))));
         int numberH = Math.round(scoreScale * 8);
         int topMargin = Math.max(21, Math.round(h * .085f)), bottomMargin = Math.max(5, h / 35);
         int available = Math.max(1, h - topMargin - bottomMargin - numberH - scoreGap - headerH);
-        int totalRows = Math.max(1, Math.max(kortac.size(), specgru.size()));
+        int totalRows = Math.max(1, Math.max(homeRows.size(), awayRows.size()));
         int rowH = Mth.clamp(available / totalRows, font.lineHeight + 4, preferredRow);
         int pageSize = Math.max(1, available / rowH);
         int pages = (totalRows + pageSize - 1) / pageSize;
@@ -78,8 +90,6 @@ final class TdmSettlementScoreboard {
         int middle = w / 2;
         float leftX = middle - numberGap - font.width(left) * scoreScale;
         float rightX = middle + numberGap;
-        String home = homeIsKortac ? TdmTeamNames.KORTAC : TdmTeamNames.SPECGRU;
-        String away = homeIsKortac ? TdmTeamNames.SPECGRU : TdmTeamNames.KORTAC;
 
         text(g, font, left, leftX, y, scoreScale, 0xc8eaff, alpha);
         text(g, font, right, rightX, y, scoreScale, 0xf1d1c8, alpha);
@@ -88,25 +98,85 @@ final class TdmSettlementScoreboard {
             int dotY = y + numberH * i / 3;
             g.fill(middle - dot / 2, dotY, middle - dot / 2 + dot, dotY + dot, argb(0x92a5a8, alpha));
         }
-        faction(g, font, home, true, boardX, leftX - gap, y + numberH / 2f, w, alpha, builtIn);
-        faction(g, font, away, false, rightX + font.width(right) * scoreScale + gap,
+        faction(g, font, standings, home, true, boardX, leftX - gap, y + numberH / 2f, w, alpha, builtIn);
+        faction(g, font, standings, away, false, rightX + font.width(right) * scoreScale + gap,
                 boardX + reportW, y + numberH / 2f, w, alpha, builtIn);
 
         int boardY = y + numberH + scoreGap;
         int first = page * pageSize;
         board(g, font, boardX, boardY, boardW, headerH, rowH, compact, true,
-                affiliated, localId, homeIsKortac ? kortac : specgru, first, visibleRows, alpha);
+                affiliated, localId, homeRows, first, visibleRows, alpha);
         board(g, font, boardX + boardW + gap, boardY, boardW, headerH, rowH, compact, false,
-                affiliated, localId, homeIsKortac ? specgru : kortac, first, visibleRows, alpha);
+                affiliated, localId, awayRows, first, visibleRows, alpha);
     }
 
-    private static List<Row> rows(Map<String, List<PlayerInfo>> rosters, String team) {
-        return rosters.getOrDefault(team, List.of()).stream().sorted(RANK).map(Row::new).toList();
+    private record Panel(String team, int firstRow) {}
+
+    private static void drawGrid(GuiGraphics g, Font font, int w, int h, double age, TeamStandings standings,
+                                 String localTeam, boolean affiliated, UUID localId, String winner, float alpha) {
+        int count = standings.teams().size();
+        int gap = w < 315 ? 4 : 8;
+        int columns = Math.min(count, Mth.clamp((w - gap) / 148, 1, 4));
+        int width = Math.min(270, (w - gap * (columns + 1)) / columns);
+        int top = Math.max(24, h / 10);
+        int available = Math.max(1, h - top - 16);
+        int bands = Math.min((count + columns - 1) / columns, Math.max(1, available / 96));
+        int panelHeight = available / bands;
+        int titleHeight = 21, header = 13;
+        int body = Math.max(1, panelHeight - titleHeight - header - gap);
+        int mostPlayers = 1;
+        for (String team : standings.teams()) {
+            mostPlayers = Math.max(mostPlayers, ranked.getOrDefault(team, List.of()).size());
+        }
+        int rowHeight = Mth.clamp(body / mostPlayers, font.lineHeight + 4, 22);
+        int rowsPerPanel = Math.max(1, body / rowHeight);
+        // Show each team before continuing long rosters. Empty teams still need a score and a label.
+        List<Panel> panels = new ArrayList<>();
+        for (int first = 0; first < mostPlayers; first += rowsPerPanel) {
+            for (String team : standings.teams()) {
+                if (first == 0 || first < ranked.getOrDefault(team, List.of()).size()) {
+                    panels.add(new Panel(team, first));
+                }
+            }
+        }
+        int capacity = columns * bands;
+        int pages = (panels.size() + capacity - 1) / capacity;
+        int page = Math.min(pages - 1, (int) (age * pages / (TdmSettlementTiming.SCOREBOARD_TICKS / 20.0)));
+        int firstPanel = page * capacity;
+        int visible = Math.min(capacity, panels.size() - firstPanel);
+        int usedBands = (visible + columns - 1) / columns;
+        int blockHeight = (usedBands - 1) * panelHeight + titleHeight + header
+                + Math.min(mostPlayers, rowsPerPanel) * rowHeight;
+        int startY = top + (available - blockHeight) / 2;
+        for (int i = 0; i < visible; i++) {
+            Panel panel = panels.get(firstPanel + i);
+            String team = panel.team();
+            int band = i / columns;
+            int slots = Math.min(columns, visible - band * columns);
+            int x = (w - (width + gap) * slots + gap) / 2 + (i % columns) * (width + gap);
+            int y = startY + band * panelHeight;
+            int ink = TeamHudStyle.accent(standings, team, 0xFFCDDCDD, false) & 0xFFFFFF;
+            String points = Integer.toString(standings.score(team));
+            float scale = Math.min(1.7f, width * .4f / Math.max(1, font.width(points)));
+            int scoreWidth = Math.round(font.width(points) * scale);
+            String label = TeamHudStyle.name(standings, team);
+            if (team.equals(winner)) label = I18n.get("screen.codpattern.room.phase.victory") + " · " + label;
+            text(g, font, GuiTextHelper.ellipsize(font, label, width - scoreWidth - 7),
+                    x, y + 6, 1, ink, alpha);
+            text(g, font, points, x + width - scoreWidth, y + 3, scale, ink, alpha);
+            board(g, font, x, y + titleHeight, width, header, rowHeight, width < 153, team.equals(localTeam),
+                    affiliated && team.equals(localTeam), localId, ranked.getOrDefault(team, List.of()),
+                    panel.firstRow(), rowsPerPanel, alpha);
+        }
+        if (pages > 1) {
+            String label = I18n.get("hud.codpattern.tdm.result.page_index", page + 1, pages);
+            text(g, font, label, (w - font.width(label)) / 2f, h - 13, 1, HEADER, alpha);
+        }
     }
 
-    private static void faction(GuiGraphics g, Font font, String team, boolean home, float x0, float x1,
+    private static void faction(GuiGraphics g, Font font, TeamStandings standings, String team, boolean home, float x0, float x1,
                                 float centerY, int w, float alpha, boolean builtIn) {
-        String code = team.toUpperCase(Locale.ROOT), name = I18n.get("hud.codpattern.tdm.team." + team);
+        String code = team.toUpperCase(Locale.ROOT), name = TeamHudStyle.name(standings, team);
         float available = Math.max(1, x1 - x0);
         float size = Math.min(Mth.clamp(w * .022f, 8, 19) / font.lineHeight, available / font.width(name));
         float small = Math.min(Mth.clamp(w * .0105f, 6, 9) / font.lineHeight, available / font.width(code));

@@ -1,6 +1,7 @@
 package com.cdp.codpattern.app.match.extension;
 
 import com.cdp.codpattern.app.match.model.GameModeDefinition;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
@@ -17,6 +18,10 @@ public interface ModeModule {
     }
 
     List<GameModeDefinition> definitions();
+
+    /** Called once during catalog freeze. Modules extending existing modes can return empty definitions. */
+    default void registerTeams(TeamRegistry.Registrar teams) {
+    }
 
     default List<DamageDirectionResolver> damageDirectionResolvers() {
         return List.of();

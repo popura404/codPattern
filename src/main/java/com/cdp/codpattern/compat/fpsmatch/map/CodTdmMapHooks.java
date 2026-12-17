@@ -2,7 +2,6 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.tdm.service.PhaseStateMachine;
 import com.cdp.codpattern.app.tdm.service.PlayerDeathService;
-import com.cdp.codpattern.app.tdm.service.ScoreService;
 import com.cdp.codpattern.app.tdm.service.VoteService;
 
 import java.util.Map;
@@ -18,13 +17,6 @@ final class CodTdmMapHooks {
             CodTdmJoinedPlayerBroadcaster joinedPlayerBroadcaster
     ) {
         return new CodTdmPhaseStateHooks(port, playerState, joinedPlayerBroadcaster);
-    }
-
-    static ScoreService.Hooks createScoreHooks(
-            CodTdmScoreHooksPort port,
-            CodTdmJoinedPlayerBroadcaster joinedPlayerBroadcaster
-    ) {
-        return new CodTdmScoreHooks(port, joinedPlayerBroadcaster);
     }
 
     static PlayerDeathService.Hooks createPlayerDeathHooks(

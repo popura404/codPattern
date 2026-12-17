@@ -1,9 +1,9 @@
 package com.cdp.codpattern.client.gui.overlay;
 
-import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.app.tdm.service.TdmSettlementTiming;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.state.TdmSettlementState;
+import com.cdp.codpattern.client.state.TeamStandings;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
@@ -75,10 +75,15 @@ public final class TdmSettlementRenderer {
     static void render(GuiGraphics graphics, Font font, int width, int height, double elapsedSeconds,
                        int kortacScore, int specgruScore, String localTeam, UUID localId,
                        Map<String, List<PlayerInfo>> rosters, String modeName, boolean builtIn, String winningTeam) {
-        boolean isKortac = TdmTeamNames.KORTAC.equalsIgnoreCase(localTeam);
-        boolean affiliated = isKortac || TdmTeamNames.SPECGRU.equalsIgnoreCase(localTeam);
-        int homeScore = isKortac ? kortacScore : specgruScore;
-        int awayScore = isKortac ? specgruScore : kortacScore;
+        render(graphics, font, width, height, elapsedSeconds, TeamStandings.legacy(kortacScore, specgruScore),
+                localTeam == null ? "" : localTeam.toLowerCase(java.util.Locale.ROOT), localId, rosters, modeName,
+                builtIn, winningTeam);
+    }
+
+    static void render(GuiGraphics graphics, Font font, int width, int height, double elapsedSeconds,
+                       TeamStandings standings, String localTeam, UUID localId, Map<String, List<PlayerInfo>> rosters,
+                       String modeName, boolean builtIn, String winningTeam) {
+        boolean affiliated = standings.scores().containsKey(localTeam);
         boolean neutralWin = !affiliated && !winningTeam.isEmpty();
         Verdict verdict = winningTeam.isEmpty() || neutralWin ? Verdict.DRAW
                 : winningTeam.equalsIgnoreCase(localTeam) ? Verdict.VICTORY : Verdict.DEFEAT;
@@ -117,7 +122,9 @@ public final class TdmSettlementRenderer {
                 }
                 if (opacity >= .016f) {
                     if (neutralWin) {
-                        String winner = I18n.get("hud.codpattern.tdm.result." + winningTeam + "_win_title");
+                        String key = "hud.codpattern.tdm.result." + winningTeam + "_win_title";
+                        String winner = I18n.get(key);
+                        if (winner.equals(key)) winner = I18n.get("screen.codpattern.room.phase.victory");
                         float textScale = Math.min(titleWidth / (float) Math.max(1, font.width(winner)),
                                 titleHeight / (float) font.lineHeight);
                         text(graphics, font, winner, (w - font.width(winner) * textScale) / 2,
@@ -128,15 +135,19 @@ public final class TdmSettlementRenderer {
                     }
                     if (elapsedSeconds >= INTRO_END) {
                         String caption = !neutralWin ? verdict.caption : builtIn
-                                ? I18n.get("hud.codpattern.tdm.team." + winningTeam)
+                                ? TeamHudStyle.name(standings, winningTeam)
                                 : winningTeam.toUpperCase(java.util.Locale.ROOT);
+                        if (standings.teams().size() > 2 && verdict == Verdict.DEFEAT) {
+                            caption = I18n.get("screen.codpattern.room.phase.victory") + " · "
+                                    + TeamHudStyle.name(standings, winningTeam);
+                        }
                         drawCaption(graphics, font, w, titleY + titleHeight + captionGap,
                                 captionScale, caption, verdict.accent, opacity);
                     }
                 }
             } else {
                 TdmSettlementScoreboard.draw(graphics, font, w, h, elapsedSeconds - SCORES_START,
-                        homeScore, awayScore, isKortac, affiliated, localId, rosters, builtIn);
+                        standings, localTeam, affiliated, localId, rosters, builtIn, winningTeam);
             }
             float modeAlpha = ease((elapsedSeconds - INTRO_END) / .22);
             if (modeAlpha >= .016f && modeName != null) {
@@ -158,6 +169,7 @@ public final class TdmSettlementRenderer {
 
     private static void drawCaption(GuiGraphics g, Font font, int w, int y, float size,
                                     String caption, int ink, float alpha) {
+        size = Math.min(size, w * .72f / Math.max(1f, font.width(caption) + (caption.length() - 1) * font.lineHeight * .36f));
         float spacing = font.lineHeight * size * .36f;
         float length = font.width(caption) * size + (caption.length() - 1) * spacing;
         float x = (w - length) / 2;

@@ -148,7 +148,9 @@ public class ModeRoomActionController {
                     CodTheme.TEXT_DANGER);
             return;
         }
-        if (teamName == null || teamName.isBlank()) {
+        if (teamName == null || teamName.isBlank()
+                || ModeRoomTextFormatter.roomTeams(roomState.joinedView().room().gameType()).stream()
+                .noneMatch(team -> team.teamName().equals(teamName))) {
             return;
         }
         ModeRoomClientPackets.selectTeam(roomState.joinedRoom(), teamName, roomState.joinedView());

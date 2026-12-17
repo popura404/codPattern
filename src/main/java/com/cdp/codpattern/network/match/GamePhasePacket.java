@@ -4,7 +4,8 @@ import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.service.ServerRoomViews;
 import com.cdp.codpattern.app.tdm.model.TdmScoreGoal;
-import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
+import com.cdp.codpattern.app.match.team.TeamRules;
+import com.cdp.codpattern.app.match.team.TeamDefinition;
 import com.cdp.codpattern.network.handler.ClientPacketBridge;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
@@ -59,11 +60,14 @@ public class GamePhasePacket extends RoomViewPacket {
                 ? buf.readMap(buffer -> buffer.readEnum(ModeCapability.class), FriendlyByteBuf::readBoolean)
                 : Map.of();
         this.scoreLimit = buf.isReadable() ? Math.max(0, buf.readVarInt()) : 0;
-        this.forcedWinnerTeam = buf.isReadable() ? settlementWinner(phase, buf.readUtf(16)) : "";
+        String award = buf.isReadable() ? buf.readUtf(16) : "";
+        if (award.isEmpty() && buf.isReadable()) award = buf.readUtf(TeamDefinition.MAX_NAME_LENGTH);
+        this.forcedWinnerTeam = settlementWinner(phase, award);
     }
 
     private static String settlementWinner(String phase, String team) {
-        return "ENDED".equals(phase) && TdmTeamNames.isPlayableTeam(team) ? team : "";
+        if (!"ENDED".equals(phase) || team == null) return "";
+        return TeamRules.TIE.equals(team) || TeamDefinition.isPlayableName(team) ? team : "";
     }
 
     public String forcedWinnerTeam() {
@@ -80,7 +84,13 @@ public class GamePhasePacket extends RoomViewPacket {
                 buf.writeMap(actions, FriendlyByteBuf::writeEnum, FriendlyByteBuf::writeBoolean);
                 // Append the award only to ENDED frames. Score-based matches keep their wire format.
                 if (scoreLimit > 0 || !forcedWinnerTeam.isEmpty()) buf.writeVarInt(scoreLimit);
-                if (!forcedWinnerTeam.isEmpty()) buf.writeUtf(forcedWinnerTeam, 16);
+                if (forcedWinnerTeam.length() > 16) {
+                    // Keep the original bounded field readable by protocol 20 clients.
+                    buf.writeUtf("", 16);
+                    buf.writeUtf(forcedWinnerTeam, TeamDefinition.MAX_NAME_LENGTH);
+                } else if (!forcedWinnerTeam.isEmpty()) {
+                    buf.writeUtf(forcedWinnerTeam, 16);
+                }
             }
         }
     }

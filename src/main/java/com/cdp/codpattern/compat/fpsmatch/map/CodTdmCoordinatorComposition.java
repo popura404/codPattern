@@ -2,7 +2,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
-import com.cdp.codpattern.app.tdm.service.TeamBalanceService;
+import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.service.TeamPlayerSnapshotService;
 import com.cdp.codpattern.app.tdm.service.VoteService;
 import net.minecraft.server.level.ServerLevel;
@@ -33,7 +33,7 @@ final class CodTdmCoordinatorComposition {
 
         void syncToClient();
 
-        List<TeamBalanceService.TeamSnapshot> teamBalanceSnapshots();
+        List<TeamRules.TeamSnapshot> teamBalanceSnapshots();
 
         boolean hasTeam(String teamName);
 
@@ -87,8 +87,8 @@ final class CodTdmCoordinatorComposition {
                 mapPort::syncToClient
         );
         CodTdmTeamSwitchBalanceChecker teamSwitchBalanceChecker =
-                (currentTeam, targetTeam, maxTeamDiff) -> TeamBalanceService.canSwitchWithBalance(
-                        mapPort.teamBalanceSnapshots(),
+                (currentTeam, targetTeam, maxTeamDiff) -> matchState.rules.canSwitch(
+                        List.copyOf(mapPort.teamBalanceSnapshots()),
                         currentTeam,
                         targetTeam,
                         maxTeamDiff

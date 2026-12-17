@@ -29,7 +29,10 @@ group = mod_group_id
 def hasZombiesAddon = false
 ext.hasZombiesAddon = false
 def withDirectionFixture = providers.gradleProperty('withDamageDirectionFixture').map { it.toBoolean() }.getOrElse(false)
-def gameTestDirectory = project.file(findProperty('gameTestRunDir') ?: (withDirectionFixture ? 'build/direction-qa/game' : 'run'))
+def withTeamFixture = providers.gradleProperty('withTeamFixture').map { it.toBoolean() }.getOrElse(false)
+def defaultGameTestDirectory = withTeamFixture ? 'build/team-qa/game' : withDirectionFixture ? 'build/direction-qa/game' : 'run'
+def gameTestDirectory = project.file(findProperty('gameTestRunDir') ?: defaultGameTestDirectory)
+def gameTestModRoot = layout.buildDirectory.dir(withTeamFixture ? 'team-qa/gametestMod/codpattern' : 'gametestMod/codpattern')
 
 base {
     archivesName = mod_id
@@ -71,8 +74,8 @@ minecraft {
 
         gameTestServer {
             workingDirectory gameTestDirectory
-            property 'forge.enabledGameTestNamespaces', findProperty('gameTestNamespaces') ?: mod_id
-            environment 'MOD_CLASSES', "${mod_id}%%${layout.buildDirectory.dir('gametestMod/codpattern').get().asFile.absolutePath}"
+            property 'forge.enabledGameTestNamespaces', findProperty('gameTestNamespaces') ?: (withTeamFixture ? 'team_fixture' : mod_id)
+            environment 'MOD_CLASSES', "${mod_id}%%${gameTestModRoot.get().asFile.absolutePath}"
         }
 
         data {
@@ -216,7 +219,7 @@ def legacyMergedGameTestModRoot = layout.buildDirectory.dir('gametestMod/main')
 tasks.register('syncGameTestModClasses', Sync) {
     group = 'verification'
     description = 'Build the main-only exploded mod root used by Forge GameTest.'
-    into layout.buildDirectory.dir('gametestMod/codpattern')
+    into gameTestModRoot
     from(sourceSets.main.output.resourcesDir) {
         into '.'
     }
@@ -250,6 +253,19 @@ if (withDirectionFixture) {
         from 'src/test/fixtures/direction-addon'
     }
     tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn directionFixtureJar }
+}
+
+// This addon changes the built-in TDM roster. Keep its world and tests separate from the two-team baseline.
+if (withTeamFixture) {
+    def teamFixtureJar = tasks.register('teamTestAddon', Jar) {
+        dependsOn tasks.named('testClasses')
+        archiveFileName = 'team-test-addon.jar'
+        destinationDirectory = new File(gameTestDirectory, 'mods')
+        from(sourceSets.test.output.classesDirs) { include 'com/cdp/codpattern/fixture/team/**' }
+        from 'src/test/fixtures/team-addon'
+        from('src/main/resources/data/codpattern_refit/structures/empty.nbt') { into 'data/team_fixture/structures' }
+    }
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn teamFixtureJar }
 }
 
 tasks.named('jar', Jar).configure {

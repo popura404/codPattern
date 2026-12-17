@@ -1,5 +1,6 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
+import com.cdp.codpattern.app.tdm.model.CodTdmTeamPersistenceSnapshot;
 import com.phasetranscrystal.fpsmatch.core.data.TeamSpawnProfile;
 import com.phasetranscrystal.fpsmatch.core.map.BaseTeam;
 import net.minecraft.server.level.ServerPlayer;
@@ -13,20 +14,20 @@ final class CodTdmMapMutationRuntime {
     private final BiConsumer<String, ServerPlayer> joinTeamAction;
     private final Consumer<ServerPlayer> joinSpectatorAction;
     private final Runnable syncToClientAction;
-    private final BiConsumer<String, Integer> addTeamAction;
+    private final Consumer<CodTdmTeamPersistenceSnapshot> rememberInactiveTeam;
     private final Function<String, Optional<BaseTeam>> findTeamByNameAction;
 
     CodTdmMapMutationRuntime(
             BiConsumer<String, ServerPlayer> joinTeamAction,
             Consumer<ServerPlayer> joinSpectatorAction,
             Runnable syncToClientAction,
-            BiConsumer<String, Integer> addTeamAction,
+            Consumer<CodTdmTeamPersistenceSnapshot> rememberInactiveTeam,
             Function<String, Optional<BaseTeam>> findTeamByNameAction
     ) {
         this.joinTeamAction = joinTeamAction;
         this.joinSpectatorAction = joinSpectatorAction;
         this.syncToClientAction = syncToClientAction;
-        this.addTeamAction = addTeamAction;
+        this.rememberInactiveTeam = rememberInactiveTeam;
         this.findTeamByNameAction = findTeamByNameAction;
     }
 
@@ -43,7 +44,8 @@ final class CodTdmMapMutationRuntime {
     }
 
     void applyTeamSpawnProfile(String teamName, int playerLimit, TeamSpawnProfile spawnProfile) {
-        addTeamAction.accept(teamName, playerLimit);
-        findTeamByNameAction.apply(teamName).ifPresent(team -> team.setSpawnProfile(spawnProfile));
+        findTeamByNameAction.apply(teamName).ifPresentOrElse(
+                team -> team.restoreSettings(playerLimit, spawnProfile),
+                () -> rememberInactiveTeam.accept(new CodTdmTeamPersistenceSnapshot(teamName, playerLimit, spawnProfile)));
     }
 }

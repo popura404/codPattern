@@ -124,6 +124,12 @@ final class CodTdmMapActions {
         }
 
         @Override
+        public boolean addTeamScore(String teamName, int amount) {
+            return map.getServerLevel().getServer().isSameThread() && !map.recoveryBlocked()
+                    && !terminated() && combatRuntime.addTeamScore(teamName, amount);
+        }
+
+        @Override
         public void onPlayerDamaged(ServerPlayer player) {
             if (terminated()) return;
             combatRuntime.onPlayerDamaged(player);

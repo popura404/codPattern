@@ -1,6 +1,5 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
-
-import com.cdp.codpattern.app.tdm.service.TeamBalanceService;
+import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.service.TeamPlayerSnapshotService;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,7 +16,7 @@ import java.util.function.Supplier;
 final record CodTdmCoordinatorMapPortAdapter(
         Predicate<UUID> containsJoinedPlayerPredicate,
         Runnable syncToClientAction,
-        Supplier<List<TeamBalanceService.TeamSnapshot>> teamBalanceSnapshotsSupplier,
+        Supplier<List<TeamRules.TeamSnapshot>> teamBalanceSnapshotsSupplier,
         Predicate<String> hasTeamPredicate,
         Predicate<String> isTeamFullPredicate,
         Function<ServerPlayer, Optional<String>> findTeamNameByPlayerFunction,
@@ -46,7 +45,7 @@ final record CodTdmCoordinatorMapPortAdapter(
     }
 
     @Override
-    public List<TeamBalanceService.TeamSnapshot> teamBalanceSnapshots() {
+    public List<TeamRules.TeamSnapshot> teamBalanceSnapshots() {
         return teamBalanceSnapshotsSupplier.get();
     }
 

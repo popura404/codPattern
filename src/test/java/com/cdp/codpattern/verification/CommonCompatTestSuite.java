@@ -43,6 +43,9 @@ public final class CommonCompatTestSuite {
         ModeRegistryConflictBaselineCompatTest.main(args);
         ModeRoomHandleBuilderCompatTest.main(args);
         ModeDefinitionContributorCompatTest.main(args);
+        com.cdp.codpattern.app.match.team.TeamRegistryCompatTest.main(args);
+        com.cdp.codpattern.app.match.team.FreeForAllCompatTest.main(args);
+        com.cdp.codpattern.client.gui.screen.match.ModeRoomTeamsCompatTest.main(args);
         DamageDirectionPacketCompatTest.main(args);
         ClientRoomViewsCompatTest.main(args);
         RoomPacketDispatchCompatTest.main(args);
@@ -54,6 +57,6 @@ public final class CommonCompatTestSuite {
         ModeObjectRuntimeCompatTest.main(args);
         Phase5ContributionPrimitivesCompatTest.main(args);
         GameModeFpsRegistrationCompatTest.main(args);
-        System.out.println("PASS future-main common compatibility suite (18/18)");
+        System.out.println("PASS future-main common compatibility suite");
     }
 }

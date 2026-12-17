@@ -13,6 +13,7 @@ import net.minecraft.world.level.Level;
 import net.minecraftforge.server.ServerLifecycleHooks;
 import org.slf4j.Logger;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -28,7 +29,7 @@ final class CodTdmMapPersistenceSupport {
             Optional<SpawnPointData> matchEndTeleportPoint
     ) {
         TeamPayload {
-            teams = teams == null ? Map.of() : Map.copyOf(teams);
+            teams = teams == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(teams));
             matchEndTeleportPoint = matchEndTeleportPoint == null ? Optional.empty() : matchEndTeleportPoint;
         }
     }

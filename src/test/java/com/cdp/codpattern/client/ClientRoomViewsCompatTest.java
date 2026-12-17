@@ -253,12 +253,13 @@ public final class ClientRoomViewsCompatTest {
 
             require(new GamePhasePacket(view, 120, "kortac").forcedWinnerTeam().isEmpty(),
                     "an award cannot leak into a non-settlement phase");
-            for (String team : List.of("kortac", "specgru")) {
+            for (String team : List.of("kortac", "specgru", "third_very_long_team", "TIE")) {
                 wire.clear();
                 wire.writeUtf("ENDED").writeInt(250);
                 wire.writeNullable(frame, (buf, value) -> value.write(buf));
                 wire.writeMap(actions, FriendlyByteBuf::writeEnum, FriendlyByteBuf::writeBoolean);
                 wire.writeVarInt(120);
+                if (team.length() > 16) wire.writeUtf("");
                 wire.writeUtf(team);
                 var ended = GamePhasePacket.decode(wire);
                 require(!wire.isReadable() && team.equals(ended.forcedWinnerTeam()), "awarded team decoded");

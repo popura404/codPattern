@@ -6,4 +6,9 @@ public record TeamDescriptor(
         String shortNameKey,
         int accentColor
 ) {
+    public TeamDescriptor {
+        if (teamName == null || teamName.isBlank()) throw new IllegalArgumentException("Team name must not be blank");
+        if (displayNameKey == null || displayNameKey.isBlank()) displayNameKey = teamName;
+        if (shortNameKey == null || shortNameKey.isBlank()) shortNameKey = displayNameKey;
+    }
 }

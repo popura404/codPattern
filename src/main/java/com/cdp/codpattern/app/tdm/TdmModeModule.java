@@ -4,6 +4,7 @@ import com.cdp.codpattern.app.match.extension.ModeHeldToolPreviewContributor;
 import com.cdp.codpattern.app.match.extension.ModeModule;
 import com.cdp.codpattern.app.match.extension.ModePlayerLoginContributor;
 import com.cdp.codpattern.app.match.model.GameModeDefinition;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.app.tdm.model.TdmGameModeDefinitions;
 import com.cdp.codpattern.compat.fpsmatch.map.CodTdmLoginRecoveryContributor;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
@@ -35,6 +36,11 @@ public final class TdmModeModule implements ModeModule {
     @Override
     public List<GameModeDefinition> definitions() {
         return TdmGameModeDefinitions.definitions();
+    }
+
+    @Override
+    public void registerTeams(TeamRegistry.Registrar teams) {
+        TdmGameModeDefinitions.registerTeams(teams);
     }
 
     @Override

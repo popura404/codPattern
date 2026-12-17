@@ -49,6 +49,7 @@ final class CodTdmMapComposition {
     ) {
         CodTdmHooksComposition.SupportHooksBundle supportHooks = CodTdmHooksComposition.createSupportHooks(
                 playerState,
+                matchState.rules,
                 hooksMapPort,
                 clearPlayerInventoryAction,
                 scheduleRespawnAction,

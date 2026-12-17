@@ -1,5 +1,6 @@
 package com.phasetranscrystal.fpsmatch.core.map;
 
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.phasetranscrystal.fpsmatch.core.data.PlayerData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
 import net.minecraft.core.BlockPos;
@@ -22,6 +23,7 @@ public class MapTeams {
     private final String constructionGameType;
 
     private final Map<String, BaseTeam> teams = new LinkedHashMap<>();
+    private final Map<UUID, PlayerData> unteamed = new LinkedHashMap<>();
     private final java.util.Set<String> createdScoreboardTeams = new java.util.LinkedHashSet<>();
     private final BaseTeam spectatorTeam;
 
@@ -40,7 +42,8 @@ public class MapTeams {
 
     public BaseTeam addTeam(String teamName, int limit, boolean addToSystem) {
         String gameType = constructionGameType != null ? constructionGameType : map.getGameType();
-        String fixedName = gameType + "_" + map.getMapName() + "_" + teamName;
+        // Preserve existing faction keys. A suffix such as red_kortac must not alias another map's kortac.
+        String fixedName = gameType + "_" + map.getMapName() + "_" + teamName.replace("%", "%25").replace("_", "%5F");
         PlayerTeam playerTeam = level.getScoreboard().getPlayerTeam(fixedName);
         if (playerTeam == null) {
             com.cdp.codpattern.app.match.management.MapMutationResources.beforeCreateScoreboardTeam(fixedName);
@@ -58,6 +61,18 @@ public class MapTeams {
 
     public BaseTeam addTeam(String teamName, int limit) {
         return addTeam(teamName, limit, true);
+    }
+
+    /** Explicit opt-in for modes using the catalog. Existing addon constructors can keep using addTeam. */
+    public List<BaseTeam> createRegisteredTeams() {
+        String gameType = constructionGameType != null ? constructionGameType : map.getGameType();
+        List<BaseTeam> registered = new ArrayList<>();
+        for (var definition : TeamRegistry.current().forMode(gameType)) {
+            BaseTeam team = teams.get(definition.name());
+            if (team == null) team = addTeam(definition.name(), definition.maxPlayers());
+            registered.add(team);
+        }
+        return List.copyOf(registered);
     }
 
     /** Removes only teams acquired by this instance, after all players have left. */
@@ -95,14 +110,18 @@ public class MapTeams {
         return Optional.ofNullable(teams.get(teamName));
     }
 
+    boolean hasParticipant(UUID playerId) {
+        return unteamed.containsKey(playerId) || teams.values().stream().anyMatch(team -> team.hasPlayer(playerId));
+    }
+
     public List<PlayerData> getJoinedPlayers() {
-        List<PlayerData> data = new ArrayList<>();
+        List<PlayerData> data = new ArrayList<>(unteamed.values());
         teams.values().forEach(team -> data.addAll(team.getPlayersData()));
         return data;
     }
 
     public List<UUID> getJoinedUUID() {
-        List<UUID> data = new ArrayList<>();
+        List<UUID> data = new ArrayList<>(unteamed.keySet());
         teams.values().forEach(team -> data.addAll(team.getPlayerList()));
         return data;
     }
@@ -143,7 +162,14 @@ public class MapTeams {
         team.join(player);
     }
 
+    void joinUnteamed(ServerPlayer player) {
+        if (unteamed.containsKey(player.getUUID())) return;
+        leaveTeam(player);
+        unteamed.put(player.getUUID(), new PlayerData(player));
+    }
+
     public void leaveTeam(ServerPlayer player) {
+        unteamed.remove(player.getUUID());
         if (spectatorTeam.hasPlayer(player.getUUID())) {
             spectatorTeam.leave(player);
             return;
@@ -155,7 +181,7 @@ public class MapTeams {
         if (playerId == null) {
             return false;
         }
-        if (removePlayerFromTeam(spectatorTeam, playerId)) {
+        if (unteamed.remove(playerId) != null || removePlayerFromTeam(spectatorTeam, playerId)) {
             return true;
         }
         for (BaseTeam team : teams.values()) {
@@ -168,6 +194,13 @@ public class MapTeams {
 
     public List<UUID> removeOfflinePlayers() {
         List<UUID> removedPlayers = new ArrayList<>();
+        for (var it = unteamed.values().iterator(); it.hasNext();) {
+            PlayerData player = it.next();
+            if (!player.isOnline()) {
+                it.remove();
+                removedPlayers.add(player.getOwner());
+            }
+        }
         removeOfflinePlayersFromTeam(spectatorTeam, removedPlayers);
         teams.values().forEach(team -> removeOfflinePlayersFromTeam(team, removedPlayers));
         return removedPlayers;

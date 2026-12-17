@@ -3,8 +3,8 @@ package com.cdp.codpattern.client.gui.overlay;
 import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.app.tdm.model.TdmScoreGoal;
-import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.ClientModeRuntimeState;
 import com.cdp.codpattern.client.ClientTdmState;
@@ -12,6 +12,7 @@ import com.cdp.codpattern.client.TdmCombatMarkerTracker;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.minimap.MinimapClient;
 import com.cdp.codpattern.client.state.KillFeedEntry;
+import com.cdp.codpattern.client.state.TeamStandings;
 import com.cdp.codpattern.client.state.TdmSettlementState;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
@@ -37,6 +38,7 @@ import net.minecraftforge.client.gui.overlay.IGuiOverlay;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -55,7 +57,8 @@ public class TdmHudOverlay implements IGuiOverlay {
     private static final int KILL_FEED_FALLBACK_BASE_HEIGHT = 9;
     private static final int KILL_FEED_MIN_ROW_HEIGHT = 14;
     private static final int HUD_MARGIN = 8;
-    private static final int SCORE_PANEL_HEIGHT = 58;
+    private static final int SCORE_ROW_HEIGHT = 19;
+    private static final int SCORE_FOOTER_HEIGHT = 20;
     private static final int SCORE_TRACK_WIDTH = 68;
     private static final int KILL_FEED_START_OFFSET = 9;
     private static final int KILL_FEED_ROW_GAP = 1;
@@ -70,12 +73,18 @@ public class TdmHudOverlay implements IGuiOverlay {
     private static final float WARMUP_MAP_NAME_SCALE = 2.0f;
     public static final TdmHudOverlay INSTANCE = new TdmHudOverlay();
     private final TdmEquipmentHud equipment = new TdmEquipmentHud();
-    private final ScoreTrack kortacTrack = new ScoreTrack();
-    private final ScoreTrack specgruTrack = new ScoreTrack();
+    private final Map<String, ScoreTrack> scoreTracks = new HashMap<>();
+    private String scoreRoom = "";
+    private long scorePageStart;
 
     private static final class ScoreTrack {
+        private final ResourceLocation icon;
         private float from, target;
         private long changedAt, lastFrame;
+
+        ScoreTrack(String gameType, String team) {
+            icon = TeamRegistry.icon(gameType, team).orElse(null);
+        }
 
         float update(float progress, long now) {
             if (lastFrame == 0 || now - lastFrame > 500 || progress < target) {
@@ -153,7 +162,7 @@ public class TdmHudOverlay implements IGuiOverlay {
             UUID localId = minecraft.player == null ? null : minecraft.player.getUUID();
             TdmSettlementRenderer.render(graphics, font, screenWidth, screenHeight,
                     settlement.elapsedSeconds(System.nanoTime(), minecraft.isPaused()),
-                    settlement.kortacScore(), settlement.specgruScore(), settlement.teamOf(localId), localId,
+                    settlement.standings(), settlement.teamOf(localId), localId,
                     settlement.rosters(), resolveModeName(resolveRoomDisplayInfo().gameType()), true,
                     settlement.winningTeam());
             return;
@@ -345,34 +354,57 @@ public class TdmHudOverlay implements IGuiOverlay {
     }
 
     private void renderLeftScorePanel(GuiGraphics graphics, Font font, int screenWidth, int screenHeight, String localTeam) {
-        int kortac = getKortacScore();
-        int specgru = getSpecgruScore();
+        TeamStandings standings = ClientMatchState.teamStandings();
+        if (!scoreRoom.equals(ClientTdmState.roomContextName())) {
+            scoreRoom = ClientTdmState.roomContextName();
+            scorePageStart = Util.getMillis();
+            scoreTracks.clear();
+        }
+        scoreTracks.keySet().retainAll(standings.scores().keySet());
         int limit = ClientModeRuntimeState.snapshot(ClientTdmState.roomContextName())
                 .map(TdmScoreGoal::limit).orElse(TdmScoreGoal.DEFAULT_LIMIT);
         int y = MinimapClient.visibleBounds(screenHeight).map(bounds -> bounds.bottom() + 4).orElse(HUD_MARGIN);
         // Use one transform for the scores, feed and icons so small windows still fit all three rows.
         float scale = Math.min(GuiTextHelper.referenceScale(), Math.min(screenWidth / 640f, screenHeight / 360f));
+        if (scale <= 0) return;
+        int bottom = (int) ((screenHeight * .8f - y) / scale);
+        int feedStep = Math.max(KILL_FEED_MIN_ROW_HEIGHT, font.lineHeight)
+                + 2 * KILL_FEED_BACKGROUND_VERTICAL_PADDING + KILL_FEED_ROW_GAP;
+        int pageSize = Math.max(2, (bottom - SCORE_FOOTER_HEIGHT - KILL_FEED_START_OFFSET - 3 * feedStep)
+                / SCORE_ROW_HEIGHT);
+        int teamCount = standings.teams().size();
+        int pages = Math.max(1, (teamCount + pageSize - 1) / pageSize);
+        int page = Math.floorMod((Util.getMillis() - scorePageStart) / 4000L, pages);
+        int first = page * pageSize;
+        int panelHeight = SCORE_FOOTER_HEIGHT + Math.min(teamCount, pageSize) * SCORE_ROW_HEIGHT;
         graphics.pose().pushPose();
         graphics.pose().translate(HUD_MARGIN, y, 0);
         graphics.pose().scale(scale, scale, 1);
-        drawFadingStrip(graphics, 0, 0, 135, SCORE_PANEL_HEIGHT, 0xDF15211D);
-        renderScoreRow(graphics, font, 4, TdmTeamNames.KORTAC, kortac, limit, kortacTrack);
-        renderScoreRow(graphics, font, 23, TdmTeamNames.SPECGRU, specgru, limit, specgruTrack);
+        drawFadingStrip(graphics, 0, 0, 135, panelHeight, 0xDF15211D);
+        for (int index = first; index < Math.min(first + pageSize, teamCount); index++) {
+            String team = standings.teams().get(index);
+            renderScoreRow(graphics, font, 4 + (index - first) * SCORE_ROW_HEIGHT, team, standings.score(team), limit,
+                    scoreTracks.computeIfAbsent(team, id -> new ScoreTrack(resolveRoomDisplayInfo().gameType(), id)));
+        }
 
         String timer = formatTime(ClientTdmState.remainingTimeTicks());
-        graphics.drawString(font, timer, 6, 45, 0xFFFFFCED, true);
+        int timerY = panelHeight - 13;
+        graphics.drawString(font, timer, 6, timerY, 0xFFFFFCED, true);
         int divider = 11 + font.width(timer);
-        graphics.fill(divider, 45, divider + 1, 54, 0x80E2E9DC);
-        int lead = TdmTeamNames.KORTAC.equalsIgnoreCase(localTeam) ? Integer.compare(kortac, specgru)
-                : TdmTeamNames.SPECGRU.equalsIgnoreCase(localTeam) ? Integer.compare(specgru, kortac) : 0;
+        graphics.fill(divider, timerY, divider + 1, timerY + 9, 0x80E2E9DC);
+        int lead = standings.lead(localTeam);
         String key = lead > 0 ? "leading" : lead < 0 ? "trailing" : "tied";
-        Component status = kortac != specgru && lead == 0
+        Component status = teamCount < 2 || !standings.scores().containsKey(localTeam)
                 ? Component.translatable("hud.codpattern.tdm.phase_short.playing")
                 : Component.translatable("hud.codpattern.tdm.score." + key);
-        graphics.drawString(font, status, divider + 6, 45,
+        graphics.drawString(font, status, divider + 6, timerY,
                 lead > 0 ? 0xFFB9EAD3 : lead < 0 ? 0xFFFFA28B : 0xFFEEEADF, true);
+        if (pages > 1) {
+            graphics.drawString(font, (page + 1) + "/" + pages, divider + 12 + font.width(status), timerY,
+                    0xFFC1D0CA, true);
+        }
         int maxWidth = Math.min(200, (int) ((screenWidth / 2f - 2 * HUD_MARGIN) / scale));
-        renderKillFeed(graphics, font, maxWidth, (int) ((screenHeight * .8f - y) / scale));
+        renderKillFeedAt(graphics, font, maxWidth, bottom, panelHeight);
         graphics.pose().popPose();
     }
 
@@ -386,7 +418,20 @@ public class TdmHudOverlay implements IGuiOverlay {
         graphics.pose().popPose();
 
         int x = 34;
-        graphics.drawString(font, teamNameLabel(team), x, y + 1, 0xFFF4F3E7, true);
+        int iconSpace = track.icon == null ? 0 : 12;
+        if (track.icon != null) {
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            graphics.blit(track.icon, x, y, 0f, 0f, 10, 10, 10, 10);
+            RenderSystem.disableBlend();
+        }
+        String name = teamNameLabel(team);
+        int labelWidth = SCORE_TRACK_WIDTH - iconSpace;
+        if (font.width(name) > labelWidth) {
+            name = TeamHudStyle.shortName(ClientMatchState.teamStandings(), team, name);
+        }
+        graphics.drawString(font, GuiTextHelper.ellipsize(font, name, labelWidth), x + iconSpace, y + 1,
+                0xFFF4F3E7, true);
         int trackY = y + 12;
         graphics.fill(x, trackY, x + SCORE_TRACK_WIDTH, trackY + 2, 0x4AE6E6D8);
         long now = Util.getMillis();
@@ -412,13 +457,18 @@ public class TdmHudOverlay implements IGuiOverlay {
         return "";
     }
 
+    // Invoked by existing add-ons via a mixin accessor.
     private void renderKillFeed(GuiGraphics graphics, Font font, int maxWidth, int bottom) {
+        renderKillFeedAt(graphics, font, maxWidth, bottom, SCORE_FOOTER_HEIGHT + 2 * SCORE_ROW_HEIGHT);
+    }
+
+    private void renderKillFeedAt(GuiGraphics graphics, Font font, int maxWidth, int bottom, int panelHeight) {
         List<KillFeedEntry> entries = ClientTdmState.killFeedSnapshot();
         if (entries.isEmpty()) return;
 
         int height = Math.max(KILL_FEED_MIN_ROW_HEIGHT, font.lineHeight);
         int step = height + KILL_FEED_BACKGROUND_VERTICAL_PADDING * 2 + KILL_FEED_ROW_GAP;
-        int rowY = SCORE_PANEL_HEIGHT + KILL_FEED_START_OFFSET;
+        int rowY = panelHeight + KILL_FEED_START_OFFSET;
         var roster = ClientTdmState.teamPlayersSnapshot();
         for (int i = 0; i < Math.min(3, entries.size()); i++, rowY += step) {
             if (rowY + height + KILL_FEED_BACKGROUND_VERTICAL_PADDING > bottom) break;
@@ -530,25 +580,11 @@ public class TdmHudOverlay implements IGuiOverlay {
     }
 
     private int teamAccent(String teamName) {
-        if (TdmTeamNames.KORTAC.equalsIgnoreCase(teamName)) {
-            return 0xFFE88D79;
-        }
-        if (TdmTeamNames.SPECGRU.equalsIgnoreCase(teamName)) {
-            return 0xFFACDCC4;
-        }
-        return 0xFFB8C5D4;
+        return TeamHudStyle.accent(ClientMatchState.teamStandings(), teamName, 0xFFB8C5D4, false);
     }
 
     private String teamNameLabel(String teamName) {
-        if (teamName == null || teamName.isBlank()) {
-            return "-";
-        }
-        String key = "hud.codpattern.tdm.team." + teamName.toLowerCase(Locale.ROOT);
-        String text = Component.translatable(key).getString();
-        if (key.equals(text)) {
-            return teamName.toUpperCase(Locale.ROOT);
-        }
-        return text;
+        return TeamHudStyle.name(ClientMatchState.teamStandings(), teamName);
     }
 
     private void renderCombatMarkers(GuiGraphics graphics, float partialTick, int screenWidth, int screenHeight) {
@@ -697,11 +733,7 @@ public class TdmHudOverlay implements IGuiOverlay {
             return 0xFFFFD54A;
         }
 
-        return switch (teamOf(playerName, roster).toLowerCase(Locale.ROOT)) {
-            case TdmTeamNames.KORTAC -> 0xFFF2A28D;
-            case TdmTeamNames.SPECGRU -> 0xFFC2E8D6;
-            default -> fallbackColor;
-        };
+        return TeamHudStyle.accent(ClientMatchState.teamStandings(), teamOf(playerName, roster), fallbackColor, true);
     }
 
     private KillFeedRowLayout measureKillFeedRow(Font font, KillFeedEntry entry, int maxWidth) {
@@ -782,14 +814,6 @@ public class TdmHudOverlay implements IGuiOverlay {
         String fallbackText = Component.translatable("hud.codpattern.tdm.kill_feed.fallback").getString();
         int fallbackWidth = Math.max(KILL_FEED_FALLBACK_BASE_WIDTH, font.width(fallbackText) + 6);
         return fallbackWidth;
-    }
-
-    private int getKortacScore() {
-        return ClientTdmState.getTeamScore("kortac", ClientTdmState.team1Score());
-    }
-
-    private int getSpecgruScore() {
-        return ClientTdmState.getTeamScore("specgru", ClientTdmState.team2Score());
     }
 
     private int withAlpha(int color, int alpha) {

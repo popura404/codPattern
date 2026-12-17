@@ -1,11 +1,11 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
-import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.MetricDisplay;
-import com.cdp.codpattern.app.match.model.ModeDescriptor;
+import com.cdp.codpattern.app.match.model.ModeFamily;
 import com.cdp.codpattern.app.match.model.RoomSummaryMetric;
 import com.cdp.codpattern.app.match.model.TeamDescriptor;
+import com.cdp.codpattern.app.match.model.TeamPolicy;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -15,10 +15,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 public final class ModeRoomTextFormatter {
-    private static final String LEGACY_KORTAC_TEAM = "kortac";
-    private static final String LEGACY_SPECGRU_TEAM = "specgru";
     private static final String TEAM_SCORE_PREFIX = "team_score.";
 
     private ModeRoomTextFormatter() {
@@ -53,9 +52,20 @@ public final class ModeRoomTextFormatter {
     }
 
     public static String teamScoreText(Map<String, Integer> teamScores) {
-        int kortacScore = teamScores.getOrDefault(LEGACY_KORTAC_TEAM, 0);
-        int specgruScore = teamScores.getOrDefault(LEGACY_SPECGRU_TEAM, 0);
-        return String.format("§cK:%d §7| §9S:%d", kortacScore, specgruScore);
+        return new TreeMap<>(teamScores).entrySet().stream()
+                .map(entry -> entry.getKey() + ":" + entry.getValue()).collect(Collectors.joining(" | "));
+    }
+
+    public static Component teamName(TeamDescriptor team) {
+        String key = team.displayNameKey();
+        return key == null || key.isBlank() ? Component.literal(team.teamName())
+                : Component.translatableWithFallback(key, team.teamName());
+    }
+
+    public static List<TeamDescriptor> roomTeams(String gameType) {
+        return GameModeRegistry.findDefinition(gameType)
+                .filter(mode -> mode.family() != ModeFamily.PVP_FREE_FOR_ALL && mode.teamPolicy() != TeamPolicy.NONE)
+                .map(mode -> mode.teams()).orElse(List.of());
     }
 
     public static boolean isTeamScore(RoomSummaryMetric metric) {
@@ -64,6 +74,11 @@ public final class ModeRoomTextFormatter {
     }
 
     public static Component roomScore(String gameType, ModeRoomData summary, Map<String, Integer> liveScores) {
+        return formatRoomScore(roomTeams(gameType), summary, liveScores);
+    }
+
+    static Component formatRoomScore(List<TeamDescriptor> teams, ModeRoomData summary, Map<String, Integer> liveScores) {
+        if (teams.isEmpty()) return Component.empty();
         Map<String, Integer> scores = new TreeMap<>();
         if (summary != null) {
             for (RoomSummaryMetric metric : summary.metrics) {
@@ -73,48 +88,29 @@ public final class ModeRoomTextFormatter {
             }
             // Team snapshots also carry zero defaults for teams without a published score.
             // Use the legacy map only when no explicit team metrics were sent.
-            if (scores.isEmpty() && summary.teamScores != null) scores.putAll(summary.teamScores);
+            if (scores.isEmpty() && teams.size() > 1 && summary.teamScores != null) scores.putAll(summary.teamScores);
         }
         if (liveScores != null) scores.putAll(liveScores);
-        if (scores.size() < 2) return Component.empty();
-
-        ModeDescriptor mode = GameModeRegistry.getOrDefault(gameType);
+        if (scores.isEmpty()) return Component.empty();
         MutableComponent result = Component.empty();
-        if (mode.teams().isEmpty()) {
-            for (Map.Entry<String, Integer> entry : scores.entrySet()) {
-                appendScore(result, entry.getValue(), scoreColor(entry.getKey(), 0xBDC9C8));
+        for (TeamDescriptor team : teams) {
+            Integer score = scores.get(team.teamName());
+            if (score == null) return Component.empty();
+            if (!result.getSiblings().isEmpty()) result.append(Component.literal(" | ").withStyle(ChatFormatting.GRAY));
+            MutableComponent label = Component.empty();
+            if (teams.size() != 2) {
+                String key = team.shortNameKey();
+                label.append(key == null || key.isBlank() ? teamName(team)
+                        : Component.translatableWithFallback(key, team.teamName())).append(" ");
             }
-        } else {
-            if (mode.teams().size() < 2) return Component.empty();
-            boolean classic = BuiltInGameModes.FRONTLINE.equals(mode.gameType())
-                    || BuiltInGameModes.TEAM_DEATHMATCH.equals(mode.gameType());
-            for (TeamDescriptor team : mode.teams()) {
-                Integer score = scores.get(team.teamName());
-                if (score == null) return Component.empty();
-                int color = classic ? scoreColor(team.teamName(), team.accentColor()) : team.accentColor();
-                appendScore(result, score, color);
-            }
+            result.append(label.append(Integer.toString(score))
+                    .withStyle(style -> style.withColor(team.accentColor() & 0xFFFFFF)));
         }
         return result;
     }
 
-    private static int scoreColor(String team, int fallback) {
-        return switch (team) {
-            case LEGACY_KORTAC_TEAM, "red" -> 0xFF5555;
-            case LEGACY_SPECGRU_TEAM, "blue" -> 0x5555FF;
-            default -> fallback;
-        };
-    }
-
-    private static void appendScore(MutableComponent line, int value, int color) {
-        if (!line.getSiblings().isEmpty()) line.append(Component.literal(" | ").withStyle(ChatFormatting.GRAY));
-        line.append(Component.literal(Integer.toString(value)).withStyle(style -> style.withColor(color & 0xFFFFFF)));
-    }
-
     public static String teamSplitText(Map<String, Integer> teamPlayerCounts) {
-        int kortacCount = teamPlayerCounts.getOrDefault(LEGACY_KORTAC_TEAM, 0);
-        int specgruCount = teamPlayerCounts.getOrDefault(LEGACY_SPECGRU_TEAM, 0);
-        return kortacCount + "v" + specgruCount;
+        return new TreeMap<>(teamPlayerCounts).values().stream().map(String::valueOf).collect(Collectors.joining("v"));
     }
 
     public static Component metricText(RoomSummaryMetric metric) {

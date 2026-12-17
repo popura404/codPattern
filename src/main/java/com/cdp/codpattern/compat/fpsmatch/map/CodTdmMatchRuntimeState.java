@@ -1,11 +1,24 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
+import com.cdp.codpattern.app.match.team.TeamRules;
 
 import java.util.HashMap;
 import java.util.Map;
 
 final class CodTdmMatchRuntimeState {
+    final TeamRules rules;
+
+    CodTdmMatchRuntimeState(TeamRules rules) {
+        this.rules = rules;
+    }
+
+    String resolvedWinner() {
+        if (!forcedWinnerTeam.isEmpty()) return forcedWinnerTeam;
+        String winner = rules.winner(Map.copyOf(teamScores));
+        return teamScores.containsKey(winner) ? winner : TeamRules.TIE;
+    }
+
     private TdmGamePhase phase = TdmGamePhase.WAITING;
     private int phaseTimer = 0;
     private int gameTimeTicks = 0;

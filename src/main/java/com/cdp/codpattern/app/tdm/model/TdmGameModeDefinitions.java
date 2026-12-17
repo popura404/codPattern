@@ -10,6 +10,9 @@ import com.cdp.codpattern.app.match.model.ScoreboardKind;
 import com.cdp.codpattern.app.match.model.TeamDescriptor;
 import com.cdp.codpattern.app.match.model.TeamPolicy;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
+import com.cdp.codpattern.app.match.team.TeamDefinition;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
 import java.util.Optional;
@@ -70,9 +73,9 @@ public final class TdmGameModeDefinitions {
                 policy.displayNameKey(),
                 policy.roomHeaderKey(),
                 policy.createCommand(),
-                teams(),
+                List.of(),
                 ModeFamily.PVP_TEAM,
-                TeamPolicy.FIXED_TEAMS,
+                TeamPolicy.DYNAMIC_TEAMS,
                 JoinPolicy.MODE_DEFINED,
                 LifecycleKind.WAITING_START_PLAYING_ENDED,
                 ScoreboardKind.TEAM_SCORE,
@@ -84,8 +87,8 @@ public final class TdmGameModeDefinitions {
         );
     }
 
-    private static List<TeamDescriptor> teams() {
-        return List.of(
+    public static void registerTeams(TeamRegistry.Registrar registry) {
+        for (TeamDescriptor team : List.of(
                 new TeamDescriptor(TdmTeamNames.KORTAC,
                         "screen.codpattern.tdm_room.team.kortac",
                         "hud.codpattern.tdm.team.kortac_short",
@@ -94,6 +97,11 @@ public final class TdmGameModeDefinitions {
                         "screen.codpattern.tdm_room.team.specgru",
                         "hud.codpattern.tdm.team.specgru_short",
                         0xFF66A6FF)
-        );
+        )) {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath("codpattern", team.teamName());
+            registry.register(id, new TeamDefinition(team, TdmTeamDefaults.DEFAULT_TEAM_LIMIT));
+            registry.add(BuiltInGameModes.FRONTLINE, id);
+            registry.add(BuiltInGameModes.TEAM_DEATHMATCH, id);
+        }
     }
 }

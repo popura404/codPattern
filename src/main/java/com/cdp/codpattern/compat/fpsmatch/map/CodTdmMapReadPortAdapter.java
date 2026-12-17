@@ -2,6 +2,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.tactical.port.CodTacticalTdmReadPort;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.app.tdm.model.CodTdmTeamPersistenceSnapshot;
 import com.cdp.codpattern.app.tdm.port.CodTdmReadPort;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
@@ -38,6 +39,7 @@ class CodTdmMapReadPortAdapter implements CodTdmReadPort {
             BooleanSupplier startedSupplier
     ) {
         CodTdmMapReadViews readViews = new CodTdmMapReadViews(
+                TeamRegistry.current().rules(policy.gameType()),
                 mapNameSupplier,
                 map::checkGameHasPlayer,
                 map::checkSpecHasPlayer,

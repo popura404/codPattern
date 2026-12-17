@@ -3,6 +3,7 @@ package com.cdp.codpattern.client;
 import com.cdp.codpattern.client.state.ClientMatchStateStore;
 import com.cdp.codpattern.client.state.KillFeedEntry;
 import com.cdp.codpattern.client.state.TdmSettlementState;
+import com.cdp.codpattern.client.state.TeamStandings;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import net.minecraft.world.item.ItemStack;
@@ -64,6 +65,10 @@ public final class ClientMatchState {
 
     public static Map<String, Integer> teamScoresSnapshot() {
         return STORE.teamScoresSnapshot();
+    }
+
+    public static TeamStandings teamStandings() {
+        return STORE.teamStandings();
     }
 
     public static boolean hasRoomContext() {

@@ -1,7 +1,7 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.tdm.model.CodTdmTeamPersistenceSnapshot;
-import com.cdp.codpattern.app.tdm.service.TeamBalanceService;
+import com.cdp.codpattern.app.match.team.TeamRules;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -16,6 +16,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 final record CodTdmMapReadViews(
+        TeamRules rules,
         Supplier<String> mapNameSupplier,
         Predicate<UUID> containsJoinedPlayerPredicate,
         Predicate<ServerPlayer> containsSpectatorPredicate,
@@ -25,7 +26,7 @@ final record CodTdmMapReadViews(
         Predicate<String> hasTeamPredicate,
         Predicate<String> isTeamFullPredicate,
         Function<ServerPlayer, Optional<String>> findTeamNameByPlayerFunction,
-        Supplier<List<TeamBalanceService.TeamSnapshot>> teamBalanceSnapshotsSupplier,
+        Supplier<List<TeamRules.TeamSnapshot>> teamBalanceSnapshotsSupplier,
         Supplier<AreaData> mapAreaSupplier,
         Supplier<String> dimensionIdSupplier,
         Supplier<List<CodTdmTeamPersistenceSnapshot>> teamPersistenceSnapshotsSupplier
@@ -68,16 +69,16 @@ final record CodTdmMapReadViews(
     }
 
     Optional<String> chooseAutoJoinTeam(int maxTeamDiff) {
-        return TeamBalanceService.chooseAutoJoinTeam(
-                teamBalanceSnapshotsSupplier.get(),
+        return rules.autoJoin(
+                List.copyOf(teamBalanceSnapshotsSupplier.get()),
                 isTeamFullPredicate,
                 maxTeamDiff
         );
     }
 
     boolean canJoinWithBalance(String teamName, int maxTeamDiff) {
-        return TeamBalanceService.canJoinWithBalance(
-                teamBalanceSnapshotsSupplier.get(),
+        return rules.canJoin(
+                List.copyOf(teamBalanceSnapshotsSupplier.get()),
                 teamName,
                 maxTeamDiff
         );

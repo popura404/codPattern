@@ -77,7 +77,7 @@ final class CodTdmMapRuntimeBundleBuilder {
                 },
                 map::joinSpec,
                 map::syncToClient,
-                map::addTeam,
+                map::rememberInactiveTeam,
                 teamName -> map.getMapTeams().getTeamByName(teamName)
         );
         return new RuntimeBundle(

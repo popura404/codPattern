@@ -2,6 +2,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.match.ModeRoomBackedMap;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
+import com.cdp.codpattern.app.match.team.RoomTeamManager;
 import com.cdp.codpattern.app.match.editor.ModeMapEditorSchemas;
 import com.cdp.codpattern.app.match.editor.ModeObjectData;
 import com.cdp.codpattern.app.match.editor.ModePointData;
@@ -11,9 +12,9 @@ import com.cdp.codpattern.app.match.port.ModeRoomReadPort;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
 import com.cdp.codpattern.app.teammatch.TeamMatchRuntime;
+import com.cdp.codpattern.app.tdm.model.CodTdmTeamPersistenceSnapshot;
 import com.cdp.codpattern.app.tdm.model.TdmTeamMatchPolicies;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
-import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.app.tdm.port.CodTdmActionPort;
 import com.cdp.codpattern.app.tdm.port.CodTdmReadPort;
 import com.cdp.codpattern.app.tdm.service.VoteService;
@@ -44,6 +45,16 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
 
     // 地图配置态
     private final CodTdmKitsRuntime kitsRuntime;
+    // Keep profiles from missing addons for the next save, outside the playable roster.
+    private final Map<String, CodTdmTeamPersistenceSnapshot> inactiveTeams = new LinkedHashMap<>();
+
+    void rememberInactiveTeam(CodTdmTeamPersistenceSnapshot team) {
+        inactiveTeams.put(team.name(), team);
+    }
+
+    List<CodTdmTeamPersistenceSnapshot> inactiveTeamProfiles() {
+        return List.copyOf(inactiveTeams.values());
+    }
 
     /**
      * 构造函数
@@ -171,7 +182,7 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
     }
 
     /**
-     * Awards the current match to {@link TdmTeamNames#KORTAC} or {@link TdmTeamNames#SPECGRU}
+     * Awards the current match to a registered playing team
      * without changing the score or player statistics. Call on the server thread.
      * @return true only when a PLAYING match enters settlement for this request
      */
@@ -180,7 +191,8 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
             return false;
         }
         String team = teamName == null ? "" : teamName.trim().toLowerCase(Locale.ROOT);
-        return TdmTeamNames.isPlayableTeam(team) && readPort.hasTeam(team) && endMatch(team);
+        return readPort.hasTeam(team) && readPort.teamDescriptors().stream()
+                .anyMatch(descriptor -> descriptor.teamName().equals(team)) && endMatch(team);
     }
 
     private boolean endMatch(String forcedWinnerTeam) {
@@ -413,6 +425,10 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
 
     public CodTdmReadPort readPort() {
         return readPort;
+    }
+
+    public RoomTeamManager teams() {
+        return RoomTeamManager.of(this);
     }
 
     public TeamMatchPolicy teamMatchPolicy() {

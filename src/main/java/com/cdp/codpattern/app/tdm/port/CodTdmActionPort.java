@@ -28,6 +28,10 @@ public interface CodTdmActionPort extends ModeRoomActionPort {
         return false;
     }
 
+    default boolean addTeamScore(String teamName, int amount) {
+        return false;
+    }
+
     void onPlayerDamaged(ServerPlayer player);
 
     void onPlayerKill(ServerPlayer killer, ServerPlayer victim);

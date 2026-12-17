@@ -8,6 +8,7 @@ import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.port.ModeCombatEventPort;
 import com.cdp.codpattern.app.match.port.ModeRoomActionPort;
 import com.cdp.codpattern.app.match.port.ModeRoomReadPort;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Optional;
@@ -100,6 +101,7 @@ final class CodTdmCombatEventAdapter implements ModeCombatEventPort {
         }
         Optional<String> attackerTeam = readPort.findTeamNameByPlayer(attacker);
         Optional<String> victimTeam = readPort.findTeamNameByPlayer(victim);
-        return attackerTeam.isPresent() && attackerTeam.equals(victimTeam);
+        return attackerTeam.isPresent() && victimTeam.isPresent()
+                && !TeamRegistry.current().rules(gameType()).isEnemy(attackerTeam.get(), victimTeam.get());
     }
 }

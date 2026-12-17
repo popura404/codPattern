@@ -384,7 +384,7 @@ public class SpawnPointToolScreen extends Screen {
         return ModeMapEditorSchemas.supportsDynamicRespawnMerge(selectedType)
                 && SpawnPointKind.DYNAMIC_CANDIDATE.serializedName().equals(selectedKind)
                 && !selectedMap.isBlank()
-                && availableTeams.size() == 2;
+                && availableTeams.size() >= 2;
     }
 
     private boolean isAreaMode() {

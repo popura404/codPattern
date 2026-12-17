@@ -121,7 +121,7 @@ final class CodTdmMatchResultExporter {
                 endedAt,
                 Instant.ofEpochMilli(endedAt).toString(),
                 Math.max(0L, (endedAt - startedAt) / 1000L),
-                matchState.forcedWinnerTeam().isEmpty() ? resolveWinnerTeam(teamScores) : matchState.forcedWinnerTeam(),
+                matchState.resolvedWinner(),
                 teamScores,
                 players
         );
@@ -153,26 +153,6 @@ final class CodTdmMatchResultExporter {
             LOGGER.warn("Failed to export TDM match result for map={}", mapName, e);
             throw new IllegalStateException("Match result export failed", e);
         }
-    }
-
-    private static String resolveWinnerTeam(Map<String, Integer> teamScores) {
-        if (teamScores == null || teamScores.isEmpty()) {
-            return "";
-        }
-        int bestScore = Integer.MIN_VALUE;
-        String winner = "";
-        boolean tie = false;
-        for (Map.Entry<String, Integer> entry : teamScores.entrySet()) {
-            int score = entry.getValue() == null ? 0 : entry.getValue();
-            if (score > bestScore) {
-                bestScore = score;
-                winner = entry.getKey();
-                tie = false;
-            } else if (score == bestScore) {
-                tie = true;
-            }
-        }
-        return tie ? "TIE" : winner;
     }
 
     private static double roundTo3(double value) {

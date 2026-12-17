@@ -4,6 +4,8 @@ import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
+import com.cdp.codpattern.app.match.model.TeamDescriptor;
 import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.client.extension.StartVotePresentationRule;
 import com.cdp.codpattern.client.gui.BackNavigation;
@@ -21,6 +23,8 @@ import com.cdp.codpattern.client.gui.screen.match.ModeRoomInfoPanelRenderer;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomListRenderer;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomSessionState;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomStateEvaluator;
+import com.cdp.codpattern.client.gui.screen.match.ModeRoomTeamPage;
+import com.cdp.codpattern.client.gui.screen.match.ModeRoomTextFormatter;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomUiState;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import net.minecraft.client.Minecraft;
@@ -33,18 +37,17 @@ import net.minecraft.util.FastColor;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 public class ModeRoomScreen extends Screen {
-    private static final String LEGACY_KORTAC_TEAM = "kortac";
-    private static final String LEGACY_SPECGRU_TEAM = "specgru";
-
     private static final int BASE_ROOM_HEADER_HEIGHT = 38;
     private static final int BACKGROUND_SCRIM = 0x50000000;
     private static final long ENTER_ANIMATION_MS = 180L;
@@ -93,15 +96,18 @@ public class ModeRoomScreen extends Screen {
     private long infoContentTransitionAtMs = 0L;
 
     // 房内操作按钮
-    private Button kortacButton;
-    private Button specgruButton;
+    private RoomViewContext teamView;
+    private final List<Button> teamActions = new ArrayList<>();
+    private Button previousTeams;
+    private Button nextTeams;
+    private int teamPage;
+    private int teamButtonWidth;
     private Button readyButton;
     private Button voteStartButton;
     private Button voteEndButton;
     private ModeRoomActionButton membershipButton;
     private Button listFocus;
     private Button cardLeaveButton;
-    private List<Button> teamActions = List.of();
     private List<Button> matchActions = List.of();
     private int actionTopY;
 
@@ -167,14 +173,15 @@ public class ModeRoomScreen extends Screen {
         cardLeaveButton = listControl(0, 0, 0, 0, Component.translatable("screen.codpattern.room.action.leave"),
                 btn -> actionController.leaveRoom());
         cardLeaveButton.visible = false;
-        kortacButton = actionButton("join_kortac", btn -> actionController.selectTeam(LEGACY_KORTAC_TEAM), 0xFFE88279);
-        specgruButton = actionButton("join_specgru", btn -> actionController.selectTeam(LEGACY_SPECGRU_TEAM), 0xFF91BFF0);
+        teamView = null;
+        teamActions.clear();
+        previousTeams = pageButton("<", "previous_teams", -1);
+        nextTeams = pageButton(">", "next_teams", 1);
         readyButton = actionButton("ready", btn -> actionController.toggleReady(), 0xFF98DDB7);
         voteStartButton = actionButton("vote_start", btn -> actionController.voteStart(), 0xFFEAC489);
         voteEndButton = actionButton("vote_end", btn -> actionController.voteEnd(), 0xFFE88279);
         membershipButton = actionButton("action.join", btn -> activateMembership(), 0xFFCEDDDB);
         membershipButton.setPrimaryStyle(true);
-        teamActions = List.of(kortacButton, specgruButton);
         matchActions = List.of(readyButton, voteStartButton, voteEndButton, membershipButton);
         updateButtonStates();
     }
@@ -196,9 +203,44 @@ public class ModeRoomScreen extends Screen {
     }
 
     private ModeRoomActionButton actionButton(String key, Button.OnPress press, int accent) {
+        return actionButton(Component.translatable("screen.codpattern.room." + key), press, accent);
+    }
+
+    private ModeRoomActionButton actionButton(Component label, Button.OnPress press, int accent) {
         int height = scaled(rightPanelHeight < scaled(175) ? 14 : 20);
-        return addRenderableWidget(new ModeRoomActionButton(0, 0, 1, height,
-                Component.translatable("screen.codpattern.room." + key), press, accent));
+        return addRenderableWidget(new ModeRoomActionButton(0, 0, 1, height, label, press, accent));
+    }
+
+    private Button pageButton(String glyph, String key, int direction) {
+        ModeRoomActionButton button = actionButton(Component.literal(glyph), btn -> {
+            teamPage += direction;
+            updateButtonStates();
+        }, 0xFFCEDDDB);
+        button.setTooltipText(Component.translatable("screen.codpattern.room." + key));
+        return button;
+    }
+
+    private void bindTeamActions(RoomViewContext view) {
+        if (Objects.equals(teamView, view)) return;
+        teamActions.forEach(this::removeWidget);
+        teamActions.clear();
+        teamView = view;
+        teamPage = 0;
+        teamButtonWidth = scaled(56);
+        if (view == null) return;
+        for (TeamDescriptor team : ModeRoomTextFormatter.roomTeams(view.room().gameType())) {
+            Component label = Component.translatable("screen.codpattern.room.join_team",
+                    ModeRoomTextFormatter.teamName(team));
+            ModeRoomActionButton button = actionButton(label, btn -> {
+                if (view.equals(roomState.joinedView()) && view.room().encode().equals(displayedRoomKey())) {
+                    actionController.selectTeam(team.teamName());
+                }
+            }, team.accentColor() | 0xFF000000);
+            button.setTooltipText(label);
+            teamActions.add(button);
+            teamButtonWidth = Math.max(teamButtonWidth, Math.min(scaled(108),
+                    GuiTextHelper.referenceWidth(font, label) + scaled(12)));
+        }
     }
 
     /**
@@ -224,11 +266,11 @@ public class ModeRoomScreen extends Screen {
         boolean startAllowed = actionController.allows(ModeCapability.START_VOTE);
         var presentation = showCurrentRoomControls && hasStartVote
                 ? actionController.startVotePresentation(startAllowed) : StartVotePresentationRule.Result.UNCHANGED;
-        ModeRoomButtonStateBinder.apply(readyButton, voteStartButton, voteEndButton, kortacButton, specgruButton,
+        bindTeamActions(hasTeamSelection ? roomState.joinedView() : null);
+        ModeRoomButtonStateBinder.apply(readyButton, voteStartButton, voteEndButton, teamActions,
                 localPlayerReady, actionController.allows(ModeCapability.TEAM_SELECTION),
                 actionController.allows(ModeCapability.READY_STATE), startAllowed && presentation.allows(),
                 actionController.allows(ModeCapability.END_VOTE));
-        kortacButton.visible = specgruButton.visible = showCurrentRoomControls && hasTeamSelection;
         readyButton.visible = showCurrentRoomControls && hasReadyState;
         voteStartButton.visible = showCurrentRoomControls && hasStartVote;
         voteEndButton.visible = showCurrentRoomControls && hasEndVote;
@@ -248,11 +290,11 @@ public class ModeRoomScreen extends Screen {
         cardLeaveButton.active = !actionController.hasPendingAction();
         cardLeaveButton.setMessage(Component.translatable(actionController.isLeavePending()
                 ? "gui.cancel" : "screen.codpattern.room.action.leave"));
+        layoutActions(showCurrentRoomControls && teamView != null && teamView.equals(ClientRoomViews.current()));
         if (getFocused() instanceof Button focused && (!focused.visible || !focused.active)) {
             if (listFocus.visible && listFocus.active) setFocused(listFocus);
             else focusDetailAction();
         }
-        layoutActions();
         if (voteStartButton.visible) voteStartButton.setTooltip(presentation.replaceTooltip() ? presentation.tooltip() : null);
     }
 
@@ -270,17 +312,19 @@ public class ModeRoomScreen extends Screen {
         actionController.switchToRoom(target);
     }
 
-    private void layoutActions() {
+    private void layoutActions(boolean showTeamControls) {
         int bottom = rightPanelY + rightPanelHeight;
-        boolean showTeams = kortacButton.visible;
+        boolean showTeams = showTeamControls && !teamActions.isEmpty();
+        previousTeams.visible = nextTeams.visible = false;
+        for (Button button : teamActions) button.visible = false;
         List<Button> lower = matchActions.stream().filter(button -> button.visible).toList();
         if (!showTeams && lower.isEmpty()) {
             actionTopY = bottom;
             return;
         }
-        int padding = scaled(8);
-        int gap = scaled(3);
-        int width = rightPanelWidth - padding * 2;
+        int padding = Math.min(scaled(8), rightPanelWidth / 6);
+        int width = Math.max(3, rightPanelWidth - padding * 2);
+        int gap = Math.min(scaled(3), (width - 3) / 2);
         int widestLabel = lower.stream().mapToInt(button -> GuiTextHelper.referenceWidth(font, button.getMessage()))
                 .max().orElse(0);
         int maxColumns = clamp((width + gap) / (widestLabel + scaled(8) + gap), 1, 3);
@@ -289,7 +333,22 @@ public class ModeRoomScreen extends Screen {
         actionTopY = bottom - padding - rows * (height + gap) + gap;
         int y = actionTopY;
         if (showTeams) {
-            placeActionRow(teamActions, rightPanelX + padding, y, width, gap);
+            int x = rightPanelX + padding;
+            ModeRoomTeamPage page = ModeRoomTeamPage.layout(teamActions.size(), teamPage, width,
+                    teamButtonWidth, scaled(22), gap);
+            teamPage = page.index();
+            if (page.gutter() > 0) {
+                previousTeams.visible = nextTeams.visible = true;
+                previousTeams.setX(x);
+                previousTeams.setY(y);
+                previousTeams.setWidth(page.gutter() - gap);
+                nextTeams.setX(x + width - page.gutter() + gap);
+                nextTeams.setY(y);
+                nextTeams.setWidth(page.gutter() - gap);
+            }
+            List<Button> visible = teamActions.subList(page.start(), page.end());
+            for (Button button : visible) button.visible = true;
+            placeActionRow(visible, x + page.gutter(), y, width - 2 * page.gutter(), gap);
             y += height + gap;
         }
         for (int i = 0; i < lower.size(); i += maxColumns) {

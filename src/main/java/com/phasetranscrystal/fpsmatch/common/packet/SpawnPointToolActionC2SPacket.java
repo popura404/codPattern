@@ -626,7 +626,7 @@ public class SpawnPointToolActionC2SPacket {
         }
 
         List<BaseTeam> teams = map.getMapTeams().getTeams();
-        if (teams.size() != 2) {
+        if (teams.size() < 2) {
             player.displayClientMessage(Component.translatable(
                     "command.codpattern.map.spawn.merge.invalid_team_count",
                     map.getGameType(),
@@ -675,17 +675,12 @@ public class SpawnPointToolActionC2SPacket {
         }
 
         map.syncToClient();
-        BaseTeam firstTeam = teams.get(0);
-        BaseTeam secondTeam = teams.get(1);
         player.displayClientMessage(Component.translatable(
                 "command.codpattern.map.spawn.merge.success",
                 map.getGameType(),
                 map.getMapName(),
                 mergeResult.uniqueDynamicPointCount(),
-                firstTeam.name,
-                mergeResult.countForTeam(firstTeam.name),
-                secondTeam.name,
-                mergeResult.countForTeam(secondTeam.name)), false);
+                teams.size()), false);
         sendScreen(
                 player,
                 stack,

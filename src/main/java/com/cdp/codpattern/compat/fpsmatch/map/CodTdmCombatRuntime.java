@@ -39,6 +39,13 @@ final class CodTdmCombatRuntime {
         return matchState.phase() == TdmGamePhase.PLAYING;
     }
 
+    boolean addTeamScore(String teamName, int amount) {
+        if (!canDealDamage() || !ScoreService.addScore(teamName, amount, matchState.teamScores(),
+                matchState.gameTimeTicks(), scoreHooks)) return false;
+        scoreHooks.markRoomListDirty();
+        return true;
+    }
+
     void onPlayerKill(ServerPlayer killer, ServerPlayer victim) {
         ScoreService.onPlayerKill(
                 killer,

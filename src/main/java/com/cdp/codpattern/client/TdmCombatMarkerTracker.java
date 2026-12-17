@@ -1,6 +1,9 @@
 package com.cdp.codpattern.client;
 
 import com.cdp.codpattern.config.tdm.CodTdmConfig;
+import com.cdp.codpattern.app.match.GameModeRegistry;
+import com.cdp.codpattern.app.match.model.ModeFamily;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.mixin.accessor.EntityAccessor;
 import net.minecraft.ChatFormatting;
@@ -315,12 +318,17 @@ public final class TdmCombatMarkerTracker {
 
         Set<UUID> teammates = new HashSet<>();
         Set<UUID> enemies = new HashSet<>();
+        var view = ClientRoomViews.current();
+        String mode = view == null ? "" : view.room().gameType();
+        var rules = TeamRegistry.current().rules(mode);
+        boolean individual = GameModeRegistry.findDefinition(mode)
+                .map(def -> def.family() == ModeFamily.PVP_FREE_FOR_ALL).orElse(false);
         for (Map.Entry<UUID, String> entry : teamByPlayer.entrySet()) {
             UUID playerId = entry.getKey();
             if (localPlayerId.equals(playerId)) {
                 continue;
             }
-            if (localTeam.equals(entry.getValue())) {
+            if (!individual && !rules.isEnemy(localTeam, entry.getValue())) {
                 teammates.add(playerId);
             } else {
                 enemies.add(playerId);

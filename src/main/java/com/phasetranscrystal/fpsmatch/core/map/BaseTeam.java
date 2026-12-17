@@ -25,7 +25,7 @@ public class BaseTeam {
     public final String gameType;
     public final String mapName;
 
-    private final int playerLimit;
+    private int playerLimit;
     private final PlayerTeam playerTeam;
     private final Map<UUID, PlayerData> players = new LinkedHashMap<>();
     private final EnumMap<SpawnPointKind, List<SpawnPointData>> spawnPointsData = new EnumMap<>(SpawnPointKind.class);
@@ -105,6 +105,13 @@ public class BaseTeam {
             return;
         }
         data.forEach(this::addSpawnPointData);
+    }
+
+    /** Apply the map's saved settings without replacing the registered team or its scoreboard. */
+    public void restoreSettings(int playerLimit, TeamSpawnProfile profile) {
+        this.playerLimit = playerLimit;
+        clearPlayerSpawnPointAssignments();
+        setSpawnProfile(profile);
     }
 
     public void setSpawnProfile(TeamSpawnProfile profile) {
