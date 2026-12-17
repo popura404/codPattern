@@ -12,7 +12,7 @@ public final class TdmClientModePresentations {
 
     public static ClientModePresentation frontlinePresentation() {
         return new ClientModePresentation(
-                new ResourceLocation("codpattern", "textures/gui/modes/frontline_preview.png"),
+                ResourceLocation.fromNamespaceAndPath("codpattern", "textures/gui/modes/frontline_preview.jpg"),
                 3840,
                 2160,
                 FRONTLINE_ACCENT_COLOR,
@@ -22,7 +22,7 @@ public final class TdmClientModePresentations {
 
     public static ClientModePresentation teamDeathmatchPresentation() {
         return new ClientModePresentation(
-                new ResourceLocation("codpattern", "textures/gui/modes/team_death_match_preview.png"),
+                ResourceLocation.fromNamespaceAndPath("codpattern", "textures/gui/modes/team_death_match_preview.jpg"),
                 3840,
                 2160,
                 TEAM_DEATHMATCH_ACCENT_COLOR,

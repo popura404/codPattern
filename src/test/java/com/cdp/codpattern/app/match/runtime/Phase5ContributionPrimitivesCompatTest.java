@@ -18,6 +18,7 @@ public final class Phase5ContributionPrimitivesCompatTest {
         absentNetworkContributionsReserveTheirLegacySlot();
         opaqueClientActionsDoNotTypeAddonPayloadsInTheCommonBridge();
         clientPresentationsCarryTheirCompleteNamespace();
+        legacySharedPreviewResolvesToBundledJpeg();
         futureMainBlockersContainNoZombiesImplementationReferences();
         splitEntrypointsContainOnlyTheirOwnedBootstrapWiring();
         System.out.println("PASS phase5 contribution primitives compat");
@@ -53,11 +54,23 @@ public final class Phase5ContributionPrimitivesCompatTest {
     }
 
     private static void clientPresentationsCarryTheirCompleteNamespace() {
-        ResourceLocation texture = new ResourceLocation("external_mode", "textures/gui/preview.png");
+        ResourceLocation texture = ResourceLocation.fromNamespaceAndPath("external_mode", "textures/gui/modes/shared_preview.png");
         ClientModePresentation presentation = new ClientModePresentation(
                 texture, 16, 9, 0xFFFFFFFF, "mode.external.description", "external");
         require(texture.equals(presentation.previewTexture()),
                 "client presentation must preserve an addon-owned texture namespace");
+    }
+
+    private static void legacySharedPreviewResolvesToBundledJpeg() {
+        // Hardpoint passes the original path to the six-argument String constructor.
+        var legacy = new ClientModePresentation("textures/gui/modes/shared_preview.png", 3840, 2160,
+                0xFFD2B6FF, "mode.codpattern_hardpoint.description", "");
+        require(ClientModePresentation.SHARED_PREVIEW.equals(legacy.previewTexture())
+                        && "codpattern:textures/gui/modes/shared_preview.jpg".equals(legacy.previewTexture().toString()),
+                "legacy shared preview should reuse the lobby's JPEG");
+        require(legacy.textureWidth() == 3840 && legacy.textureHeight() == 2160
+                        && ClientModePresentation.class.getResource("/assets/codpattern/textures/gui/modes/shared_preview.jpg") != null,
+                "shared preview must remain available to legacy addons at 4K");
     }
 
     private static void futureMainBlockersContainNoZombiesImplementationReferences() throws Exception {
