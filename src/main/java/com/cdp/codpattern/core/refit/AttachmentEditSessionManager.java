@@ -56,7 +56,7 @@ public class AttachmentEditSessionManager {
                 player,
                 editSlot,
                 inventory.getItem(editSlot),
-                new ArrayList<>(snapshotAttachments(attachmentCandidates)));
+                attachmentCandidates);
         AttachmentEditSession session = new AttachmentEditSession(
                 sessionId,
                 bagId,
@@ -175,17 +175,6 @@ public class AttachmentEditSessionManager {
         List<ItemStack> snapshot = new ArrayList<>(inventory.getContainerSize());
         for (int i = 0; i < inventory.getContainerSize(); i++) {
             snapshot.add(inventory.getItem(i).copy());
-        }
-        return snapshot;
-    }
-
-    private static List<ItemStack> snapshotAttachments(List<ItemStack> attachments) {
-        if (attachments == null || attachments.isEmpty()) {
-            return List.of();
-        }
-        List<ItemStack> snapshot = new ArrayList<>(attachments.size());
-        for (ItemStack attachment : attachments) {
-            snapshot.add(attachment == null ? ItemStack.EMPTY : attachment.copy());
         }
         return snapshot;
     }

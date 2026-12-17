@@ -21,7 +21,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -33,8 +32,7 @@ public final class AttachmentRefitClientState {
     private static int bagId = -1;
     private static String slot = "";
     private static int gunSlot = -1;
-    private static boolean attachmentCandidatesReady;
-    private static List<ItemStack> attachmentCandidates = List.of();
+    private static AttachmentRefitInventory.Catalog attachmentCandidates;
     private static Screen parentScreen;
     private static final RefitOperationQueue<RefitAction> operations = new RefitOperationQueue<>();
     private static final AttachmentCandidateTransfer candidateTransfer = new AttachmentCandidateTransfer();
@@ -80,8 +78,7 @@ public final class AttachmentRefitClientState {
         if (!matches(incomingSessionId, bagId, slot)) {
             return;
         }
-        attachmentCandidates = snapshotCandidates(candidates);
-        attachmentCandidatesReady = true;
+        attachmentCandidates = new AttachmentRefitInventory.Catalog(candidates);
         refreshScreen();
     }
 
@@ -104,14 +101,14 @@ public final class AttachmentRefitClientState {
     }
 
     public static List<ItemStack> getAttachmentCandidates() {
-        return snapshotCandidates(attachmentCandidates);
+        return attachmentCandidates == null ? List.of() : attachmentCandidates.snapshot();
     }
 
     public static Inventory resolveRefitScreenInventory(LocalPlayer player) {
         if (player == null) {
             return null;
         }
-        if (!BackpackRefitSessionContext.isBackpackRefitActive(player) || !attachmentCandidatesReady
+        if (!BackpackRefitSessionContext.isBackpackRefitActive(player) || attachmentCandidates == null
                 || gunSlot < 0 || gunSlot >= 9) {
             return player.getInventory();
         }
@@ -119,7 +116,7 @@ public final class AttachmentRefitClientState {
         if (!TaczGatewayProvider.gateway().isGun(gunStack)) {
             return player.getInventory();
         }
-        return new AttachmentRefitInventory(player, gunSlot, gunStack, attachmentCandidates);
+        return attachmentCandidates.inventory(player, gunSlot, gunStack);
     }
 
     public static void tryOpenIfReady() {
@@ -128,7 +125,7 @@ public final class AttachmentRefitClientState {
             reset();
             return;
         }
-        if (activeSession || !pendingOpen || operations.isClosing() || !attachmentCandidatesReady) {
+        if (activeSession || !pendingOpen || operations.isClosing() || attachmentCandidates == null) {
             return;
         }
         if (parentScreen != null && mc.screen != parentScreen
@@ -322,20 +319,8 @@ public final class AttachmentRefitClientState {
         bagId = -1;
         slot = "";
         gunSlot = -1;
-        attachmentCandidatesReady = false;
-        attachmentCandidates = List.of();
+        attachmentCandidates = null;
         BackpackRefitSessionContext.setClientActive(false);
         parentScreen = null;
-    }
-
-    private static List<ItemStack> snapshotCandidates(List<ItemStack> candidates) {
-        if (candidates == null || candidates.isEmpty()) {
-            return List.of();
-        }
-        List<ItemStack> snapshot = new ArrayList<>(candidates.size());
-        for (ItemStack candidate : candidates) {
-            snapshot.add(candidate == null ? ItemStack.EMPTY : candidate.copy());
-        }
-        return List.copyOf(snapshot);
     }
 }

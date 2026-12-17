@@ -137,6 +137,37 @@ public final class BackpackConfigRepository {
         return getConfig().getOrCreatePlayerData(uuid);
     }
 
+    /** Selecting an existing loadout succeeds even when it is already equipped. */
+    public static boolean selectBackpack(BackpackConfig.PlayerBackpackData player, int id) {
+        if (!player.getBackpacks_MAP().containsKey(id)) return false;
+        int previous = player.getSelectedBackpack();
+        if (previous == id) return true;
+        player.setSelectedBackpack(id);
+        try {
+            save();
+        } catch (RepositoryException failure) {
+            player.setSelectedBackpack(previous);
+            throw failure;
+        }
+        return true;
+    }
+
+    /** The packet validates and trims the requested name before loading player data. */
+    public static boolean renameBackpack(BackpackConfig.PlayerBackpackData player, int id, String name) {
+        BackpackConfig.Backpack backpack = player.getBackpacks_MAP().get(id);
+        if (backpack == null) return false;
+        String previous = backpack.getName();
+        if (name.equals(previous)) return true;
+        backpack.setName(name);
+        try {
+            save();
+        } catch (RepositoryException failure) {
+            backpack.setName(previous);
+            throw failure;
+        }
+        return true;
+    }
+
     public static int addCustomBackpack(String uuid) {
         BackpackConfig.PlayerBackpackData playerData = getConfig().getOrCreatePlayerData(uuid);
         int selectedBeforeAdd = playerData.getSelectedBackpack();

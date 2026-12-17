@@ -77,7 +77,7 @@ public final class PlayerRecoveryExecutor {
         step(record, player, "inventory", () -> {
             if (record.clearInventory) {
                 player.getInventory().clearContent();
-                ThrowableInventoryService.clearRuntime(player, true);
+                ThrowableInventoryService.clearRuntime(player);
                 player.inventoryMenu.broadcastChanges();
                 ThrowableInventoryService.sync(player);
                 if (!player.getInventory().isEmpty()) throw new IllegalStateException("Round inventory remains");

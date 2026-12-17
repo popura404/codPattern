@@ -34,6 +34,7 @@ public final class ConfigRepositoryFailureCompatTest {
             verifyBackpackSlotMigration(root.resolve("backpack-slots.json"));
             verifyPlayerLookups(root.resolve("backpack-lookups.json"));
             verifyPlayerLookupWriteRecovery(root.resolve("backpack-lookup-failure.json"));
+            verifyBackpackEdits(root.resolve("backpack-edits.json"));
             verifyFilterRoundTrip(root.resolve("filter-normal.json"));
             verifyMissingFilesAreCreated(root.resolve("missing"));
             verifyReadFailures(root.resolve("unreadable-directory"));
@@ -121,6 +122,39 @@ public final class ConfigRepositoryFailureCompatTest {
         BackpackConfigRepository.loadOrCreatePlayer("second", path);
         require(BackpackConfigRepository.loadOrCreate(path).getPlayerData().size() == 2,
                 "a repaired path must persist both players on retry");
+    }
+
+    private static void verifyBackpackEdits(Path path) throws Exception {
+        var player = BackpackConfigRepository.loadOrCreatePlayer("player", path);
+        require(BackpackConfigRepository.selectBackpack(player, 2), "a different loadout must be accepted");
+        player = BackpackConfigRepository.loadOrCreate(path).getPlayerData().get("player");
+        require(player.getSelectedBackpack() == 2, "selection must persist independently of later edits");
+        require(BackpackConfigRepository.renameBackpack(player, 2, "Bravo"), "a different name must be accepted");
+        var saved = BackpackConfigRepository.loadOrCreate(path).getPlayerData().get("player");
+        var backpack = saved.getBackpacks_MAP().get(2);
+        require(saved.getSelectedBackpack() == 2 && "Bravo".equals(backpack.getName()),
+                "actual edits must survive a reload");
+
+        Files.setLastModifiedTime(path, FileTime.fromMillis(1_000_000_000_000L));
+        FileTime before = Files.getLastModifiedTime(path);
+        require(BackpackConfigRepository.selectBackpack(saved, 2)
+                        && BackpackConfigRepository.renameBackpack(saved, 2, "Bravo"),
+                "repeated selection and rename must still take the success and feedback paths");
+        require(!BackpackConfigRepository.selectBackpack(saved, 42)
+                        && !BackpackConfigRepository.renameBackpack(saved, 42, "Bravo"),
+                "a missing loadout must still be rejected");
+        BackpackConfigRepository.loadOrCreatePlayer("player", path);
+        require(before.equals(Files.getLastModifiedTime(path)),
+                "unchanged and rejected edits must neither write the file nor queue a write for the next lookup");
+
+        Files.delete(path);
+        Files.createDirectory(path);
+        expectBackpackFailure(() -> BackpackConfigRepository.selectBackpack(saved, 1),
+                BackpackConfigRepository.Operation.WRITE, path);
+        expectBackpackFailure(() -> BackpackConfigRepository.renameBackpack(saved, 2, "bravo"),
+                BackpackConfigRepository.Operation.WRITE, path);
+        require(saved.getSelectedBackpack() == 2 && "Bravo".equals(backpack.getName()),
+                "failed selection and case-sensitive rename must restore the previous values");
     }
 
     private static void verifyBackpackSlotMigration(Path path) throws Exception {
