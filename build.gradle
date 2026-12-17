@@ -85,9 +85,18 @@ minecraft {
     }
 }
 
+def mainRefmap = 'codpattern.refmap.json'
 mixin {
-    add sourceSets.main, "codpattern.refmap.json"
+    add sourceSets.main, mainRefmap
     config "codpattern.mixins.json"
+}
+
+tasks.named('compileJava', JavaCompile) {
+    // MixinGradle clears the refmap before javac runs. When switching between
+    // server and client classpaths, incremental javac can skip every processor.
+    // Keep task-level up-to-date checks and regenerate the complete map on a build.
+    options.incremental = false
+    outputs.file(new File(temporaryDir, mainRefmap))
 }
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }

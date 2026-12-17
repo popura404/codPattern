@@ -35,6 +35,12 @@ def validateMainOnlyJar = { File artifact, String label ->
                 !entries.containsAll(['codpattern.mixins.json', 'codpattern.refmap.json'])) {
             throw new GradleException("${label} is missing the CDP mixin configuration or refmap")
         }
+        def mappings = zip.getInputStream(zip.getEntry('codpattern.refmap.json')).withCloseable {
+            new JsonSlurper().parse(it).mappings
+        }
+        if (!(mappings instanceof Map) || mappings.isEmpty()) {
+            throw new GradleException("${label} contains no CDP mixin mappings")
+        }
         if (entries.any { entry ->
             entry.startsWith('com/cdp/codpattern/zombiesaddon/') ||
                     entry.startsWith('com/cdp/codpattern/app/zombies/') ||
