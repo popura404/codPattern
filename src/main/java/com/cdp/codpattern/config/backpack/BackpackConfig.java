@@ -8,12 +8,20 @@ import net.minecraft.nbt.TagParser;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 public class BackpackConfig {
     // This repository serializes static preset fields. The slot limit is not part of a player's save.
     public static final transient int MAX_BACKPACKS = 12;
 
     private Map<String, PlayerBackpackData> playerData = new HashMap<>();
+
+    // A shared flag lets the next player lookup flush a corrected selection even for another
+    // player. The flag belongs to this config, never to the world save or a network payload.
+    static final class Changes {
+        boolean pending;
+    }
+    final transient Changes changes = new Changes();
 
     // 默认预制背包
     public static BackpackConfig.Backpack.ItemData itemDataP1 = new BackpackConfig.Backpack.ItemData("tacz:modern_kinetic_gun", 1, "{GunId:\"tacz:hk_g3\",GunCurrentAmmoCount:20,GunFireMode: \"AUTO\",HasBulletInBarrel:1}");
@@ -34,10 +42,14 @@ public class BackpackConfig {
     public static class PlayerBackpackData {
         private int selectedBackpack = 1;
         private Map<Integer, Backpack> backpacks_MAP = new HashMap<>();
+        transient Changes changes;
 
         // Getters and setters
         public int getSelectedBackpack() { return selectedBackpack; }
-        public void setSelectedBackpack(int id) { this.selectedBackpack = id; }
+        public void setSelectedBackpack(int id) {
+            if (selectedBackpack != id && changes != null) changes.pending = true;
+            selectedBackpack = id;
+        }
         public Map<Integer, Backpack> getBackpacks_MAP() { return backpacks_MAP; }
 
         public int getBackpackCount() {
@@ -52,7 +64,11 @@ public class BackpackConfig {
          */
         public boolean addBackpack(int id,Backpack backpack) {
             if (id == 0) return false;
-            backpacks_MAP.put(id, backpack);
+            Backpack previous = backpacks_MAP.put(id, backpack);
+            if (changes != null && previous != backpack) {
+                if (backpack != null) backpack.changes = changes;
+                changes.pending = true;
+            }
             return true;
         }
 
@@ -68,6 +84,7 @@ public class BackpackConfig {
     public static class Backpack {
         private String name;
         private Map<String, ItemData> item_MAP = new LinkedHashMap<>();
+        transient Changes changes;
         // Original slots of surplus melee weapons in legacy, double-melee loadouts.
         private Map<String, ItemData> displacedLegacyMelee;
 
@@ -75,7 +92,10 @@ public class BackpackConfig {
             this.name = name;
         }
 
-        public void setName(String name) { this.name = name;}
+        public void setName(String name) {
+            if (changes != null && !Objects.equals(this.name, name)) changes.pending = true;
+            this.name = name;
+        }
 
         public void setItem_MAP(String key, ItemData itemData) {
             BackpackSlot slot = BackpackSlot.fromMenuKey(key);
@@ -85,7 +105,8 @@ public class BackpackConfig {
         }
 
         public void setItem(BackpackSlot slot, ItemData itemData) {
-            item_MAP.put(slot.key(), itemData);
+            ItemData previous = item_MAP.put(slot.key(), itemData);
+            if (changes != null && previous != itemData) changes.pending = true;
         }
 
         public ItemData getItem(BackpackSlot slot) {
@@ -98,11 +119,13 @@ public class BackpackConfig {
             moveLegacyMelee(BackpackSlot.SECONDARY);
             moveLegacyMelee(BackpackSlot.PRIMARY);
             for (BackpackSlot slot : BackpackSlot.values()) {
-                item_MAP.computeIfAbsent(slot.key(), ignored -> emptyItemData());
+                if (getItem(slot) == null) setItem(slot, emptyItemData());
             }
         }
 
         private void moveLegacyEquipment(String oldKey, BackpackSlot slot) {
+            if (!item_MAP.containsKey(oldKey)) return;
+            if (changes != null) changes.pending = true;
             ItemData previous = item_MAP.remove(oldKey);
             if (previous != null) {
                 item_MAP.putIfAbsent(slot.key(), previous);
@@ -179,6 +202,7 @@ public class BackpackConfig {
     public PlayerBackpackData getOrCreatePlayerData(String uuid) {
         return playerData.computeIfAbsent(uuid, k -> {
             PlayerBackpackData newData = new PlayerBackpackData();
+            newData.changes = changes;
 
             newData.addBackpack(1, createPreset(itemDataP1, itemDataS1));
             newData.addBackpack(2, createPreset(itemDataP2, itemDataS2));

@@ -79,10 +79,12 @@ public final class BackpackConfigRepository {
                 if (player == null || player.getBackpacks_MAP() == null) {
                     throw new JsonParseException("Player backpack data must contain a backpack map");
                 }
+                player.changes = loaded.changes;
                 for (BackpackConfig.Backpack backpack : player.getBackpacks_MAP().values()) {
                     if (backpack == null || backpack.getItem_MAP() == null) {
                         throw new JsonParseException("Backpack data must contain an item map");
                     }
+                    backpack.changes = loaded.changes;
                     backpack.migrateSlots();
                 }
             }
@@ -94,9 +96,26 @@ public final class BackpackConfigRepository {
 
     public static BackpackConfig.PlayerBackpackData loadOrCreatePlayer(String uuid, Path path) {
         ensureLoaded(path);
+        boolean created = !serverConfig.getPlayerData().containsKey(uuid);
         BackpackConfig.PlayerBackpackData playerData = serverConfig.getOrCreatePlayerData(uuid);
-        save();
+        if (serverConfig.changes.pending || !isWritableFile(path)) {
+            try {
+                save();
+            } catch (RepositoryException failure) {
+                if (created) serverConfig.getPlayerData().remove(uuid, playerData);
+                throw failure;
+            }
+        }
         return playerData;
+    }
+
+    // A cached read used to restore a removed file or report WRITE for an invalid destination.
+    private static boolean isWritableFile(Path path) {
+        try {
+            return Files.isRegularFile(path) && Files.isWritable(path);
+        } catch (SecurityException ignored) {
+            return false; // Let the actual write report its original cause.
+        }
     }
 
     public static BackpackConfig getConfig() {
@@ -111,6 +130,7 @@ public final class BackpackConfigRepository {
 
     public static void setConfig(BackpackConfig config) {
         serverConfig = config;
+        if (config != null) config.changes.pending = true;
     }
 
     public static BackpackConfig.PlayerBackpackData getOrCreatePlayerData(String uuid) {
@@ -144,6 +164,7 @@ public final class BackpackConfigRepository {
         return -1;
     }
 
+    /** Always flush explicit edits, including direct map writes by addons. */
     public static void save() {
         if (loadFailure != null) {
             throw loadFailure;
@@ -152,7 +173,9 @@ public final class BackpackConfigRepository {
             throw failure(Operation.WRITE, serverConfigPath,
                     new IllegalStateException("Backpack configuration has not been loaded"));
         }
+        serverConfig.changes.pending = true;
         write(serverConfigPath, serverConfig);
+        serverConfig.changes.pending = false;
     }
 
     private static void write(Path path, BackpackConfig config) {

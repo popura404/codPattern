@@ -12,6 +12,11 @@ public class SyncThrowableInventoryPacket {
     private final ItemStack[] stacks;
     private final int activeSlot;
 
+    public SyncThrowableInventoryPacket(ThrowableInventoryState state) {
+        this.stacks = state.copyStacks();
+        this.activeSlot = state.getActiveSlot();
+    }
+
     public SyncThrowableInventoryPacket(ItemStack[] stacks, int activeSlot) {
         this.stacks = new ItemStack[ThrowableInventoryState.SLOT_COUNT];
         for (int i = 0; i < ThrowableInventoryState.SLOT_COUNT; i++) {

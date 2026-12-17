@@ -209,8 +209,7 @@ public final class ThrowableInventoryService {
             return;
         }
 
-        sync(player);
-        state.clearDirty();
+        sendSnapshot(player, state);
     }
 
     public static void sync(ServerPlayer player) {
@@ -221,7 +220,19 @@ public final class ThrowableInventoryService {
         if (state == null) {
             return;
         }
-        ModNetworkChannel.sendToPlayer(new SyncThrowableInventoryPacket(state.copyStacks(), state.getActiveSlot()), player);
+        sendSnapshot(player, state);
+    }
+
+    private static void sendSnapshot(ServerPlayer player, ThrowableInventoryState state) {
+        var packet = new SyncThrowableInventoryPacket(state);
+        // Consume only this snapshot. A slot change during delivery must still reach the next tick.
+        state.clearDirty();
+        try {
+            ModNetworkChannel.sendToPlayer(packet, player);
+        } catch (RuntimeException | Error failure) {
+            state.markDirty();
+            throw failure;
+        }
     }
 
     private static void finalizeSession(ServerPlayer player, ThrowableUseSession session) {

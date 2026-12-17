@@ -9,6 +9,7 @@ import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfigRepository;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -31,6 +32,8 @@ public final class ConfigRepositoryFailureCompatTest {
         try {
             verifyBackpackRoundTrip(root.resolve("backpack-normal.json"));
             verifyBackpackSlotMigration(root.resolve("backpack-slots.json"));
+            verifyPlayerLookups(root.resolve("backpack-lookups.json"));
+            verifyPlayerLookupWriteRecovery(root.resolve("backpack-lookup-failure.json"));
             verifyFilterRoundTrip(root.resolve("filter-normal.json"));
             verifyMissingFilesAreCreated(root.resolve("missing"));
             verifyReadFailures(root.resolve("unreadable-directory"));
@@ -76,6 +79,50 @@ public final class ConfigRepositoryFailureCompatTest {
                 "normal filter write was not persisted");
     }
 
+    private static void verifyPlayerLookups(Path path) throws Exception {
+        var first = BackpackConfigRepository.loadOrCreatePlayer("first", path);
+        require(first.getBackpackCount() == 3 && Files.readString(path).contains("\"first\""),
+                "the first lookup must persist the default backpacks");
+        BackpackConfigRepository.getOrCreatePlayerData("second");
+        BackpackConfigRepository.loadOrCreatePlayer("first", path);
+        require(Files.readString(path).contains("\"second\""), "a player created in memory must be saved on lookup");
+
+        // Use an old timestamp so the assertion also works on coarse-grained filesystems.
+        Files.setLastModifiedTime(path, FileTime.fromMillis(1_000_000_000_000L));
+        FileTime before = Files.getLastModifiedTime(path);
+        BackpackConfigRepository.loadOrCreate(path);
+        first = BackpackConfigRepository.loadOrCreatePlayer("first", path);
+        first.setSelectedBackpack(first.getSelectedBackpack());
+        var second = BackpackConfigRepository.loadOrCreatePlayer("second", path);
+        require(before.equals(Files.getLastModifiedTime(path)), "unchanged lookups must not rewrite the full file");
+
+        second.setSelectedBackpack(2);
+        BackpackConfigRepository.loadOrCreatePlayer("first", path);
+        var saved = BackpackConfigRepository.loadOrCreate(path);
+        require(saved.getPlayerData().get("second").getSelectedBackpack() == 2,
+                "the next lookup must still flush another player's corrected selection");
+        require(!Files.readString(path).contains("\"changes\""), "dirty tracking must stay out of backpack JSON");
+    }
+
+    private static void verifyPlayerLookupWriteRecovery(Path path) throws Exception {
+        BackpackConfigRepository.loadOrCreatePlayer("first", path);
+        Files.delete(path);
+        BackpackConfigRepository.loadOrCreatePlayer("first", path);
+        require(Files.isRegularFile(path), "a cached lookup must restore a missing save");
+        Files.delete(path);
+        Files.createDirectory(path);
+        expectBackpackFailure(() -> BackpackConfigRepository.loadOrCreatePlayer("first", path),
+                BackpackConfigRepository.Operation.WRITE, path);
+        expectBackpackFailure(() -> BackpackConfigRepository.loadOrCreatePlayer("second", path),
+                BackpackConfigRepository.Operation.WRITE, path);
+        require(!BackpackConfigRepository.getConfig().getPlayerData().containsKey("second"),
+                "a failed first save must roll back the newly created player");
+        Files.delete(path);
+        BackpackConfigRepository.loadOrCreatePlayer("second", path);
+        require(BackpackConfigRepository.loadOrCreate(path).getPlayerData().size() == 2,
+                "a repaired path must persist both players on retry");
+    }
+
     private static void verifyBackpackSlotMigration(Path path) throws Exception {
         String legacy = """
                 {"playerData":{"legacy":{"selectedBackpack":4,"backpacks_MAP":{
@@ -89,6 +136,8 @@ public final class ConfigRepositoryFailureCompatTest {
         Files.writeString(path, legacy);
         var config = BackpackConfigRepository.loadOrCreate(path);
         require(Files.readString(path).equals(legacy), "reading legacy slots must not rewrite the save");
+        BackpackConfigRepository.loadOrCreatePlayer("legacy", path);
+        require(!Files.readString(path).contains("\"tactical\""), "the first player lookup must flush migrated slots");
         for (int i = 0; i < 2; i++) {
             var player = config.getPlayerData().get("legacy");
             var bag = player.getBackpacks_MAP().get(player.getSelectedBackpack());
