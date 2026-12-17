@@ -151,8 +151,8 @@ public final class RoomRosterSyncCoordinator<R> {
             publishFullSnapshot(recipients.values(), false, clock.getAsLong());
             return;
         }
-        trackRecipients(recipients.keySet());
         captureRosterChanges();
+        trackRecipients(recipients.keySet());
         flushRosterSync(recipients, fromTick);
     }
 
@@ -163,6 +163,9 @@ public final class RoomRosterSyncCoordinator<R> {
     /** Uses the same audience as the other packets in a mode's full-state publication. */
     public synchronized void broadcastFullSnapshot(Map<UUID, R> recipients) {
         captureRosterSnapshot();
+        if (settings.deliveryMode() == DeliveryMode.FULL_AND_DELTA) {
+            trackRecipients(recipients.keySet());
+        }
         publishFullSnapshot(recipients.values(), false, clock.getAsLong());
     }
 
@@ -173,8 +176,8 @@ public final class RoomRosterSyncCoordinator<R> {
         if (requester instanceof ServerPlayer player && !ServerRoomViews.prepareRosterPublication(player, source.roomKey())) {
             return;
         }
+        captureRosterSnapshot();
         if (settings.deliveryMode() == DeliveryMode.FULL_SNAPSHOT_ONLY) {
-            captureRosterSnapshot();
             Collection<R> recipients = settings.resyncDelivery() == ResyncDelivery.REQUESTER_ONLY
                     ? List.of(requester)
                     : currentRecipients().values();
@@ -183,8 +186,8 @@ public final class RoomRosterSyncCoordinator<R> {
         }
 
         Map<UUID, R> recipients = currentRecipients();
-        fullSnapshotPendingForAll = true;
-        pendingDeltaUpdates.clear();
+        trackRecipients(recipients.keySet());
+        requireFullSnapshot();
         flushRosterSync(recipients, true);
     }
 
@@ -247,6 +250,9 @@ public final class RoomRosterSyncCoordinator<R> {
                         entry.getValue().teamName(),
                         changedMask,
                         current));
+            } else {
+                // A change may revert to the last published value before the next flush.
+                pendingDeltaUpdates.remove(playerId);
             }
         }
     }
@@ -278,16 +284,11 @@ public final class RoomRosterSyncCoordinator<R> {
             }
             if (fromTick || now - lastDeltaFlushAtMs >= settings.deltaFlushMs()) {
                 publishDelta(recipients.values(), now);
-                return;
             }
-        }
-        if (!bootstrapRecipients.isEmpty()) {
-            publishBootstrapSnapshots(recipients);
-        }
-        if (pendingDeltaUpdates.isEmpty()
-                && rosterVersion > 0
-                && now - lastFullSnapshotAtMs >= settings.fullCalibrationMs()) {
+        } else if (rosterVersion > 0 && now - lastFullSnapshotAtMs >= settings.fullCalibrationMs()) {
             publishFullSnapshot(recipients.values(), false, now);
+        } else if (!bootstrapRecipients.isEmpty()) {
+            publishBootstrapSnapshots(recipients);
         }
     }
 

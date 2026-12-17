@@ -44,11 +44,6 @@ record CodTdmMapPortAdapter(CodTdmMap map)
     }
 
     @Override
-    public void leaveTeam(ServerPlayer player) {
-        map.getMapTeams().leaveTeam(player);
-    }
-
-    @Override
     public void joinTeam(String teamName, ServerPlayer player) {
         map.join(teamName, player);
     }

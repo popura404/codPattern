@@ -34,7 +34,6 @@ final record CodTdmTeamMembershipMapPortAdapter(
         Predicate<String> teamFullChecker,
         Function<ServerPlayer, Optional<String>> teamNameByPlayerResolver,
         CodTdmTeamSwitchBalanceChecker teamSwitchBalanceChecker,
-        Consumer<ServerPlayer> leaveTeamAction,
         BiConsumer<String, ServerPlayer> joinTeamAction,
         Supplier<ServerLevel> serverLevelSupplier,
         Supplier<String> mapNameSupplier
@@ -138,11 +137,6 @@ final record CodTdmTeamMembershipMapPortAdapter(
     @Override
     public boolean canSwitchWithBalance(String currentTeam, String targetTeam, int maxTeamDiff) {
         return teamSwitchBalanceChecker.canSwitch(currentTeam, targetTeam, maxTeamDiff);
-    }
-
-    @Override
-    public void leaveTeam(ServerPlayer player) {
-        leaveTeamAction.accept(player);
     }
 
     @Override

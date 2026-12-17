@@ -66,15 +66,7 @@ final class CodTdmMapRuntimeBundleBuilder {
                 teamMembershipCoordinator::tickDisconnectedPlayers
         );
         CodTdmMapMutationRuntime mapMutationRuntime = new CodTdmMapMutationRuntime(
-                (teamName, player) -> {
-                    if (map.checkSpecHasPlayer(player)) {
-                        // Spectator -> in-match join on the same map should not trigger leave-room side effects.
-                        map.getMapTeams().leaveTeam(player);
-                        map.getMapTeams().joinTeam(teamName, player);
-                    } else {
-                        map.join(teamName, player);
-                    }
-                },
+                map::join,
                 map::joinSpec,
                 map::syncToClient,
                 map::rememberInactiveTeam,

@@ -41,8 +41,6 @@ final class CodTdmCoordinatorComposition {
 
         Optional<String> findTeamNameByPlayer(ServerPlayer player);
 
-        void leaveTeam(ServerPlayer player);
-
         void joinTeam(String teamName, ServerPlayer player);
 
         void removePlayerById(UUID playerId);
@@ -116,7 +114,6 @@ final class CodTdmCoordinatorComposition {
                         mapPort::isTeamFull,
                         mapPort::findTeamNameByPlayer,
                         teamSwitchBalanceChecker,
-                        mapPort::leaveTeam,
                         mapPort::joinTeam,
                         mapPort::serverLevel,
                         mapNameSupplier

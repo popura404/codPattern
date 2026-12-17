@@ -48,8 +48,6 @@ interface CodTdmTeamMembershipPort {
 
     boolean canSwitchWithBalance(String currentTeam, String targetTeam, int maxTeamDiff);
 
-    void leaveTeam(ServerPlayer player);
-
     void joinTeam(String teamName, ServerPlayer player);
 
     ServerLevel serverLevel();

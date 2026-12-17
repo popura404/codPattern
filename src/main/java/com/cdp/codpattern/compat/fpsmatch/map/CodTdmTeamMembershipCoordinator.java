@@ -138,10 +138,11 @@ final class CodTdmTeamMembershipCoordinator {
             return;
         }
 
+        // MapTeams replaces the previous membership only after map admission succeeds.
+        port.joinTeam(teamName, player);
+        if (port.findTeamNameByPlayer(player).filter(teamName::equals).isEmpty()) return;
         port.clearTransientPlayerState(player.getUUID());
         port.clearSpectatorPreferredTeam(player.getUUID());
-        port.leaveTeam(player);
-        port.joinTeam(teamName, player);
         port.syncToClient();
     }
 

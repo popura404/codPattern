@@ -202,8 +202,11 @@ public final class PvpModeBoundaryStaticContractCompatTest {
                 "RoomRosterSyncCoordinator.Settings.deltaEnabled(",
                 "TDM should configure the generic coordinator for delta delivery");
         requireContains(rosterEngine,
-                "fullSnapshotPendingForAll = true;\n        pendingDeltaUpdates.clear();\n        flushRosterSync(recipients, true);",
-                "explicit resync still forces a full snapshot and discards stale deltas");
+                "requireFullSnapshot();\n        flushRosterSync(recipients, true);",
+                "explicit resync immediately flushes a full snapshot");
+        requireContains(rosterEngine,
+                "pendingDeltaUpdates.clear();\n        bootstrapRecipients.clear();\n        fullSnapshotPendingForAll = true;",
+                "forcing a full snapshot discards stale deltas and redundant bootstraps");
         requireContains(rosterEngine,
                 "int nextVersion = advanceVersion();",
                 "delta sends monotonically advance roster version");

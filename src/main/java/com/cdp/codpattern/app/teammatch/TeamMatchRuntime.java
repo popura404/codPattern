@@ -262,6 +262,7 @@ public final class TeamMatchRuntime {
                 }
 
                 actionPort.joinTeam(teamName, player);
+                if (readPort.findTeamNameByPlayer(player).filter(teamName::equals).isEmpty()) return;
                 actionPort.initializeReadyState(player);
                 RoomFoodLockService.enforce(player);
                 actionPort.syncToClient();
