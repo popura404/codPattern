@@ -1,6 +1,7 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.backpack.service.KitFilter;
 import com.cdp.codpattern.app.tdm.service.CombatRegenService;
 import com.cdp.codpattern.app.tdm.service.DeathCamService;
 import com.cdp.codpattern.app.tdm.service.RespawnService;
@@ -60,6 +61,12 @@ final class CodTdmRespawnRuntime {
     }
 
     void tickRespawn() {
+        int pending = playerState.respawnTimers().size();
+        if (pending > 1) KitFilter.inBatch(this::processRespawnTimers);
+        else if (pending == 1) processRespawnTimers();
+    }
+
+    private void processRespawnTimers() {
         RespawnService.tickRespawn(
                 playerState.respawnTimers(),
                 serverLevelSupplier.get(),

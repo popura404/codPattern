@@ -2,6 +2,7 @@ package com.cdp.codpattern.config.storage;
 
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -56,7 +57,57 @@ public final class StorageFilesCompatTest {
             Files.move(src, dst, options);
         });
         checkOriginal(target, "retry");
-        System.out.println("PASS temporary write failure, replacement failure and verified fallback/rollback");
+        checkCreation(root.resolve("create"), false);
+        checkCreation(root.resolve("missing-fallback"), true);
+        System.out.println("PASS temporary write failure, exclusive creation, verified non-atomic fallback and rollback");
+    }
+
+    private static void checkCreation(Path root, boolean fallback) throws IOException {
+        Path target = root.resolve("new.json");
+        String other = "{\"other\":true}";
+        for (String failure : new String[]{"before", "collision", "changed", "partial"}) {
+            try {
+                StorageFiles.write(target, "{\"new\":true}", fallback, (src, dst, options) -> {
+                    if (fallback && options.length > 0 && options[0] == StandardCopyOption.ATOMIC_MOVE) {
+                        throw new AtomicMoveNotSupportedException(src.toString(), dst.toString(), "injected");
+                    }
+                    if (options.length != 0) throw new AssertionError("creation must not replace a competing file");
+                    switch (failure) {
+                        case "before" -> throw new IOException("injected before publication");
+                        case "collision" -> {
+                            Files.writeString(dst, other);
+                            Files.move(src, dst, options);
+                        }
+                        case "changed" -> {
+                            Files.writeString(dst, other);
+                            throw new IOException("injected competing writer");
+                        }
+                        case "partial" -> Files.writeString(dst, "partial");
+                    }
+                });
+                throw new AssertionError("unverified creation accepted: " + failure);
+            } catch (IOException expected) {
+                if (failure.equals("before")) {
+                    try (var files = Files.list(root)) {
+                        if (files.findAny().isPresent()) throw new AssertionError("failed creation leaked a file");
+                    }
+                    continue;
+                }
+                if (failure.equals("collision")) {
+                    if (!(expected instanceof FileAlreadyExistsException)) throw expected;
+                } else if (!expected.getMessage().contains("Inspect before retrying")) {
+                    throw expected;
+                }
+                // The destination may belong to another writer. Only the private temporary file is ours.
+                checkOriginal(target, failure.equals("partial") ? "partial" : other);
+                Files.delete(target);
+            }
+        }
+        StorageFiles.write(target, "retry", fallback, (src, dst, options) -> {
+            if (options.length > 0) throw new AtomicMoveNotSupportedException(src.toString(), dst.toString(), "injected");
+            Files.move(src, dst);
+        });
+        checkOriginal(target, "retry");
     }
 
     private static void checkOriginal(Path target, String expected) throws IOException {

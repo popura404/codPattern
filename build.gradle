@@ -273,6 +273,7 @@ if (withTeamFixture) {
         from(sourceSets.test.output.classesDirs) {
             include 'com/cdp/codpattern/fixture/team/**'
             if (!project.hasProperty('measureRooms')) exclude '**/RoomPerformanceGameTests*.class'
+            if (!project.hasProperty('measureRecovery')) exclude '**/RecoveryPerformanceGameTests*.class'
         }
         from 'src/test/fixtures/team-addon'
         from('src/main/resources/data/codpattern_refit/structures/empty.nbt') { into 'data/team_fixture/structures' }

@@ -1,12 +1,12 @@
 package com.cdp.codpattern.app.tdm.service;
 
 import com.cdp.codpattern.app.backpack.service.BackpackDistributor;
+import com.cdp.codpattern.app.backpack.service.KitFilter;
 import com.cdp.codpattern.config.ConfigFailureFeedback;
 import com.cdp.codpattern.config.backpack.BackpackConfig;
 import com.cdp.codpattern.config.backpack.BackpackConfigRepository;
 import com.cdp.codpattern.config.backpack.BackpackNameHelper;
 import com.cdp.codpattern.config.path.ConfigPath;
-import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfigRepository;
 import com.cdp.codpattern.core.throwable.ThrowableInventoryService;
 import net.minecraft.network.chat.Component;
@@ -30,12 +30,11 @@ public final class KitDistributionService {
         }
 
         BackpackConfig.PlayerBackpackData playerData;
-        WeaponFilterConfig filterConfig;
+        KitFilter filter;
         try {
             playerData = BackpackConfigRepository.loadOrCreatePlayer(
                     player.getStringUUID(), ConfigPath.SERVERBACKPACK.getPath(player.server));
-            filterConfig = WeaponFilterConfigRepository.loadOrCreate(
-                    ConfigPath.SERVER_FILTER.getPath(player.server));
+            filter = KitFilter.load(ConfigPath.SERVER_FILTER.getPath(player.server));
         } catch (BackpackConfigRepository.RepositoryException | WeaponFilterConfigRepository.RepositoryException failure) {
             ConfigFailureFeedback.report(player, failure);
             return;
@@ -49,7 +48,7 @@ public final class KitDistributionService {
         ThrowableInventoryService.clearRuntime(player);
 
         if (backpack != null) {
-            BackpackDistributor.giveSelectedItems(player, backpack, filterConfig);
+            BackpackDistributor.giveFilteredItems(player, backpack, filter);
 
             if (notifyPlayer) {
                 player.sendSystemMessage(

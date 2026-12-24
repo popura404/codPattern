@@ -45,6 +45,8 @@ final class CodTdmCoordinatorComposition {
 
         void joinTeam(String teamName, ServerPlayer player);
 
+        void clearDepartureInventory(ServerPlayer player);
+
         boolean expireDisconnectedMember(UUID playerId);
 
         String gameType();
@@ -101,7 +103,7 @@ final class CodTdmCoordinatorComposition {
                         voteCoordinator::removePlayer,
                         hasMatchEndTeleportPointSupplier,
                         teleportToMatchEndPointAction,
-                        clearPlayerInventoryAction,
+                        mapPort::clearDepartureInventory,
                         mapPort::syncToClient,
                         playerState::setSpectatorPreferredJoinTeam,
                         playerState::getSpectatorPreferredJoinTeam,

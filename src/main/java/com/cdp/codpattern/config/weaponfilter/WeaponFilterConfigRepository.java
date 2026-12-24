@@ -19,6 +19,7 @@ public final class WeaponFilterConfigRepository {
     private static Path serverConfigPath;
     private static WeaponFilterConfig serverConfig;
     private static RepositoryException loadFailure;
+    private static long revision;
 
     public enum Operation { READ, PARSE, WRITE }
 
@@ -41,12 +42,14 @@ public final class WeaponFilterConfigRepository {
     }
 
     public static void clear() {
+        revision++;
         serverConfig = null;
         serverConfigPath = null;
         loadFailure = null;
     }
 
     public static WeaponFilterConfig loadOrCreate(Path path) {
+        revision++;
         try {
             WeaponFilterConfig loaded = readOrCreate(path);
             serverConfigPath = path;
@@ -101,10 +104,17 @@ public final class WeaponFilterConfigRepository {
     }
 
     public static void setConfig(WeaponFilterConfig config) {
+        revision++;
         serverConfig = config;
     }
 
+    /** Invalidate an in-flight distribution snapshot on any explicit reload, save or reset, including failures. */
+    public static long revision() {
+        return revision;
+    }
+
     public static void save(WeaponFilterConfig config) {
+        revision++;
         if (loadFailure != null) {
             throw loadFailure;
         }

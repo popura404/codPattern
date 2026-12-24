@@ -45,6 +45,7 @@ public final class CommonCompatTestSuite {
         ModeRoomHandleBuilderCompatTest.main(args);
         ModeDefinitionContributorCompatTest.main(args);
         com.cdp.codpattern.app.backpack.service.BackpackNamespaceFilterCompatTest.main(args);
+        com.cdp.codpattern.app.backpack.service.KitFilterBatchCompatTest.main(args);
         com.cdp.codpattern.app.match.team.TeamRegistryCompatTest.main(args);
         com.cdp.codpattern.app.match.team.FreeForAllCompatTest.main(args);
         com.cdp.codpattern.client.gui.screen.match.ModeRoomTeamsCompatTest.main(args);

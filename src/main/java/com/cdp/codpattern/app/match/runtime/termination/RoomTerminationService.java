@@ -27,6 +27,8 @@ public final class RoomTerminationService {
     private final MinecraftServer server;
     private final RoomRecoveryStore store;
     private final RoomRecoveryStore.Data data;
+    // A removed entity cannot fire another leave event if the checkpoint fails.
+    private final Map<UUID, RoomRecoveryStore.EntityRecord> confirmedRemovals = new HashMap<>();
     private final ForceEndCoordinator coordinator = new ForceEndCoordinator();
     private final RoomStartCoordinator starts = new RoomStartCoordinator((room, generation) -> {
         thread();
@@ -98,7 +100,18 @@ public final class RoomTerminationService {
     }
     private void save() throws Exception {
         if (loadFailure != null) throw new IllegalStateException(loadFailure);
-        store.write(data);
+        if (confirmedRemovals.isEmpty()) {
+            store.write(data);
+            return;
+        }
+        confirmedRemovals.forEach(data.entities::remove);
+        try {
+            store.write(data);
+            confirmedRemovals.clear();
+        } finally {
+            // Publish the deletion only on success. A later checkpoint retries the same evidence.
+            confirmedRemovals.forEach(data.entities::putIfAbsent);
+        }
     }
     private void checkpoint() {
         try { save(); }
@@ -360,11 +373,14 @@ public final class RoomTerminationService {
         if (!record.clearInventory) return;
         if (!player.getInventory().isEmpty()) throw new IllegalStateException("Round inventory was not cleared");
         try {
+            record.recordInventoryClear(player);
             PlayerRecoveryPersistence.save(player);
             record.completed.add("inventory");
+            record.failures.remove("inventory");
             save();
+            record.releaseInventoryReceipt(player);
         } catch (Exception failure) {
-            record.completed.remove("inventory");
+            record.failures.put("inventory", failure.toString());
             throw new IllegalStateException("Cannot acknowledge inventory cleanup", failure);
         }
     }
@@ -413,39 +429,96 @@ public final class RoomTerminationService {
         thread();
         if (entity instanceof net.minecraft.world.entity.player.Player)
             throw new IllegalArgumentException("Players require recovery records, not entity reclamation");
-        var state = state(room);
-        if (state.terminated) { entity.discard(); throw new IllegalStateException("Spawn for terminated match"); }
+        if (entity.getServer() != server || entity.isRemoved())
+            throw new IllegalArgumentException("Cannot register removed or foreign entity");
+        String key = room.encode();
+        UUID id = entity.getUUID();
+        var existing = data.rooms.get(key);
+        var state = existing == null ? new ForceEndCoordinator.State() : existing;
+        var previous = data.entities.get(id);
+        var tags = entity.getPersistentData();
+        if (state.terminated || confirmedRemovals.containsKey(id)
+                || tags.hasUUID("codpattern_match_generation")
+                && !state.generation.equals(tags.getUUID("codpattern_match_generation"))
+                || previous != null && (!previous.room().equals(key) || !previous.generation().equals(state.generation))) {
+            if (!entity.isAddedToWorld()) entity.discard();
+            throw new IllegalStateException("Spawn for terminated match or conflicting entity identity");
+        }
+        boolean active = state.active;
+        data.rooms.put(key, state);
         state.active = true; // Explicitly registered resources are work even in a waiting room.
-        data.entities.put(entity.getUUID(), new RoomRecoveryStore.EntityRecord(entity.getUUID(), room.encode(),
+        data.entities.put(id, new RoomRecoveryStore.EntityRecord(id, key,
                 state.generation, entity.level().dimension().location().toString()));
-        entity.getPersistentData().putUUID("codpattern_match_generation", state.generation);
         try { checkpoint(); }
-        catch (RuntimeException failure) {
-            // Registration must succeed before spawning; never leave an untracked live entity.
-            entity.discard();
+        catch (RuntimeException | LinkageError failure) {
+            state.active = active;
+            if (existing == null) data.rooms.remove(key);
+            if (previous == null) data.entities.remove(id);
+            else data.entities.put(id, previous);
+            if (previous == null || !entity.isAddedToWorld()) entity.discard();
             throw failure;
         }
+        entity.getPersistentData().putUUID("codpattern_match_generation", state.generation);
     }
     public void acknowledgeEntity(UUID id) {
         thread();
-        if (data.entities.remove(id) != null) checkpoint();
+        var record = data.entities.get(id);
+        if (record == null) return;
+        confirmedRemovals.put(id, record);
+        checkpoint();
+    }
+    private static boolean matchesRecord(Entity entity, RoomRecoveryStore.EntityRecord record) {
+        var tags = entity.getPersistentData();
+        String room = tags.getString("codpattern_room_key");
+        return (room.isEmpty() || record.room().equals(room))
+                && (!tags.hasUUID("codpattern_match_generation")
+                || record.generation().equals(tags.getUUID("codpattern_match_generation")));
     }
     public boolean entityMustBeReclaimed(Entity entity) {
         var record = data.entities.get(entity.getUUID());
-        if (record != null) return terminated(RoomId.decode(record.room()));
-        String key = entity.getPersistentData().getString("codpattern_room_key");
-        if (!entity.getPersistentData().hasUUID("codpattern_match_generation")) return false;
+        if (record != null) {
+            var state = data.rooms.get(record.room());
+            return loadFailure != null || state == null || state.terminated
+                    || !record.generation().equals(state.generation) || !matchesRecord(entity, record)
+                    || confirmedRemovals.containsKey(entity.getUUID());
+        }
+        // A generation-bearing entity without its registration cannot act in a later match.
+        // Legacy room-only tags are still accepted unless that room is terminated.
+        var tags = entity.getPersistentData();
+        if (tags.hasUUID("codpattern_match_generation")) return true;
+        String key = tags.getString("codpattern_room_key");
+        if (key.isEmpty()) return false;
         var state = data.rooms.get(key);
-        return state != null && (state.terminated || !state.generation.equals(entity.getPersistentData().getUUID("codpattern_match_generation")));
+        return loadFailure != null || state != null && state.terminated;
+    }
+    public void entityLoaded(Entity entity) {
+        thread();
+        var record = data.entities.get(entity.getUUID());
+        if (record == null || !matchesRecord(entity, record)) return;
+        String dimension = entity.level().dimension().location().toString();
+        if (!dimension.equals(record.dimension())) {
+            data.entities.put(record.entity(), new RoomRecoveryStore.EntityRecord(
+                    record.entity(), record.room(), record.generation(), dimension));
+            try { checkpoint(); }
+            catch (RuntimeException failure) {
+                // Keep the durable identity. Reclamation can also find a moved entity by UUID.
+                data.entities.put(record.entity(), record);
+                LogUtils.getLogger().warn("Cannot checkpoint entity {} dimension change", record.entity(), failure);
+            }
+        }
+    }
+    public void acknowledgeRemovedEntity(Entity entity) {
+        var reason = entity.getRemovalReason();
+        if (reason != Entity.RemovalReason.KILLED && reason != Entity.RemovalReason.DISCARDED) return;
+        var record = data.entities.get(entity.getUUID());
+        if (record != null && matchesRecord(entity, record)) acknowledgeEntity(record.entity());
     }
     public void reclaimLoadedEntity(Entity entity) {
         if (!entityMustBeReclaimed(entity)) return;
         try {
             discardOwnedEntity(entity);
-            if (entity.isRemoved()) {
-                ModeEntityOwnershipRegistry.instance().unregister(entity);
-                acknowledgeEntity(entity.getUUID());
-            }
+            ModeEntityOwnershipRegistry.forServer(server).detach(entity);
+            acknowledgeRemovedEntity(entity);
         } catch (Exception | LinkageError failure) {
             // EntityJoinLevelEvent is already cancelled; retain evidence without aborting world loading.
             LogUtils.getLogger().warn("Loaded entity {} reclamation remains pending", entity.getUUID(), failure);
@@ -465,11 +538,21 @@ public final class RoomTerminationService {
             try {
                 var level = PlayerRecoveryExecutor.level(server, record.dimension());
                 Entity entity = level == null ? null : level.getEntity(record.entity());
-                if (entity == null) { pending.add(record.entity().toString()); continue; }
+                if (entity == null) {
+                    for (var other : server.getAllLevels()) {
+                        if (other == level) continue;
+                        entity = other.getEntity(record.entity());
+                        if (entity != null) break;
+                    }
+                }
+                if (entity == null || !matchesRecord(entity, record)) {
+                    pending.add(record.entity().toString());
+                    continue;
+                }
                 discardOwnedEntity(entity);
-                if (!entity.isRemoved()) throw new IllegalStateException("Removal not confirmed");
-                ModeEntityOwnershipRegistry.instance().unregister(entity);
-                data.entities.remove(record.entity());
+                ModeEntityOwnershipRegistry.forServer(server).detach(entity);
+                acknowledgeRemovedEntity(entity);
+                if (data.entities.containsKey(record.entity())) throw new IllegalStateException("Removal not confirmed");
             } catch (Exception | LinkageError failure) { pending.add(record.entity() + ": " + failure); }
         }
         if (!pending.isEmpty()) throw new IllegalStateException("Pending entities: " + String.join(", ", pending));
@@ -655,6 +738,27 @@ public final class RoomTerminationService {
         try { save(); } catch (Exception failure) { record.recovered = false; LogUtils.getLogger().error("Recovery save failed", failure); }
         return true;
     }
+    public void clearDepartureInventory(BaseMap map, ServerPlayer player) {
+        thread();
+        var record = data.players.get(player.getUUID());
+        RoomId room = id(map);
+        boolean sameAdmission = player.server == server && map.getServerLevel().getServer() == server
+                && record != null && record.room.equals(room.encode()) && resolve(room) == map
+                && existingGeneration(room).filter(record.generation::equals).isPresent();
+        // BaseMap removes the membership only after leave() succeeds. A retry can revisit
+        // this callback after the clear, including after recovery from an older checkpoint.
+        if (sameAdmission && (record.generation.equals(record.departureClearGeneration)
+                || record.recoveryPending && record.clearInventory
+                && (record.completed.contains("inventory") || record.inventoryCleared(player)))) return;
+        map.clearPlayerInventory(player);
+        if (sameAdmission && player.getInventory().isEmpty()) {
+            // Do not acknowledge the durable inventory step here. The executor still has
+            // to verify the player file before it can save the ledger checkpoint.
+            if (record.clearInventory && !record.completed.contains("inventory")) record.recordInventoryClear(player);
+            record.departureClearGeneration = record.generation;
+        }
+    }
+
     public void leave(ServerPlayer player) {
         thread();
         if (player.server != server) throw new IllegalArgumentException("Player belongs to another server");
@@ -696,6 +800,10 @@ public final class RoomTerminationService {
     public void tick() {
         thread();
         if (loadFailure != null || ++ticks % 100 != 0 || !FPSMCore.initialized()) return;
+        if (!confirmedRemovals.isEmpty()) {
+            try { save(); }
+            catch (Exception failure) { LogUtils.getLogger().warn("Cannot persist confirmed entity removals", failure); }
+        }
         for (var entry : List.copyOf(data.rooms.entrySet())) {
             var state = entry.getValue();
             if (!state.terminated || state.complete || state.executing || ticks < retryAfter.getOrDefault(entry.getKey(), 0)) continue;
@@ -709,6 +817,7 @@ public final class RoomTerminationService {
             if (playerPending(player.getUUID()) && ticks >= playerRetryAfter.getOrDefault(player.getUUID(), 0)) recoverOnLogin(player);
     }
     public static synchronized void close(MinecraftServer server) {
+        ModeEntityOwnershipRegistry.close(server);
         var service = SERVICES.remove(server);
         if (service != null) {
             try { service.save(); } catch (Exception failure) { LogUtils.getLogger().error("Cannot save room recovery at shutdown", failure); }

@@ -51,15 +51,11 @@ public class BackpackDistributor {
         }
 
         // 加载武器筛选配置
-        WeaponFilterConfig filterConfig;
+        KitFilter filter;
         try {
-            filterConfig = WeaponFilterConfigRepository.loadOrCreate(ConfigPath.SERVER_FILTER.getPath(player.server));
+            filter = KitFilter.load(ConfigPath.SERVER_FILTER.getPath(player.server));
         } catch (WeaponFilterConfigRepository.RepositoryException failure) {
             ConfigFailureFeedback.report(player, failure);
-            return;
-        }
-        if (filterConfig == null) {
-            LOGGER.warn("WeaponFilterConfig is null. Skip distributing items for player {}", player.getGameProfile().getName());
             return;
         }
         //不是喜欢的冒险生存创造玩家，直接不发
@@ -84,7 +80,7 @@ public class BackpackDistributor {
 
         player.getInventory().clearContent();
         ThrowableInventoryService.clearRuntime(player);
-        giveSelectedItems(player, backpack, filterConfig);
+        giveFilteredItems(player, backpack, filter);
 
         player.inventoryMenu.broadcastChanges();
         player.inventoryMenu.slotsChanged(player.getInventory());
@@ -99,9 +95,11 @@ public class BackpackDistributor {
 
     public static void giveSelectedItems(ServerPlayer player, BackpackConfig.Backpack backpack,
             WeaponFilterConfig filterConfig) {
-        boolean throwablesEnabled = (filterConfig == null || filterConfig.isThrowablesEnabled())
-                && LrTacticalGatewayProvider.gateway().isLoaded();
-        int ammoMultiple = resolveAmmoMultiple(filterConfig);
+        giveFilteredItems(player, backpack, KitFilter.snapshot(filterConfig));
+    }
+
+    public static void giveFilteredItems(ServerPlayer player, BackpackConfig.Backpack backpack, KitFilter filter) {
+        boolean throwablesEnabled = filter.throwablesEnabled() && LrTacticalGatewayProvider.gateway().isLoaded();
         for (BackpackSlot slot : BackpackSlot.values()) {
             if (slot.isEquipmentSlot() && !throwablesEnabled) {
                 continue;
@@ -113,18 +111,18 @@ public class BackpackDistributor {
                 continue;
             }
             ResourceLocation itemId = ResourceLocation.tryParse(itemData.getItem());
-            if (BackpackNamespaceFilter.isBlocked(filterConfig, stack, itemId)) {
+            if (filter.blockedWeapon().test(stack)) {
                 continue;
             }
 
             switch (slot) {
                 case PRIMARY, SECONDARY -> {
                     if (TaczGatewayProvider.gateway().isValidGun(stack)) {
-                        if (BackpackAttachmentFilter.removeBlockedInstalledAttachments(filterConfig, stack)) {
+                        if (BackpackAttachmentFilter.removeMatchingInstalledAttachments(filter.blockedAttachment(), stack)) {
                             LOGGER.warn("Removed blocked attachment from backpack item player={} slot={} item={}",
                                     player.getGameProfile().getName(), slot.key(), itemId);
                         }
-                        TaczGatewayProvider.gateway().configureGunAmmo(stack, ammoMultiple);
+                        TaczGatewayProvider.gateway().configureGunAmmo(stack, filter.ammoMultiple());
                         player.getInventory().setItem(slot == BackpackSlot.PRIMARY ? 0 : 1, stack);
                     }
                 }
@@ -155,10 +153,4 @@ public class BackpackDistributor {
         return playerData.getBackpacks_MAP().get(fallbackId);
     }
 
-    private static int resolveAmmoMultiple(WeaponFilterConfig filterConfig) {
-        if (filterConfig == null || filterConfig.getAmmunitionPerMagazineMultiple() == null) {
-            return 6;
-        }
-        return Math.max(0, filterConfig.getAmmunitionPerMagazineMultiple());
-    }
 }

@@ -314,8 +314,12 @@ public final class MapDeletionGameTests {
         throw new IllegalStateException("PlayerList fixture lookup not found");
     }
     public static ServerPlayer player(GameTestHelper helper) {
+        return player(helper, new GameProfile(UUID.randomUUID(), "del-" + UUID.randomUUID().toString().substring(0, 8)));
+    }
+
+    public static ServerPlayer player(GameTestHelper helper, GameProfile profile) {
         var server = helper.getLevel().getServer();
-        var player = new ServerPlayer(server, helper.getLevel(), new GameProfile(UUID.randomUUID(), "del-" + UUID.randomUUID().toString().substring(0, 8)));
+        var player = new ServerPlayer(server, helper.getLevel(), profile);
         player.connection = new ServerGamePacketListenerImpl(server, new Connection(PacketFlow.SERVERBOUND), player) {
             @Override public void send(Packet<?> packet) { }
             @Override public void send(Packet<?> packet, PacketSendListener listener) { }

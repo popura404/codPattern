@@ -73,12 +73,16 @@ public final class PlayerRecoveryExecutor {
                     target == null ? 0 : target.yaw(), record.respawnForced, false);
         });
         step(record, player, "inventory", () -> {
+            // A restart may load player NBT newer than the room checkpoint. Preserve items
+            // obtained since the verified clear, still save and verify before confirming it.
             if (record.clearInventory) {
-                player.getInventory().clearContent();
-                ThrowableInventoryService.clearRuntime(player);
+                if (!record.inventoryCleared(player)) {
+                    player.getInventory().clearContent();
+                    ThrowableInventoryService.clearRuntime(player);
+                    record.recordInventoryClear(player);
+                }
                 player.inventoryMenu.broadcastChanges();
                 ThrowableInventoryService.sync(player);
-                if (!player.getInventory().isEmpty()) throw new IllegalStateException("Round inventory remains");
             }
         });
         if (record.offlineDeparture) step(record, player, "vitals", () -> {
@@ -129,6 +133,7 @@ public final class PlayerRecoveryExecutor {
             // If only the ledger write failed, retry the checkpoint, never the verified player mutation.
             record.failures.remove(key);
             checkpoint.save();
+            if (key.equals("inventory")) record.releaseInventoryReceipt(player);
         } catch (Exception | LinkageError failure) {
             record.failures.put(key, failure.toString());
         }

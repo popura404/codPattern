@@ -48,7 +48,11 @@ public final class BackpackAttachmentFilter {
     }
 
     public static boolean removeBlockedInstalledAttachments(WeaponFilterConfig filterConfig, ItemStack gunStack) {
-        if (filterConfig == null || gunStack == null || gunStack.isEmpty()) {
+        return filterConfig != null && removeMatchingInstalledAttachments(snapshotBlockedAttachments(filterConfig), gunStack);
+    }
+
+    static boolean removeMatchingInstalledAttachments(Predicate<ItemStack> blocked, ItemStack gunStack) {
+        if (gunStack == null || gunStack.isEmpty()) {
             return false;
         }
         IGun iGun = IGun.getIGunOrNull(gunStack);
@@ -56,7 +60,6 @@ public final class BackpackAttachmentFilter {
             return false;
         }
 
-        var blocked = snapshotBlockedAttachments(filterConfig);
         boolean changed = false;
         for (AttachmentType type : AttachmentType.values()) {
             if (type == AttachmentType.NONE || !iGun.allowAttachmentType(gunStack, type)) {

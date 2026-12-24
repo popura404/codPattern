@@ -2,6 +2,8 @@ package com.cdp.codpattern.fixture.team;
 
 import com.cdp.codpattern.app.match.gametest.MapDeletionGameTests;
 import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceRegistry;
+import com.cdp.codpattern.app.match.runtime.MatchOpeningTiming;
+import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.match.service.ServerRoomViews;
 import com.cdp.codpattern.compat.fpsmatch.map.CodTdmMap;
@@ -20,6 +22,9 @@ import net.minecraft.network.protocol.game.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -30,14 +35,28 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** Included only in the opt-in team fixture. Uses the server's completed-tick ring, not the test callback time. */
+/** Include the room handlers that run after Minecraft writes its tickTimes ring. */
+@Mod.EventBusSubscriber(modid = TeamTestAddon.MOD_ID)
 @GameTestHolder(TeamTestAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class RoomPerformanceGameTests {
-    private static final int WARMUP = 20;
-    private static final int SAMPLES = 40;
+    private static long tickStart, lastTick;
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void start(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) tickStart = System.nanoTime();
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void end(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) lastTick = System.nanoTime() - tickStart;
+    }
+
+    private static final boolean PLAYING = Boolean.getBoolean("codpattern.qa.playing");
+    private static final int WARMUP = PLAYING ? 60 : 20;
+    private static final int SAMPLES = PLAYING ? 200 : 40;
     private static final int ROUNDS = 3;
-    private static final int[] ROOMS = {0, 10, 50, 50, 8};
+    private static final int[] ROOMS = PLAYING ? new int[]{1, 8, 16} : new int[]{0, 10, 50, 50, 8, 0, 10};
     private final List<CodTdmMap> rooms = new ArrayList<>();
     private final List<ServerPlayer> members = new ArrayList<>();
     private final UUID outsider = new UUID(1234, 5678);
@@ -52,7 +71,7 @@ public final class RoomPerformanceGameTests {
 
     private RoomPerformanceGameTests(GameTestHelper helper) { this.helper = helper; }
 
-    @GameTest(template = "empty", batch = "room_measurement", timeoutTicks = 1100)
+    @GameTest(template = "empty", batch = "room_measurement", timeoutTicks = 2400)
     public static void measureRooms(GameTestHelper helper) throws Exception {
         var run = new RoomPerformanceGameTests(helper);
         var level = helper.getLevel();
@@ -88,18 +107,31 @@ public final class RoomPerformanceGameTests {
                     new AreaData(BlockPos.ZERO, new BlockPos(10, 10, 10)));
             rooms.add(room);
             core.registerMap(room.getGameType(), room);
-            if (scenario == 4) {
-                for (int j = 0; j < 4; j++) {
+            if (PLAYING || scenario == 4) {
+                int seats = PLAYING && scenario == 0 ? 8 : 4;
+                for (int j = 0; j < seats; j++) {
                     var player = fake();
                     members.add(player);
-                    if (j == 3) room.getSpectatorTeam().join(player);
+                    if (j == seats - 1) room.getSpectatorTeam().join(player);
                     else room.getMapTeams().getTeams().get(j % 2).join(player);
                     ServerRoomViews.admitted(player, RoomTerminationService.id(room));
+                }
+                if (PLAYING) {
+                    for (var team : room.getMapTeams().getTeams()) {
+                        for (int p = 0; p < seats; p++) {
+                            team.addSpawnPointData(new SpawnPointData(helper.getLevel().dimension(),
+                                    helper.absolutePos(new BlockPos(1 + p, 2, 1)), 0, 0));
+                        }
+                    }
+                    room.startGame();
+                    int opening = MatchOpeningTiming.beforeTeleportTicks() + MatchOpeningTiming.afterTeleportTicks();
+                    for (int tick = 0; tick < opening; tick++) room.tick();
+                    helper.assertTrue(room.readPort().isPlayingPhase(), "opening failed");
                 }
             }
         }
         helper.assertTrue(core.registeredMaps().size() == rooms.size(), "use a fresh isolated QA world");
-        if (scenario == 3) {
+        if (scenario == 3 || scenario >= 5) {
             viewer = fake();
             onlineList().add(viewer);
             CodTdmRoomManager.getInstance().subscribeLobbySummary(viewer);
@@ -124,10 +156,13 @@ public final class RoomPerformanceGameTests {
             MapDeletionGameTests.online(viewer, false);
             viewer = null;
         }
+        if (PLAYING) for (var room : rooms) room.resetGame();
         for (var member : members) {
-            var room = core.getMapByPlayerWithSpec(member).orElseThrow();
-            room.getMapTeams().leaveTeam(member);
-            ServerRoomViews.departed(member, RoomTerminationService.id(room));
+            var room = core.getMapByPlayerWithSpec(member);
+            if (!PLAYING || room.isPresent()) {
+                room.orElseThrow().getMapTeams().leaveTeam(member);
+                ServerRoomViews.departed(member, RoomTerminationService.id(room.orElseThrow()));
+            }
             MapDeletionGameTests.online(member, false);
         }
         members.clear();
@@ -145,7 +180,6 @@ public final class RoomPerformanceGameTests {
     private void sample() {
         try {
             if (elapsed == 0) setup();
-            var server = helper.getLevel().getServer();
             int count = elapsed++ - WARMUP;
             if (count < 0) return;
             if (count == 0) {
@@ -155,21 +189,28 @@ public final class RoomPerformanceGameTests {
                 startPackets = packets;
                 return;
             }
-            ticks[(count - 1) % SAMPLES] = server.tickTimes[(server.getTickCount() - 1) % server.tickTimes.length];
+            helper.assertTrue(lastTick > 0, "missing Forge tick events");
+            ticks[(count - 1) % SAMPLES] = lastTick;
             if (count % SAMPLES != 0) return;
             long now = System.nanoTime();
             long heap = allocation();
             Arrays.sort(ticks);
             System.out.printf(Locale.ROOT, "CDP-QA rooms=%d members=%d sub=%d round=%d n=%d mean=%.3f p95=%.3f p99=%.3f max=%.3f tps=%.2f B/tick=%d packets=%d payload=%d%n",
                     rooms.size(), members.size(), viewer == null ? 0 : 1, count / SAMPLES, SAMPLES,
-                    Arrays.stream(ticks).average().orElseThrow()/1e6, ticks[37]/1e6, ticks[39]/1e6, ticks[39]/1e6,
+                    Arrays.stream(ticks).average().orElseThrow()/1e6, ticks[(int) Math.ceil(SAMPLES * .95) - 1]/1e6,
+                    ticks[(int) Math.ceil(SAMPLES * .99) - 1]/1e6, ticks[SAMPLES - 1]/1e6,
                     SAMPLES*1e9/(now-started), (heap-allocated)/SAMPLES, packets-startPackets, bytes-startBytes);
             started = now;
             allocated = heap;
             startBytes = bytes;
             startPackets = packets;
             if (count == SAMPLES * ROUNDS) {
-                if (scenario == 2) saveBurst();
+                if (PLAYING) {
+                    for (var room : rooms) helper.assertTrue(room.readPort().isPlayingPhase(), "premature end");
+                    for (var player : members) {
+                        helper.assertTrue(core.getMapByPlayerWithSpec(player).isPresent(), "lost a member during sampling");
+                    }
+                } else if (scenario == 2) saveBurst();
                 if (scenario == 4) lookups();
                 close();
                 elapsed = 0;

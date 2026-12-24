@@ -118,12 +118,16 @@ public final class ModeRoomTickEventHandler {
     @SubscribeEvent
     public static void onStopped(ServerStoppedEvent event) {
         LAST_LIFECYCLE_STATE_BY_ROOM.clear();
+        ModeEntityOwnershipRegistry.close(event.getServer());
     }
 
     private static void clearMissingRoomEntities(MinecraftServer server) {
-        ModeEntityOwnershipRegistry ownership = ModeEntityOwnershipRegistry.instance();
+        ModeEntityOwnershipRegistry ownership = ModeEntityOwnershipRegistry.forServer(server);
+        if (ownership.isEmpty()) return;
         for (var level : server.getAllLevels()) {
             for (var entry : ownership.missingEntities(level)) {
+                if (ownership.entryOf(entry.entityId()).orElse(null) != entry) continue;
+                ownership.checkRemoval(entry);
                 var map = FPSMCore.getInstance().getMapByTypeWithName(
                         GameModeRegistry.canonicalize(entry.roomId().gameType()), entry.roomId().mapName());
                 if (map.isPresent()) {
@@ -146,7 +150,7 @@ public final class ModeRoomTickEventHandler {
 
     private static void reconcileMissing(ModeEntityOwnershipRegistry ownership, ModeEntityOwnershipRegistry.Entry entry) {
         ModeEntityReconciliationContributors.onMissingEntity(entry);
-        ownership.unregister(entry.entityId());
+        ownership.detach(entry);
     }
 
     private static void clearRoomStateOnTransition(Room room) {

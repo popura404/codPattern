@@ -57,6 +57,11 @@ record CodTdmMapPortAdapter(CodTdmMap map)
     }
 
     @Override
+    public void clearDepartureInventory(ServerPlayer player) {
+        RoomTerminationService.get(serverLevel().getServer()).clearDepartureInventory(map, player);
+    }
+
+    @Override
     public boolean expireDisconnectedMember(UUID playerId) {
         var server = serverLevel().getServer();
         var recovery = RoomTerminationService.get(server);

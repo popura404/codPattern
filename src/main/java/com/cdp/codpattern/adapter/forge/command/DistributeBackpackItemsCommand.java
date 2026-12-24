@@ -1,6 +1,7 @@
 package com.cdp.codpattern.adapter.forge.command;
 
 import com.cdp.codpattern.app.backpack.service.BackpackDistributor;
+import com.cdp.codpattern.app.backpack.service.KitFilter;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -19,13 +20,7 @@ public class DistributeBackpackItemsCommand {
     public static LiteralArgumentBuilder<CommandSourceStack> buildCommand() {
         return Commands.literal("distribute")
                 .requires(source -> source.hasPermission(2))
-                .executes(commandcontext -> {
-                    List<ServerPlayer> list = getAllOnlinePlayers();
-                    for (ServerPlayer player : list) {
-                        BackpackDistributor.forceDistributeBackpackItems(player);
-                    }
-                    return 1;
-                })
+                .executes(context -> distributeGunsplayer(context.getSource(), getAllOnlinePlayers()))
                 .then(Commands.argument("target", EntityArgument.players())
                         .executes(commandContext -> distributeGunsplayer(commandContext.getSource(),
                                 EntityArgument.getPlayers(commandContext, "target"))));
@@ -44,9 +39,7 @@ public class DistributeBackpackItemsCommand {
             pSource.sendFailure(Component.translatable("message.codpattern.command.target_player_empty"));
             return 0;
         }
-        for (ServerPlayer serverplayer : pTargets) {
-            BackpackDistributor.forceDistributeBackpackItems(serverplayer);
-        }
+        KitFilter.inBatch(() -> pTargets.forEach(BackpackDistributor::forceDistributeBackpackItems));
         return 1;
     }
 }
