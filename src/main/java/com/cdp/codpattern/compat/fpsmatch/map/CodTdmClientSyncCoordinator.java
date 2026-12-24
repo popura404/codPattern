@@ -3,7 +3,9 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.app.match.runtime.roster.RoomRosterSyncCoordinator;
+import com.cdp.codpattern.app.match.service.ServerRoomViews;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
 import com.cdp.codpattern.app.tdm.service.PhaseStateMachine;
 import com.cdp.codpattern.config.tdm.CodTdmConfig;
@@ -16,8 +18,11 @@ import com.cdp.codpattern.network.match.RoomPreviewRosterPacket;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import com.cdp.codpattern.network.match.ScoreUpdatePacket;
 import com.cdp.codpattern.network.match.TeamPlayerListPacket;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 
+import java.lang.ref.WeakReference;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,52 +69,100 @@ final class CodTdmClientSyncCoordinator {
                 System::currentTimeMillis);
     }
 
-    void syncToClient() {
+    private static final int HEARTBEAT_TICKS = 20;
+    private final Map<UUID, Viewer> viewers = new java.util.HashMap<>();
+    private Scores lastScores;
+    private Phase lastPhase;
+    private Markers lastMarkers;
+    private int ticksSinceHeartbeat;
+
+    private record Scores(Map<String, Integer> scores, int time) {}
+    private record Phase(TdmGamePhase phase, int remaining, int limit, String winner) {}
+    private record Markers(float angle, int focus, double distance, int grace) {}
+    private record Viewer(WeakReference<ServerPlayer> player, RoomViewContext view,
+                          ResourceKey<Level> dimension, String team) {}
+
+    void syncToClient() { publish(false); }
+
+    /** Only called by the dispatcher immediately after this instance's completed roster tick. */
+    void syncAfterRosterTick() { publish(true); }
+
+    private void publish(boolean afterTick) {
         TdmGamePhase phase = phaseSupplier.get();
         if (skipEmptyWaitingRoom(phase)) return;
-        int phaseTimer = phaseTimerSupplier.getAsInt();
-        int gameTimeTicks = gameTimeTicksSupplier.getAsInt();
-        Map<String, Integer> teamScores = teamScoresSupplier.get();
-        CodTdmConfig config = CodTdmConfig.getConfig();
-        int remainingTime = PhaseStateMachine.getRemainingTimeTicks(phase, phaseTimer, gameTimeTicks, config);
-
-        boolean waiting = phase == TdmGamePhase.WAITING;
-        var roomView = new ModeRuntimeStateSnapshot(port.roomKey(), phase.name(), remainingTime,
-                List.of(), Map.of(), List.of(), 0L).withActionAvailability(Map.of(
-                ModeCapability.TEAM_SELECTION, waiting,
-                ModeCapability.READY_STATE, waiting,
-                ModeCapability.START_VOTE, waiting,
-                ModeCapability.END_VOTE, phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING));
-        GamePhasePacket phasePacket = new GamePhasePacket(roomView, config.getScoreLimit(), forcedWinnerSupplier.get());
-        ScoreUpdatePacket scorePacket = new ScoreUpdatePacket(teamScores, gameTimeTicks);
-        CombatMarkerConfigPacket markerConfigPacket = new CombatMarkerConfigPacket(
-                config.getMarkerFocusHalfAngleDegrees(),
-                config.getMarkerFocusRequiredTicks(),
-                config.getMarkerBarMaxDistance(),
-                config.getMarkerVisibleGraceTicks());
-
         Map<UUID, ServerPlayer> recipients = currentRecipients();
         if (phase == TdmGamePhase.ENDED) {
             if (settlementRoster == null) {
                 settlementRoster = port.getTeamPlayers(true);
                 // Deliver the deciding kill and both rosters before starting the presentation.
                 rosterCoordinator.broadcastFullSnapshot(recipients);
-            } else {
-                // Bootstrap new recipients before their first ENDED packet.
+            } else if (!afterTick) {
                 rosterCoordinator.synchronize(false, recipients);
             }
         } else {
             settlementRoster = null;
         }
-        for (ServerPlayer player : recipients.values()) {
-            ModNetworkChannel.sendToPlayer(scorePacket, player);
-            ModNetworkChannel.sendToPlayer(phasePacket, player);
-            ModNetworkChannel.sendToPlayer(markerConfigPacket, player);
-        }
-        if (phase != TdmGamePhase.ENDED) {
-            rosterCoordinator.synchronize(false, recipients);
-        }
+        viewers.keySet().retainAll(recipients.keySet());
+        if (!recipients.isEmpty()) publishState(phase, recipients.values(), afterTick);
+        if (!afterTick && phase != TdmGamePhase.ENDED) rosterCoordinator.synchronize(false, recipients);
         CodTdmRoomManager.getInstance().markRoomListDirty();
+    }
+
+    private void publishState(TdmGamePhase phase, Collection<ServerPlayer> recipients, boolean afterTick) {
+        CodTdmConfig config = CodTdmConfig.getConfig();
+        int time = gameTimeTicksSupplier.getAsInt();
+        int remaining = PhaseStateMachine.getRemainingTimeTicks(phase, phaseTimerSupplier.getAsInt(), time, config);
+        var scores = new Scores(Map.copyOf(teamScoresSupplier.get()), time);
+        var state = new Phase(phase, remaining, config.getScoreLimit(), forcedWinnerSupplier.get());
+        var markers = new Markers(config.getMarkerFocusHalfAngleDegrees(), config.getMarkerFocusRequiredTicks(),
+                config.getMarkerBarMaxDistance(), config.getMarkerVisibleGraceTicks());
+        boolean heartbeat = !afterTick || ++ticksSinceHeartbeat >= HEARTBEAT_TICKS;
+        if (heartbeat) ticksSinceHeartbeat = 0;
+        boolean sendScore = heartbeat || !scores.equals(lastScores);
+        boolean sendPhase = heartbeat || !state.equals(lastPhase);
+        boolean sendMarkers = heartbeat || !markers.equals(lastMarkers);
+        ScoreUpdatePacket scorePacket = null;
+        GamePhasePacket phasePacket = null;
+        CombatMarkerConfigPacket markerPacket = null;
+        for (var player : recipients) {
+            var previous = viewers.get(player.getUUID());
+            var view = ServerRoomViews.current(player);
+            var dimension = player.level().dimension();
+            var playerTeam = player.getTeam();
+            String team = playerTeam == null ? "" : playerTeam.getName();
+            boolean fresh = previous == null || previous.player().get() != player || view == null
+                    || !view.equals(previous.view()) || dimension != previous.dimension() || !team.equals(previous.team());
+            // Only immutable room data is shared. sendToPlayer stamps a separate frame for this membership.
+            if (sendScore || fresh) {
+                if (scorePacket == null) scorePacket = new ScoreUpdatePacket(scores.scores(), time);
+                ModNetworkChannel.sendToPlayer(scorePacket, player);
+            }
+            if (sendPhase || fresh) {
+                if (phasePacket == null) phasePacket = phasePacket(state);
+                ModNetworkChannel.sendToPlayer(phasePacket, player);
+            }
+            if (sendMarkers || fresh) {
+                if (markerPacket == null) markerPacket = new CombatMarkerConfigPacket(
+                        markers.angle(), markers.focus(), markers.distance(), markers.grace());
+                ModNetworkChannel.sendToPlayer(markerPacket, player);
+            }
+            if (fresh) viewers.put(player.getUUID(), new Viewer(new WeakReference<>(player), view, dimension, team));
+        }
+        lastScores = scores;
+        lastPhase = state;
+        lastMarkers = markers;
+    }
+
+    private GamePhasePacket phasePacket(Phase state) {
+        var phase = state.phase();
+        boolean waiting = phase == TdmGamePhase.WAITING;
+        var roomView = new ModeRuntimeStateSnapshot(port.roomKey(), phase.name(), state.remaining(),
+                List.of(), Map.of(), List.of(), 0L).withActionAvailability(Map.of(
+                ModeCapability.TEAM_SELECTION, waiting,
+                ModeCapability.READY_STATE, waiting,
+                ModeCapability.START_VOTE, waiting,
+                ModeCapability.END_VOTE, phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING));
+        return new GamePhasePacket(roomView, state.limit(), state.winner());
     }
 
     void tick() {
@@ -125,6 +178,7 @@ final class CodTdmClientSyncCoordinator {
         }
         if (!emptyWaitingRoom) {
             settlementRoster = null;
+            viewers.clear();
             rosterCoordinator.clearAudience();
             CodTdmRoomManager.getInstance().markRoomListDirty();
             emptyWaitingRoom = true;

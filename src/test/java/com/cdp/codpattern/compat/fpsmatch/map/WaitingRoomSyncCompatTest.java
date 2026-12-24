@@ -25,10 +25,11 @@ public final class WaitingRoomSyncCompatTest {
         Map<String, Integer> scores() { scores++; return Map.of("a", 0); }
     }
 
-    private static void publish(CodTdmClientSyncCoordinator sync, int ticks) {
+    private static void publish(CodTdmClientSyncCoordinator sync, int ticks, boolean immediate) {
         for (int i = 0; i < ticks; i++) {
             sync.tick();
-            sync.syncToClient();
+            if (immediate) sync.syncAfterRosterTick();
+            else sync.syncToClient();
         }
     }
 
@@ -36,20 +37,25 @@ public final class WaitingRoomSyncCompatTest {
         var port = new Port();
         var sync = new CodTdmClientSyncCoordinator(port, () -> port.phase, () -> 0, () -> 0,
                 port::scores, () -> "");
-        publish(sync, 200);
+        publish(sync, 200, true);
+        publish(sync, 200, false);
         int empty = port.rosters, audiences = port.audiences, scores = port.scores, keys = port.keys;
         port.occupied = true; // Retained roster member, no live connection.
-        publish(sync, 200);
-        int occupied = port.rosters - empty;
-        System.out.printf("Waiting room, 200 tick+sync pairs: empty rosters=%d audience reads=%d scores=%d room keys=%d retained rosters=%d%n",
-                empty, audiences, scores, keys, occupied);
-        if (empty != 0 || audiences != 0 || scores != 0 || keys != 0 || occupied == 0)
+        publish(sync, 200, true);
+        int paired = port.rosters - empty;
+        publish(sync, 200, false);
+        int explicit = port.rosters - paired - empty;
+        System.out.printf("Waiting room, 200 pairs per path: empty rosters=%d audience reads=%d scores=%d room keys=%d retained paired=%d explicit=%d%n",
+                empty, audiences, scores, keys, paired, explicit);
+        if (empty != 0 || audiences != 0 || scores != 0 || keys != 0 || paired != 200 || explicit != 400)
             throw new AssertionError("Waiting room work did not follow actual membership");
         port.occupied = false;
-        publish(sync, 200);
+        int occupied = port.rosters;
+        publish(sync, 200, true);
+        publish(sync, 200, false);
         if (port.rosters != occupied) throw new AssertionError("empty after final departure");
         port.phase = TdmGamePhase.COUNTDOWN;
-        publish(sync, 1);
+        publish(sync, 1, true);
         if (port.rosters == occupied) throw new AssertionError("countdown must remain active");
         System.out.println("PASS waiting room synchronization");
     }

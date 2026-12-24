@@ -47,6 +47,10 @@ final record CodTdmMapLifecycleRuntime(
         clientSyncCoordinator.syncToClient();
     }
 
+    void syncAfterRosterTick() {
+        clientSyncCoordinator.syncAfterRosterTick();
+    }
+
     void requestRosterResync(ServerPlayer player) {
         clientSyncCoordinator.requestRosterResync(player);
     }

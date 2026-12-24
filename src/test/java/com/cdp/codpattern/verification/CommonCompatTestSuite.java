@@ -48,6 +48,8 @@ public final class CommonCompatTestSuite {
         com.cdp.codpattern.app.match.team.TeamRegistryCompatTest.main(args);
         com.cdp.codpattern.app.match.team.FreeForAllCompatTest.main(args);
         com.cdp.codpattern.client.gui.screen.match.ModeRoomTeamsCompatTest.main(args);
+        com.cdp.codpattern.client.gui.screen.match.SelectedRoomPreviewCompatTest.main(args);
+        com.cdp.codpattern.network.match.PreviewRequestCompatTest.main(args);
         DamageDirectionPacketCompatTest.main(args);
         ClientRoomViewsCompatTest.main(args);
         RoomPacketDispatchCompatTest.main(args);

@@ -246,6 +246,7 @@ public class ModeRoomActionController {
     }
 
     public void updatePreviewPlayerList(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
+        if (roomKey == null || !roomKey.equals(roomState.selectedRoom()) || roomKey.equals(roomState.joinedRoom())) return;
         roomState.updateSelectedRoomPreviewRoster(roomKey, rosterVersion, teamPlayers);
         buttonStateUpdater.run();
     }
@@ -485,7 +486,7 @@ public class ModeRoomActionController {
                 PREVIEW_ROSTER_RETRY_MS)) {
             return;
         }
-        roomState.beginSelectedRoomPreviewRosterLoad();
+        previewState.beginRosterLoading(now);
         ModeRoomClientPackets.requestRoomPreviewRoster(selectedRoom);
     }
 

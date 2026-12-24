@@ -14,6 +14,8 @@ public class SelectedRoomPreviewState {
     private int rosterVersion = 0;
     private long lastRosterUpdatedAtMs = 0L;
     private long lastRosterRequestedAtMs = 0L;
+    private int requestedPlayerCount = -1;
+    private boolean rosterReceived;
     private boolean rosterLoading = false;
 
     public void updateSelection(String selectedRoom, LobbySummaryState lobbySummaryState, long nowMs) {
@@ -57,38 +59,38 @@ public class SelectedRoomPreviewState {
         }
         rosterLoading = true;
         lastRosterRequestedAtMs = nowMs;
+        requestedPlayerCount = summarySnapshot == null ? -1 : summarySnapshot.playerCount;
     }
 
     public boolean shouldRequestRoster(long nowMs, int expectedPlayerCount, long refreshIntervalMs, long retryIntervalMs) {
         if (roomKey == null || roomKey.isBlank() || summarySnapshot == null) {
             return false;
         }
-        if (rosterLoading && lastRosterRequestedAtMs > 0L && nowMs - lastRosterRequestedAtMs < retryIntervalMs) {
-            return false;
-        }
-        if (lastRosterUpdatedAtMs <= 0L) {
-            return true;
-        }
-        if (expectedPlayerCount >= 0 && totalPlayerCount() != expectedPlayerCount) {
-            return true;
-        }
-        return nowMs - lastRosterUpdatedAtMs >= refreshIntervalMs;
+        if (rosterLoading) return nowMs - lastRosterRequestedAtMs >= retryIntervalMs;
+        // A reserved offline slot belongs to the summary but has no visible preview row.
+        // Compare consecutive request counts, including changes while a reply was in flight.
+        return !rosterReceived || (expectedPlayerCount >= 0 && expectedPlayerCount != requestedPlayerCount)
+                || nowMs - lastRosterUpdatedAtMs >= refreshIntervalMs;
     }
 
     public void applyRoster(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers, long nowMs) {
-        if (this.roomKey == null || !this.roomKey.equals(roomKey)) {
+        // A new registration under the same key may answer our request with a reset version.
+        if (this.roomKey == null || !this.roomKey.equals(roomKey)
+                || (!rosterLoading && rosterReceived && rosterVersion < this.rosterVersion)) {
             return;
         }
         this.teamPlayers = teamPlayers == null ? new HashMap<>() : new HashMap<>(teamPlayers);
         this.rosterVersion = Math.max(0, rosterVersion);
         this.lastRosterUpdatedAtMs = nowMs;
-        this.lastRosterRequestedAtMs = nowMs;
+        this.rosterReceived = true;
         this.rosterLoading = false;
     }
 
     public void clearRoster() {
-        teamPlayers = new HashMap<>();
+        if (!teamPlayers.isEmpty()) teamPlayers = new HashMap<>();
         rosterVersion = 0;
+        requestedPlayerCount = -1;
+        rosterReceived = false;
         lastRosterUpdatedAtMs = 0L;
         lastRosterRequestedAtMs = 0L;
         rosterLoading = false;
@@ -123,7 +125,7 @@ public class SelectedRoomPreviewState {
     }
 
     public boolean hasRosterSnapshot() {
-        return lastRosterUpdatedAtMs > 0L;
+        return rosterReceived;
     }
 
     public int totalPlayerCount() {

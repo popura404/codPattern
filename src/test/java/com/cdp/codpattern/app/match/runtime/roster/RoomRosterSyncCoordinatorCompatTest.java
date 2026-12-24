@@ -23,6 +23,7 @@ public final class RoomRosterSyncCoordinatorCompatTest {
 
     public static void main(String[] args) {
         deltaModePreservesVersionBootstrapAndCadence();
+        sameMillisecondUpdatesRecoverAfterDroppedDelta();
         revertingWithinFlushWindowDropsOnlyTheRevertedChange();
         resyncReadsLiveStateAndEstablishesBaseline();
         newRecipientNeverStartsWithDelta();
@@ -31,6 +32,43 @@ public final class RoomRosterSyncCoordinatorCompatTest {
         lastDepartureDiscardsPendingState();
         fullOnlyModePreservesRecipientPolicySeparation();
         System.out.println("PASS room roster sync coordinator compat");
+    }
+
+    private static void sameMillisecondUpdatesRecoverAfterDroppedDelta() {
+        var source = new MutableSource();
+        source.recipients.add("one");
+        source.ids.put("one", PLAYER);
+        source.authorized.add("one");
+        var publisher = new RecordingPublisher();
+        var sync = new RoomRosterSyncCoordinator<>(source, publisher,
+                RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), () -> 1000L);
+        source.snapshot.put("blue", List.of(player(PLAYER, false, 50)));
+        sync.synchronize(true);
+        int receivedVersion = publisher.last().version;
+
+        source.snapshot.put("blue", List.of(player(PLAYER, true, 50)));
+        sync.synchronize(true);
+        require(publisher.last().kind.equals("delta") && publisher.last().version == 2,
+                "tick publishes readiness immediately even if the millisecond has not changed");
+        // Lose v2 in transit. Applying only the ping change in v3 would leave readiness stale.
+        source.snapshot.put("blue", List.of(player(PLAYER, true, 350)));
+        sync.synchronize(true);
+        Event gap = publisher.last();
+        require(gap.kind.equals("delta") && gap.version == receivedVersion + 2
+                        && gap.updates.get(0).changedMask() == RoomRosterDelta.CHANGE_PING_BUCKET,
+                "a second same-millisecond change must carry its own version and mask");
+
+        sync.requestResync("one");
+        require(publisher.last().kind.equals("full") && publisher.last().version == 4
+                        && publisher.lastFull.equals(source.snapshot), "resync includes both live changes");
+        receivedVersion = publisher.last().version;
+        source.snapshot.put("blue", List.of(player(PLAYER, false, 350)));
+        sync.synchronize(true);
+        Event resumed = publisher.last();
+        require(resumed.kind.equals("delta") && resumed.version == receivedVersion + 1
+                        && resumed.updates.get(0).changedMask() == RoomRosterDelta.CHANGE_READY
+                        && resumed.updates.get(0).snapshot().equals(source.snapshot.get("blue").get(0)),
+                "the first delta following recovery must match the new baseline");
     }
 
     private static void lastDepartureDiscardsPendingState() {

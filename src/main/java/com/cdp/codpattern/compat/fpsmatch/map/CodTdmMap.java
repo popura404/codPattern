@@ -155,6 +155,11 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
         lifecycleRuntime.syncToClient();
     }
 
+    /** Only for RoomTickDispatch's immediate continuation of a completed tick on this instance. */
+    public void syncAfterRosterTick() {
+        lifecycleRuntime.syncAfterRosterTick();
+    }
+
     @Override
     public String getGameType() {
         return teamMatchRuntime.gameType();
