@@ -6,6 +6,7 @@ import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.player.PlayerStateRuleService;
 import com.cdp.codpattern.app.match.port.ModeRoomLifecyclePort;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.mojang.datafixers.util.Function3;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.save.FPSMDataManager;
@@ -80,6 +81,7 @@ public class FPSMCore {
         if (INSTANCE != null) {
             INSTANCE.index.changed(map, player);
             INSTANCE.rules.forget(map, player);
+            if (INSTANCE.isRegistered(map)) CodTdmRoomManager.getInstance().markRoomListDirty();
         }
     }
 
@@ -127,6 +129,7 @@ public class FPSMCore {
                 map instanceof com.cdp.codpattern.app.match.ModeRoomBackedMap backed ? backed.roomHandle() : null);
         games.computeIfAbsent(type, key -> new ArrayList<>()).add(map);
         index.rebuild(games);
+        CodTdmRoomManager.getInstance().markRoomListDirty();
     }
 
     public boolean unregisterMap(BaseMap map) {
@@ -137,6 +140,7 @@ public class FPSMCore {
         if (maps == null || !maps.removeIf(stored -> stored == map)) return false;
         rules.retired(map);
         index.rebuild(games);
+        CodTdmRoomManager.getInstance().markRoomListDirty();
         return true;
     }
 

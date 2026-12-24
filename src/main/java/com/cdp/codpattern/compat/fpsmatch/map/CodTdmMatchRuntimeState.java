@@ -1,7 +1,8 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
-import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
 import com.cdp.codpattern.app.match.team.TeamRules;
+import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -44,15 +45,25 @@ final class CodTdmMatchRuntimeState {
     }
 
     void setPhase(TdmGamePhase phase) {
+        if (this.phase == phase) return;
         this.phase = phase;
+        CodTdmRoomManager.getInstance().markRoomListDirty();
     }
 
+    // The lobby publishes ticks. Invalidate on the clock that drives this phase,
+    // even when everyone is offline and there is no in-room packet recipient.
     void setPhaseTimer(int phaseTimer) {
+        if (this.phaseTimer == phaseTimer) return;
         this.phaseTimer = phaseTimer;
+        if (phase != TdmGamePhase.WAITING && phase != TdmGamePhase.PLAYING) {
+            CodTdmRoomManager.getInstance().markRoomListDirty();
+        }
     }
 
     void setGameTimeTicks(int gameTimeTicks) {
+        if (this.gameTimeTicks == gameTimeTicks) return;
         this.gameTimeTicks = gameTimeTicks;
+        if (phase == TdmGamePhase.PLAYING) CodTdmRoomManager.getInstance().markRoomListDirty();
     }
 
     void putTeamScore(String teamName, int score) {
@@ -89,7 +100,7 @@ final class CodTdmMatchRuntimeState {
     }
 
     void resetCoreState() {
-        phase = TdmGamePhase.WAITING;
+        setPhase(TdmGamePhase.WAITING);
         phaseTimer = 0;
         gameTimeTicks = 0;
         teamScores.clear();

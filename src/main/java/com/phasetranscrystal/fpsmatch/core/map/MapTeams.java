@@ -1,6 +1,7 @@
 package com.phasetranscrystal.fpsmatch.core.map;
 
 import com.cdp.codpattern.app.match.team.TeamRegistry;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.PlayerData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
@@ -58,6 +59,9 @@ public class MapTeams {
             BaseTeam previous = teams.put(teamName, team);
             if (previous != null) {
                 for (UUID id : previous.getPlayerList()) FPSMCore.membershipChanged(map, id);
+            }
+            if (FPSMCore.initialized() && FPSMCore.getInstance().isRegistered(map)) {
+                CodTdmRoomManager.getInstance().markRoomListDirty();
             }
         }
         return team;

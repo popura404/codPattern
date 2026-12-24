@@ -32,6 +32,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FastColor;
 import org.jetbrains.annotations.NotNull;
@@ -56,8 +58,10 @@ public class ModeRoomScreen extends Screen {
     private final ModeRoomActionController actionController;
     private final String modeFilterGameType;
     private final Screen previousScreen;
-    private final ModeRoomListRenderer roomListRenderer = new ModeRoomListRenderer();
-    private final ModeRoomInfoPanelRenderer infoPanel = new ModeRoomInfoPanelRenderer();
+    private ModeRoomListRenderer roomListRenderer = new ModeRoomListRenderer();
+    private ModeRoomInfoPanelRenderer infoPanel = new ModeRoomInfoPanelRenderer();
+    private ClientLevel subscribedLevel;
+    private ClientPacketListener subscribedConnection;
     private ModeDescriptor backdropMode;
     private ModeLobbyCaption emptyCaption;
     private Component header;
@@ -151,8 +155,7 @@ public class ModeRoomScreen extends Screen {
         }
         roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
         openedAtMs = System.currentTimeMillis();
-        syncJoinedRoom(false);
-        actionController.requestRoomList();
+        subscribeLobby();
         addButtons();
         addRenderableWidget(new LobbyBackButton(backBounds, btn -> onClose()));
         if (listFocus.visible && minecraft.getLastInputType().isKeyboard()) {
@@ -411,6 +414,8 @@ public class ModeRoomScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        if (subscribedLevel != minecraft.level || subscribedConnection != minecraft.getConnection()) subscribeLobby();
+        if (subscribedConnection == null) return;
         actionController.tick();
         syncJoinedRoom(true);
         flushPendingRoomListUpdate(System.currentTimeMillis());
@@ -619,6 +624,7 @@ public class ModeRoomScreen extends Screen {
      * 更新房间列表
      */
     public void updateRoomList(long snapshotVersion, Map<String, ModeRoomData> rooms) {
+        if (subscribedLevel == null || subscribedLevel != minecraft.level || subscribedConnection != minecraft.getConnection()) return;
         long now = System.currentTimeMillis();
         roomState.lobbySummaryState().queueSnapshot(rooms, snapshotVersion, now);
         if (roomState.rooms().isEmpty()) flushPendingRoomListUpdate(now);
@@ -721,12 +727,35 @@ public class ModeRoomScreen extends Screen {
         super.onClose();
     }
 
+    private void subscribeLobby() {
+        var connection = minecraft.getConnection();
+        if (subscribedLevel != null && (subscribedLevel != minecraft.level || subscribedConnection != connection)) closeLobby();
+        if (minecraft.level == null || connection == null || !connection.getConnection().isConnected()) return;
+        subscribedLevel = minecraft.level;
+        subscribedConnection = connection;
+        syncJoinedRoom(false);
+        actionController.requestRoomList();
+    }
+
+    private void closeLobby() {
+        actionController.reset();
+        if (subscribedConnection != null && subscribedConnection == minecraft.getConnection()
+                && subscribedConnection.getConnection().isConnected()) {
+            actionController.unsubscribeRoomList();
+        }
+        subscribedLevel = null;
+        subscribedConnection = null;
+        roomState.closeLobby();
+        roomEnteredAtMs.clear();
+        roomCount = Component.empty();
+        roomListRenderer = new ModeRoomListRenderer();
+        infoPanel = new ModeRoomInfoPanelRenderer();
+        roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
+    }
+
     @Override
     public void removed() {
-        actionController.reset();
-        roomState.lobbySummaryState().discardPending();
-        roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
-        if (minecraft != null && minecraft.getConnection() != null) actionController.unsubscribeRoomList();
+        closeLobby();
         super.removed();
     }
 

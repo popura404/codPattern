@@ -7,6 +7,7 @@ import com.cdp.codpattern.app.match.model.RoomSummaryMetric;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 public class ModeRoomData {
@@ -89,6 +90,16 @@ public class ModeRoomData {
         this.hasMatchEndTeleportPoint = hasMatchEndTeleportPoint;
         this.metrics = metrics == null ? List.of() : List.copyOf(metrics);
         this.capabilities = capabilities == null ? Set.of() : Set.copyOf(capabilities);
+    }
+
+    boolean sameSummary(ModeRoomData other) {
+        return other != null && playerCount == other.playerCount && maxPlayers == other.maxPlayers
+                && remainingTimeTicks == other.remainingTimeTicks
+                && hasMatchEndTeleportPoint == other.hasMatchEndTeleportPoint
+                && Objects.equals(gameType, other.gameType) && Objects.equals(mapName, other.mapName)
+                && Objects.equals(state, other.state) && Objects.equals(teamPlayerCounts, other.teamPlayerCounts)
+                && Objects.equals(teamScores, other.teamScores) && Objects.equals(metrics, other.metrics)
+                && Objects.equals(capabilities, other.capabilities);
     }
 
     public RoomId roomId() {

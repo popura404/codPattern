@@ -62,8 +62,9 @@ public class RoomListSyncPacket {
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> ClientPacketBridge.roomListSync(snapshotVersion, rooms));
-        ctx.get().setPacketHandled(true);
+        var context = ctx.get();
+        context.enqueueWork(() -> ClientPacketBridge.roomListSync(context.getNetworkManager(), snapshotVersion, rooms));
+        context.setPacketHandled(true);
     }
 
     public static class RoomInfo extends RoomSyncInfo {

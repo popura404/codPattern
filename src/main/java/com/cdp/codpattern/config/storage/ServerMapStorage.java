@@ -1,5 +1,6 @@
 package com.cdp.codpattern.config.storage;
 
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import net.minecraft.network.chat.Component;
@@ -52,13 +53,16 @@ public final class ServerMapStorage {
         return managementMode != null && managementMode.equals(mode);
     }
 
-    public synchronized void blockManagement(String mode) { managementRecovery.add(mode); }
+    public synchronized void blockManagement(String mode) {
+        if (managementRecovery.add(mode)) CodTdmRoomManager.getInstance().markRoomListDirty();
+    }
 
     public synchronized boolean managementUnavailable(String mode) {
         return managementBlockedAll || managementRecovery.contains(mode) || managementReserved(mode);
     }
 
     public synchronized void blockAllManagement(String reason) {
+        if (!managementBlockedAll) CodTdmRoomManager.getInstance().markRoomListDirty();
         managementBlockedAll = true;
         LogUtils.getLogger().error("Map management recovery blocks all maps: {}", reason);
     }
@@ -67,6 +71,7 @@ public final class ServerMapStorage {
         if (closing || commandBusy.get() || managementMode != null || blocked(mode)) throw new IllegalStateException("Map management is busy or unavailable");
         managementMode = mode;
         managementOwner = Thread.currentThread();
+        CodTdmRoomManager.getInstance().markRoomListDirty();
         return new ManagementReservation(mode);
     }
 
@@ -83,6 +88,7 @@ public final class ServerMapStorage {
                 if (unresolved) managementRecovery.add(mode);
                 managementMode = null;
                 managementOwner = null;
+                if (!unresolved) CodTdmRoomManager.getInstance().markRoomListDirty();
             }
         }
     }
@@ -204,7 +210,7 @@ public final class ServerMapStorage {
                         source.sendFailure(Component.translatable("message.codpattern.storage.busy"));
                         commandBusy.set(false); return;
                     }
-                    locked.addAll(modes);
+                    if (locked.addAll(modes)) CodTdmRoomManager.getInstance().markRoomListDirty();
                     Map<String, String> versions = new LinkedHashMap<>();
                     ModList.get().getMods().forEach(mod -> versions.put(mod.getModId(), mod.getVersion().toString()));
                     worker.execute(() -> {

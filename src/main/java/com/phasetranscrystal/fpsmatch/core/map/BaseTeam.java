@@ -1,5 +1,6 @@
 package com.phasetranscrystal.fpsmatch.core.map;
 
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.phasetranscrystal.fpsmatch.core.data.PlayerData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
@@ -118,7 +119,10 @@ public class BaseTeam {
 
     /** Apply the map's saved settings without replacing the registered team or its scoreboard. */
     public void restoreSettings(int playerLimit, TeamSpawnProfile profile) {
-        this.playerLimit = playerLimit;
+        if (this.playerLimit != playerLimit) {
+            this.playerLimit = playerLimit;
+            CodTdmRoomManager.getInstance().markRoomListDirty();
+        }
         clearPlayerSpawnPointAssignments();
         setSpawnProfile(profile);
     }

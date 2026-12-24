@@ -2,6 +2,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
@@ -33,7 +34,7 @@ public final class WaitingRoomSyncCompatTest {
         }
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws ReflectiveOperationException {
         var port = new Port();
         var sync = new CodTdmClientSyncCoordinator(port, () -> port.phase, () -> 0, () -> 0,
                 port::scores, () -> "");
@@ -49,6 +50,21 @@ public final class WaitingRoomSyncCompatTest {
                 empty, audiences, scores, keys, paired, explicit);
         if (empty != 0 || audiences != 0 || scores != 0 || keys != 0 || paired != 200 || explicit != 400)
             throw new AssertionError("Waiting room work did not follow actual membership");
+        var manager = CodTdmRoomManager.getInstance();
+        var dirty = CodTdmRoomManager.class.getDeclaredField("roomListDirty");
+        dirty.setAccessible(true);
+        int maxMarks = 0;
+        for (int round = 1; round <= 3; round++) {
+            int marks = 0;
+            for (int tick = 0; tick < 1200; tick++) {
+                dirty.setBoolean(manager, false);
+                publish(sync, 1, true);
+                if (dirty.getBoolean(manager)) marks++;
+            }
+            System.out.printf("Lobby retained seat round=%d ticks=1200 dirtyTicks=%d%n", round, marks);
+            maxMarks = Math.max(maxMarks, marks);
+        }
+        if (maxMarks != 0) throw new AssertionError("unchanged roster invalidated lobby");
         port.occupied = false;
         int occupied = port.rosters;
         publish(sync, 200, true);

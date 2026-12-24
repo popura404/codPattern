@@ -43,6 +43,7 @@ public class ModeRoomActionController {
 
     public void tick() {
         long now = System.currentTimeMillis();
+        if (roomState.lobbySummaryState().needsRenewal(now)) requestRoomList();
         uiState.expireNotice(now);
 
         ModeRoomUiState.ConfirmAction expiredConfirm = uiState.consumeExpiredConfirm(now);

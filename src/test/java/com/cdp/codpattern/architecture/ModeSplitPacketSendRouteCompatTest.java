@@ -91,11 +91,14 @@ public final class ModeSplitPacketSendRouteCompatTest {
 
         String manager = source("com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager");
         requireTokens(manager,
-                "lobbySubscribers.add(player.getUUID());",
+                "lobbySubscribers.put(player.getUUID(), player.connection);",
                 "syncRoomListToClient(player);",
-                "lobbySubscribers.remove(player.getUUID());",
-                "lobbySubscribers.retainAll(onlinePlayers.keySet());",
-                "for (UUID subscriberId : lobbySubscribers)",
+                "lobbySubscribers.remove(player.getUUID(), player.connection)",
+                "lobbySubscribers.entrySet().removeIf(",
+                "online == null || online.connection != subscriber.getValue()",
+                "instance.unsubscribeLobbySummary(player);",
+                "instance.clear();",
+                "for (UUID subscriberId : lobbySubscribers.keySet())",
                 "ModNetworkChannel.sendToPlayer(packet, player);");
     }
 

@@ -1,5 +1,6 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
+import com.cdp.codpattern.app.match.model.RoomSummarySnapshots;
 import com.cdp.codpattern.app.tactical.port.CodTacticalTdmReadPort;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
 import com.cdp.codpattern.app.match.team.TeamRules;
@@ -14,7 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-class CodTdmMapReadPortAdapter implements CodTdmReadPort {
+class CodTdmMapReadPortAdapter implements CodTdmReadPort, RoomSummarySnapshots.Keyed {
     private final TeamMatchPolicy policy;
     private final CodTdmMap map;
     private final TeamRules rules;
@@ -40,6 +41,17 @@ class CodTdmMapReadPortAdapter implements CodTdmReadPort {
             return new TacticalReadPortAdapter(policy, map, readRuntime);
         }
         return new CodTdmMapReadPortAdapter(policy, map, readRuntime);
+    }
+
+    // RoomId selects the frozen descriptor and capabilities. Metrics are derived from
+    // these same team scores. Both getters return private copies, never live maps.
+    private record SummaryKey(String phase, int remainingTicks, int capacity,
+                              Map<String, Integer> counts, Map<String, Integer> scores) {}
+
+    @Override
+    public Object summaryKey() {
+        return new SummaryKey(lifecycleStateKey(), remainingTimeTicks(), maxPlayers(),
+                getTeamPlayerCountsSnapshot(), getTeamScoresSnapshot());
     }
 
     @Override

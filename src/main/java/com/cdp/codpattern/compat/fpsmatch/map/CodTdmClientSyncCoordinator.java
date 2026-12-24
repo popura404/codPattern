@@ -9,7 +9,6 @@ import com.cdp.codpattern.app.match.service.ServerRoomViews;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
 import com.cdp.codpattern.app.tdm.service.PhaseStateMachine;
 import com.cdp.codpattern.config.tdm.CodTdmConfig;
-import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.CombatMarkerConfigPacket;
 import com.cdp.codpattern.network.match.GamePhasePacket;
@@ -105,7 +104,6 @@ final class CodTdmClientSyncCoordinator {
         viewers.keySet().retainAll(recipients.keySet());
         if (!recipients.isEmpty()) publishState(phase, recipients.values(), afterTick);
         if (!afterTick && phase != TdmGamePhase.ENDED) rosterCoordinator.synchronize(false, recipients);
-        CodTdmRoomManager.getInstance().markRoomListDirty();
     }
 
     private void publishState(TdmGamePhase phase, Collection<ServerPlayer> recipients, boolean afterTick) {
@@ -180,7 +178,6 @@ final class CodTdmClientSyncCoordinator {
             settlementRoster = null;
             viewers.clear();
             rosterCoordinator.clearAudience();
-            CodTdmRoomManager.getInstance().markRoomListDirty();
             emptyWaitingRoom = true;
         }
         return true;

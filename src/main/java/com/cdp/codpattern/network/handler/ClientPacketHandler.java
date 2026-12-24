@@ -154,7 +154,7 @@ public class ClientPacketHandler {
     }
 
     public static void handleRoomListSync(long snapshotVersion, Map<RoomId, ? extends RoomSyncInfo> rooms) {
-        Minecraft.getInstance().execute(() -> {
+        applyRoomPacket(Minecraft.getInstance(), () -> {
             Screen screen = Minecraft.getInstance().screen;
             if (screen instanceof ModeRoomScreen modeRoomScreen) {
                 Map<String, ModeRoomData> roomDataMap = new HashMap<>();

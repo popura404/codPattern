@@ -125,6 +125,12 @@ public final class ClientPacketBridgeInstaller {
             }
 
             @Override
+            public boolean acceptsRoomList(net.minecraft.network.Connection source) {
+                var current = Minecraft.getInstance().getConnection();
+                return current != null && current.getConnection() == source && source.isConnected();
+            }
+
+            @Override
             public void roomListSync(long snapshotVersion, Map<RoomId, ? extends RoomSyncInfo> rooms) {
                 ClientPacketHandler.handleRoomListSync(snapshotVersion, rooms);
             }

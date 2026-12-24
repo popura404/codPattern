@@ -7,6 +7,7 @@ import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import com.cdp.codpattern.network.match.RoomSyncInfo;
+import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -86,6 +87,11 @@ public final class ClientPacketBridge {
 
     public static void roomListSync(long snapshotVersion, Map<RoomId, ? extends RoomSyncInfo> rooms) {
         handler.roomListSync(snapshotVersion, rooms);
+    }
+
+    public static void roomListSync(Connection source, long version, Map<RoomId, ? extends RoomSyncInfo> rooms) {
+        Handler target = handler;
+        if (target.acceptsRoomList(source)) target.roomListSync(version, rooms);
     }
 
     public static void teamPlayerList(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
@@ -209,6 +215,10 @@ public final class ClientPacketBridge {
 
         default void voteDialog(String roomName, long voteId, String voteType, String initiatorName,
                 int requiredVotes, int totalVoters) {
+        }
+
+        default boolean acceptsRoomList(Connection source) {
+            return source.isConnected();
         }
 
         default void roomListSync(long snapshotVersion, Map<RoomId, ? extends RoomSyncInfo> rooms) {

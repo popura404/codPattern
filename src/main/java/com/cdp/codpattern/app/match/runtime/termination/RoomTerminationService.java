@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.service.RoomTransferRecord;
 import com.cdp.codpattern.app.match.runtime.RoomStartCoordinator;
 import com.cdp.codpattern.app.match.runtime.ModeEntityOwnershipRegistry;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
@@ -485,6 +486,7 @@ public final class RoomTerminationService {
         if (!state.active && !state.terminated) return reply(source, room, ForceEndCoordinator.report(state, ForceEndCoordinator.Outcome.NOTHING_TO_END));
         if (!state.terminated) {
             state.startCleanup(source.getTextName(), "ADMIN_FORCE_END");
+            CodTdmRoomManager.getInstance().markRoomListDirty();
             notifyRoom(room, "message.codpattern.force_end.started", source.getTextName());
         }
         var report = execute(room, map);
@@ -536,6 +538,7 @@ public final class RoomTerminationService {
         if (!state.generation.equals(expectedGeneration)) return ForceEndCoordinator.report(state, ForceEndCoordinator.Outcome.STALE);
         if (!state.active || state.terminated || state.complete) return status(room);
         state.startCleanup("server", reason);
+        CodTdmRoomManager.getInstance().markRoomListDirty();
         return execute(room, map);
     }
     /** Called synchronously by the rule dispatcher. A null token means the invocation began in an unrecorded room. */
@@ -546,6 +549,7 @@ public final class RoomTerminationService {
         if ((expectedGeneration != null && !state.generation.equals(expectedGeneration)) || state.terminated || state.complete) return;
         state.active = true;
         state.startCleanup("server", "MODE_FAILURE");
+        CodTdmRoomManager.getInstance().markRoomListDirty();
         state.failures.put("tick." + stage, error.toString());
         execute(room, map);
     }
@@ -574,6 +578,7 @@ public final class RoomTerminationService {
             if (!cancellations.getOrDefault(room.encode(), Map.of()).isEmpty()) throw new IllegalStateException("Task cancellation pending");
         }, () -> reclaimEntities(room, state.generation), () -> recoverRoom(room, state.generation), this::save);
         if (state.complete) {
+            CodTdmRoomManager.getInstance().markRoomListDirty();
             starts.release(room, state.generation);
             releaseLease(room, state.generation);
             notifyRoom(room, message(report), room.mapName());

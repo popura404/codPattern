@@ -37,6 +37,14 @@ public class ModeRoomSessionState {
         return lobbySummaryState;
     }
 
+    public void closeLobby() {
+        lobbySummaryState.close();
+        selectedRoomPreviewState.clear();
+        joinedRoomLiveState.clear();
+        selectedRoom = joinedRoom = null;
+        joinedView = null;
+    }
+
     public JoinedRoomLiveState joinedRoomLiveState() {
         return joinedRoomLiveState;
     }
