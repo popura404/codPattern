@@ -74,7 +74,11 @@ public abstract class BaseMap {
 
     /** Shared membership, including unteamed participants and spectators, without entering a mode callback. */
     public final boolean hasRegisteredMember(Player player) {
-        return mapTeams.getSpectatorTeam().hasPlayer(player.getUUID()) || mapTeams.hasParticipant(player.getUUID());
+        return hasRegisteredMember(player.getUUID());
+    }
+
+    public final boolean hasRegisteredMember(UUID id) {
+        return mapTeams.getSpectatorTeam().hasPlayer(id) || mapTeams.hasParticipant(id);
     }
 
     public abstract com.cdp.codpattern.app.match.runtime.termination.ModeForceEndHandler forceEndHandler();

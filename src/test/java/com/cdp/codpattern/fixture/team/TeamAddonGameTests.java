@@ -113,6 +113,9 @@ public final class TeamAddonGameTests {
                 var result = i == 2 ? teams.autoJoin(player) : teams.join(player, names.get(i));
                 helper.assertTrue(result.success() && teams.getPlayerTeam(player).orElseThrow().equals(names.get(i)),
                         "Join " + names.get(i) + ": " + result.code());
+                helper.assertTrue(FPSMCore.getInstance().getMapByPlayer(player.getUUID()).orElseThrow() == map
+                                && FPSMCore.getInstance().registeredRoomOf(player).orElseThrow().map() == map,
+                        "Team immediately visible to match and admission lookups: " + names.get(i));
             }
             helper.assertTrue(teams.isEnemy(players.get(2), players.get(1))
                     && teams.getPlayers(AMBER).equals(List.of(players.get(2).getUUID())), "Room membership");
@@ -144,6 +147,7 @@ public final class TeamAddonGameTests {
             map.resetGame();
             for (var player : players) {
                 if (map.checkGameHasPlayer(player.getUUID())) map.leave(player);
+                helper.assertTrue(FPSMCore.getInstance().registeredRoomOf(player).isEmpty(), "No membership after leave");
                 MapDeletionGameTests.online(player, false);
             }
             FPSMCore.getInstance().unregisterMap(map);

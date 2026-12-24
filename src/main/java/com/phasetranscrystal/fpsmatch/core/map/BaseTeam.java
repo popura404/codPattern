@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 
 public class BaseTeam {
     public final String name;
@@ -27,16 +28,23 @@ public class BaseTeam {
 
     private int playerLimit;
     private final PlayerTeam playerTeam;
+    private final BiConsumer<BaseTeam, UUID> membershipChanged;
     private final Map<UUID, PlayerData> players = new LinkedHashMap<>();
     private final EnumMap<SpawnPointKind, List<SpawnPointData>> spawnPointsData = new EnumMap<>(SpawnPointKind.class);
     private int scores;
 
     public BaseTeam(String gameType, String mapName, String name, int playerLimit, PlayerTeam playerTeam) {
+        this(gameType, mapName, name, playerLimit, playerTeam, (team, id) -> {});
+    }
+
+    BaseTeam(String gameType, String mapName, String name, int playerLimit, PlayerTeam playerTeam,
+             BiConsumer<BaseTeam, UUID> membershipChanged) {
         this.gameType = gameType;
         this.mapName = mapName;
         this.name = name;
         this.playerLimit = playerLimit;
         this.playerTeam = playerTeam;
+        this.membershipChanged = membershipChanged;
         for (SpawnPointKind kind : SpawnPointKind.values()) {
             spawnPointsData.put(kind, new ArrayList<>());
         }
@@ -50,6 +58,7 @@ public class BaseTeam {
         PlayerData data = new PlayerData(player);
         data.setLiving(true);
         players.put(player.getUUID(), data);
+        membershipChanged.accept(this, player.getUUID());
         assignNextSpawnPoint(player.getUUID(), SpawnPointKind.INITIAL);
     }
 
@@ -62,7 +71,7 @@ public class BaseTeam {
     }
 
     public void delPlayer(UUID uuid) {
-        players.remove(uuid);
+        if (players.remove(uuid) != null) membershipChanged.accept(this, uuid);
     }
 
     public Optional<PlayerData> getPlayerData(UUID uuid) {

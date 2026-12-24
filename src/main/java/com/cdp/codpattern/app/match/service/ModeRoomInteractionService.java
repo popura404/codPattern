@@ -99,25 +99,25 @@ public final class ModeRoomInteractionService {
     }
 
     public static void initiateStartVote(ServerPlayer player) {
-        if (deletionPending(player)) return;
         if (player == null) {
             return;
         }
         FpsMatchGateway gateway = FpsMatchGatewayProvider.gateway();
+        var room = currentRoom(gateway, player);
+        if (deletionPending(player, room)) return;
         Optional<VoteControlPort> votePort = gateway.findPlayerVoteControlPort(player);
         if (votePort.isEmpty()) {
             player.sendSystemMessage(Component.translatable("message.codpattern.room.not_in_room"));
             return;
         }
         var port = votePort.get();
-        var room = gateway.findPlayerRoomLifecyclePort(player).map(ModeRoomLifecyclePort::roomId).orElse(null);
         ServerRoomViews.withRoom(room, () -> port.initiateStartVote(player.getUUID()));
     }
 
     public static void initiateEndVote(ServerPlayer player) {
-        if (deletionPending(player)) return;
         FpsMatchGateway gateway = FpsMatchGatewayProvider.gateway();
-        var room = gateway.findPlayerRoomLifecyclePort(player).map(ModeRoomLifecyclePort::roomId).orElse(null);
+        var room = currentRoom(gateway, player);
+        if (deletionPending(player, room)) return;
         gateway.findPlayerVoteControlPort(player).ifPresent(port ->
                 ServerRoomViews.withRoom(room, () -> port.initiateEndVote(player.getUUID())));
     }
@@ -130,9 +130,16 @@ public final class ModeRoomInteractionService {
     }
 
     private static boolean deletionPending(ServerPlayer player) {
-        return player != null && FpsMatchGatewayProvider.gateway().findPlayerRoomLifecyclePort(player)
-                .map(port -> com.cdp.codpattern.app.match.management.MapDeletionCoordinator.get(player.server).blocks(port.roomId()))
-                .orElse(false);
+        return deletionPending(player, currentRoom(FpsMatchGatewayProvider.gateway(), player));
+    }
+
+    private static RoomId currentRoom(FpsMatchGateway gateway, ServerPlayer player) {
+        return player == null ? null : gateway.findPlayerRoomLifecyclePort(player)
+                .map(ModeRoomLifecyclePort::roomId).orElse(null);
+    }
+
+    private static boolean deletionPending(ServerPlayer player, RoomId room) {
+        return room != null && com.cdp.codpattern.app.match.management.MapDeletionCoordinator.get(player.server).blocks(room);
     }
 
     static JoinRoomRequest joinRequest(String teamName) {

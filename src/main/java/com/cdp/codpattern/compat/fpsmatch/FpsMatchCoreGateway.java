@@ -23,6 +23,7 @@ import com.cdp.codpattern.app.match.port.ReadyStatePort;
 import com.cdp.codpattern.app.match.port.TeamRoomPort;
 import com.cdp.codpattern.app.match.port.VoteControlPort;
 import com.cdp.codpattern.app.match.runtime.ModeEntityOwnershipRegistry;
+import com.cdp.codpattern.compat.fpsmatch.map.FpsMatchMapRegistry;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.map.BaseMap;
 import net.minecraft.server.level.ServerPlayer;
@@ -211,7 +212,9 @@ public final class FpsMatchCoreGateway implements FpsMatchGateway {
     public void leaveCurrentMapIfDifferent(ServerPlayer player, String targetMapName) {
         var source = findPlayerRoomHandle(player);
         if (source.isEmpty()) return;
-        var targets = listRoomSummaryPorts().stream().map(ModeRoomSummaryPort::roomId)
+        var targets = FpsMatchMapRegistry.namedMaps(targetMapName)
+                .flatMap(map -> roomHandle(map).stream())
+                .map(handle -> handle.summaryPort().roomId())
                 .filter(room -> room.mapName().equals(targetMapName)).distinct().limit(2).toList();
         // Old callers provide a map name only. Ambiguous names cannot identify a destination across modes.
         if (targets.size() == 1 && !targets.get(0).equals(source.get().roomId()))
@@ -235,14 +238,11 @@ public final class FpsMatchCoreGateway implements FpsMatchGateway {
             return Optional.empty();
         }
         String canonicalGameType = GameModeRegistry.canonicalize(roomId.gameType());
-        for (ModeRoomHandle handle : listRoomHandles()) {
-            RoomId handleRoomId = handle.roomId();
-            if (handleRoomId.mapName().equals(roomId.mapName())
-                    && GameModeRegistry.canonicalize(handleRoomId.gameType()).equals(canonicalGameType)) {
-                return Optional.of(handle);
-            }
-        }
-        return Optional.empty();
+        // Re-resolve the current registration, then use its own cached handle and the existing storage guard.
+        return FPSMCore.getInstance().getMapByTypeWithName(canonicalGameType, roomId.mapName())
+                .flatMap(FpsMatchCoreGateway::roomHandle)
+                .filter(handle -> roomId.mapName().equals(handle.roomId().mapName())
+                        && canonicalGameType.equals(GameModeRegistry.canonicalize(handle.roomId().gameType())));
     }
 
     private static Optional<ModeRoomHandle> findPlayerRoomHandle(ServerPlayer player) {
