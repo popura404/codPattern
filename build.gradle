@@ -270,7 +270,10 @@ if (withTeamFixture) {
         dependsOn tasks.named('testClasses')
         archiveFileName = 'team-test-addon.jar'
         destinationDirectory = new File(gameTestDirectory, 'mods')
-        from(sourceSets.test.output.classesDirs) { include 'com/cdp/codpattern/fixture/team/**' }
+        from(sourceSets.test.output.classesDirs) {
+            include 'com/cdp/codpattern/fixture/team/**'
+            if (!project.hasProperty('measureRooms')) exclude '**/RoomPerformanceGameTests*.class'
+        }
         from 'src/test/fixtures/team-addon'
         from('src/main/resources/data/codpattern_refit/structures/empty.nbt') { into 'data/team_fixture/structures' }
     }

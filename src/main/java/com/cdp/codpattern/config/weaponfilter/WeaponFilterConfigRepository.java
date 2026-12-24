@@ -1,5 +1,6 @@
 package com.cdp.codpattern.config.weaponfilter;
 
+import com.cdp.codpattern.config.storage.StorageFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
@@ -39,6 +40,12 @@ public final class WeaponFilterConfigRepository {
     private WeaponFilterConfigRepository() {
     }
 
+    public static void clear() {
+        serverConfig = null;
+        serverConfigPath = null;
+        loadFailure = null;
+    }
+
     public static WeaponFilterConfig loadOrCreate(Path path) {
         try {
             WeaponFilterConfig loaded = readOrCreate(path);
@@ -57,11 +64,12 @@ public final class WeaponFilterConfigRepository {
     private static WeaponFilterConfig readOrCreate(Path path) {
         String configJson;
         try {
+            StorageFiles.checkPath(path);
             configJson = Files.readString(path);
         } catch (NoSuchFileException missing) {
             WeaponFilterConfig created = new WeaponFilterConfig();
             created.normalize();
-            write(path, created);
+            write(path, created, true);
             return created;
         } catch (IOException | SecurityException failure) {
             throw failure(Operation.READ, path, failure);
@@ -80,7 +88,7 @@ public final class WeaponFilterConfigRepository {
             throw failure(Operation.PARSE, path, failure);
         }
         if (!normalizedJson.equals(configJson)) {
-            write(path, loaded);
+            write(path, loaded, false);
         }
         return loaded;
     }
@@ -104,18 +112,15 @@ public final class WeaponFilterConfigRepository {
             throw failure(Operation.WRITE, serverConfigPath,
                     new IllegalStateException("Weapon filter configuration has not been loaded"));
         }
-        write(serverConfigPath, config);
+        write(serverConfigPath, config, false);
         serverConfig = config;
     }
 
-    private static void write(Path path, WeaponFilterConfig config) {
+    private static void write(Path path, WeaponFilterConfig config, boolean create) {
         try {
             String json = GSON.toJson(config);
-            Path parent = path.toAbsolutePath().getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            Files.writeString(path, json);
+            if (create) StorageFiles.create(path, json);
+            else StorageFiles.write(path, json);
         } catch (IOException | RuntimeException failure) {
             throw failure(Operation.WRITE, path, failure);
         }

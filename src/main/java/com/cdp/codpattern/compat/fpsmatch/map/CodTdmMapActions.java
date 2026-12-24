@@ -149,7 +149,7 @@ final class CodTdmMapActions {
 
         @Override
         public void leaveRoom(ServerPlayer player) {
-            teamMembershipCoordinator.leaveRoom(player);
+            map.leave(player);
         }
 
         @Override

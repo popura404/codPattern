@@ -2,8 +2,6 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.phasetranscrystal.fpsmatch.core.map.BaseTeam;
 
-import java.util.List;
-import java.util.UUID;
 import java.util.function.Supplier;
 
 final class CodTdmResetRuntime {
@@ -11,14 +9,14 @@ final class CodTdmResetRuntime {
     private final CodTdmPlayerRuntimeState playerState;
     private final CodTdmVoteRuntime voteRuntime;
     private final Supplier<Iterable<BaseTeam>> teamsSupplier;
-    private final Supplier<List<UUID>> removeOfflinePlayersAction;
+    private final Runnable removeOfflinePlayersAction;
 
     CodTdmResetRuntime(
             CodTdmMatchRuntimeState matchState,
             CodTdmPlayerRuntimeState playerState,
             CodTdmVoteRuntime voteRuntime,
             Supplier<Iterable<BaseTeam>> teamsSupplier,
-            Supplier<List<UUID>> removeOfflinePlayersAction
+            Runnable removeOfflinePlayersAction
     ) {
         this.matchState = matchState;
         this.playerState = playerState;
@@ -28,7 +26,8 @@ final class CodTdmResetRuntime {
     }
 
     void resetGameState() {
-        removeOfflinePlayersAction.get().forEach(CodTdmDeferredLeaveRegistry::register);
+        // The termination coordinator arms offline recovery before it invokes mode cleanup.
+        removeOfflinePlayersAction.run();
         matchState.resetCoreState();
         playerState.clearAll();
         voteRuntime.clearAll();

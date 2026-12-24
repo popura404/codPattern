@@ -3,6 +3,7 @@ package com.cdp.codpattern.compat.modesplit;
 import com.cdp.codpattern.architecture.ModeSplitVerificationRoots;
 import com.cdp.codpattern.compat.fpsmatch.data.CodTacticalTdmMapData;
 import com.cdp.codpattern.compat.fpsmatch.data.CodTdmMapData;
+import com.cdp.codpattern.compat.fpsmatch.data.CodTdmMapDefinitionChecks;
 import com.cdp.codpattern.config.backpack.BackpackConfig;
 import com.cdp.codpattern.config.backpack.BackpackConfigRepository;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
@@ -38,6 +39,7 @@ public final class Phase0MainDataFixtureCompatTest {
     public static void runAll() throws Exception {
         bootstrapRegistriesForPureJvmFixtures();
         mapCodecFixturesAreStable();
+        CodTdmMapDefinitionChecks.run();
         configFixturesCharacterizeCurrentReadWriteRules();
     }
 

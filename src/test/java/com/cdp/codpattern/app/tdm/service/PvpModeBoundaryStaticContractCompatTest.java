@@ -214,11 +214,12 @@ public final class PvpModeBoundaryStaticContractCompatTest {
                 "if (fromTick || now - lastDeltaFlushAtMs >= settings.deltaFlushMs())",
                 "map-tick changes should remain eligible for immediate delta flush");
         requireContains(reset,
-                "removeOfflinePlayersAction.get().forEach(CodTdmDeferredLeaveRegistry::register);\n"
+                "removeOfflinePlayersAction.run();\n"
                         + "        matchState.resetCoreState();\n"
                         + "        playerState.clearAll();\n"
                         + "        voteRuntime.clearAll();",
                 "PVP reset preserves offline removal, core reset, player clear, and vote clear ordering");
+        requireNotContains(reset, "CodTdmDeferredLeaveRegistry", "reset must not enqueue a second UUID-only recovery");
     }
 
     private static void requireContains(String text, String expected, String message) {

@@ -223,19 +223,21 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
      */
     @Override
     public void leave(ServerPlayer player) {
+        if (player.server != getServerLevel().getServer() || !hasRegisteredMember(player)) return;
         lifecycleRuntime.leaveRoom(player);
     }
 
     @Override
     public void onPlayerLoggedOut(ServerPlayer player) {
+        if (player.server != getServerLevel().getServer() || !hasRegisteredMember(player)
+                || RoomTerminationService.get(player.server).playerPending(player.getUUID())) return;
         lifecycleRuntime.handleUnexpectedDisconnect(player);
     }
 
     @Override
     public void onPlayerLoggedIn(ServerPlayer player) {
-        var termination = com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(player.server);
-        if (termination.terminated(com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this))
-                || termination.playerPending(player.getUUID())) return;
+        var termination = RoomTerminationService.get(player.server);
+        if (!termination.activeMember(this, player.getUUID())) return;
         lifecycleRuntime.handleReconnect(player);
     }
 

@@ -9,7 +9,6 @@ import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceRegistry;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.cdp.codpattern.config.storage.StorageFiles;
-import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.map.BaseMap;
@@ -93,7 +92,10 @@ final class MapMutationEngine {
                     if (target != null) {
                         var definition = provider.captureDefinition(original).deepCopy();
                         var renamed = MapDefinitionCodec.withName(definition, target.mapName());
-                        registration.validateMap().accept(renamed.deepCopy());
+                        var previous = registration.readDefinition(Files.readString(source.resolve("map.json")));
+                        var disk = MapDefinitionCodec.withName(
+                                registration.prepareDefinition(room.mapName(), previous, definition), target.mapName());
+                        registration.validateMap().accept(disk.deepCopy());
                         operation = journal.prepareRename(room.gameType(), room.mapName(), target.mapName(),
                                 entries.stream().filter(Files::isRegularFile).map(p -> source.relativize(p).toString()).toList(),
                                 original.getMapTeams().createdScoreboardTeamNames());
@@ -104,7 +106,7 @@ final class MapMutationEngine {
                             if (Files.isDirectory(entry)) Files.createDirectory(output);
                             else Files.copy(entry, output);
                         }
-                        StorageFiles.write(destination.resolve("map.json"), renamed.toString());
+                        StorageFiles.write(destination.resolve("map.json"), disk.toString());
                         var prepared = operation;
                         try (var tracking = MapMutationResources.track(name -> journal.recordProvisionalTeam(prepared, name))) {
                             replacement = provider.createRenamed(original.getServerLevel(), definition, target.mapName());
@@ -114,9 +116,8 @@ final class MapMutationEngine {
                             throw new IllegalStateException("Replacement identity mismatch");
                         requireDefinition(room, target, "replacement", renamed, provider.captureDefinition(replacement));
                         provider.save(replacement, core.getFPSMDataManager());
-                        var persisted = JsonParser.parseString(Files.readString(destination.resolve("map.json"))).getAsJsonObject();
-                        requireDefinition(room, target, "saved", renamed, persisted);
-                        registration.validateMap().accept(persisted.deepCopy());
+                        var persisted = registration.readDefinition(Files.readString(destination.resolve("map.json")));
+                        requireDefinition(room, target, "saved", disk, persisted);
                         verifyRules(source, destination, entries);
                         if (!Objects.equals(revision, MapManagementService.revision(server, room)))
                             throw new IllegalStateException("Source changed during replacement preparation");

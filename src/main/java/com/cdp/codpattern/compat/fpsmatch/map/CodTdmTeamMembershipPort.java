@@ -38,7 +38,7 @@ interface CodTdmTeamMembershipPort {
 
     Map<UUID, Integer> disconnectedGraceTimers();
 
-    void removePlayerById(UUID playerId);
+    boolean expireDisconnectedMember(UUID playerId);
 
     boolean hasTeam(String teamName);
 

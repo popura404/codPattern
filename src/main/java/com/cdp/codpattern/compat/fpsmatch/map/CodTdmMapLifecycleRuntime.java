@@ -98,10 +98,10 @@ final record CodTdmMapLifecycleRuntime(
     }
 
     void handleReconnect(ServerPlayer player) {
-        teamMembershipCoordinator.handleReconnect(player);
+        boolean participant = teamMembershipCoordinator.handleReconnect(player);
         TdmGamePhase phase = phaseSupplier.get();
-        if (phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING) {
-            respawnRuntime.respawnPlayerNow(player);
+        if (participant && (phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING)) {
+            respawnRuntime.respawnOnReconnect(player);
         }
         clientSyncCoordinator.syncToClient();
     }

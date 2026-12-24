@@ -13,6 +13,8 @@ public final class PlayerRecoveryRecord {
     public boolean armed;
     public boolean recovered;
     public boolean recoveryPending;
+    /** Grace expired during an active match. Older ledgers default to ordinary room recovery. */
+    public boolean offlineDeparture;
     public boolean leavingForTransfer;
     public boolean noPhysics;
     public boolean noGravity;

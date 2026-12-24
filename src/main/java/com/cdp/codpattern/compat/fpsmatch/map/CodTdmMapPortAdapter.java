@@ -1,5 +1,6 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.service.TeamPlayerSnapshotService;
 import net.minecraft.server.level.ServerLevel;
@@ -49,8 +50,15 @@ record CodTdmMapPortAdapter(CodTdmMap map)
     }
 
     @Override
-    public void removePlayerById(UUID playerId) {
+    public boolean expireDisconnectedMember(UUID playerId) {
+        var server = serverLevel().getServer();
+        var recovery = RoomTerminationService.get(server);
+        if (!recovery.prepareOfflineDeparture(map, playerId)) return false;
         map.getMapTeams().removePlayer(playerId);
+        // Login can overlap a retry after a failed ledger write.
+        var player = server.getPlayerList().getPlayer(playerId);
+        if (player != null) recovery.recoverOnLogin(player);
+        return true;
     }
 
     @Override

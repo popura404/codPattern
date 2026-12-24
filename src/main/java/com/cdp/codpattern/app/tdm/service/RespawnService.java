@@ -4,7 +4,6 @@ import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.network.match.DeathCamPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 
 import java.util.Iterator;
@@ -39,8 +38,8 @@ public final class RespawnService {
 
             if (newTime <= 0) {
                 UUID playerId = entry.getKey();
-                Player player = serverLevel.getPlayerByUUID(playerId);
-                if (player instanceof ServerPlayer serverPlayer) {
+                ServerPlayer serverPlayer = serverLevel.getServer().getPlayerList().getPlayer(playerId);
+                if (serverPlayer != null) {
                     if (respawnAction.test(serverPlayer)) {
                         iterator.remove();
                     } else {

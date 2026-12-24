@@ -2,7 +2,6 @@ package com.phasetranscrystal.fpsmatch.core.data.save;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonParser;
 import com.cdp.codpattern.config.storage.*;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.server.ServerLifecycleHooks;
@@ -10,7 +9,6 @@ import com.mojang.logging.LogUtils;
 import java.nio.file.Path;
 import com.google.gson.reflect.TypeToken;
 import com.mojang.datafixers.util.Pair;
-import net.minecraftforge.fml.loading.FMLLoader;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -21,6 +19,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 public class FPSMDataManager {
+    private static final Gson MAP_JSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
     public enum DeleteStatus {
         DELETED,
         NOT_FOUND,
@@ -28,7 +27,24 @@ public class FPSMDataManager {
     }
 
     private final Map<Class<?>, Pair<String, ISavePort<?>>> registry = new HashMap<>();
-    private final List<Consumer<FPSMDataManager>> writeActions = new ArrayList<>();
+    private record WriteAction(String name, Path path, boolean mapMode, Consumer<FPSMDataManager> handler) {}
+    public record SaveFailure(String mode, String map, Path path, String step, RuntimeException cause) {}
+    public record SaveReport(int savedMaps, int completedCallbacks, int blockedModes, List<SaveFailure> failures) {
+        public SaveReport { failures = List.copyOf(failures); }
+    }
+
+    private static final class Batch {
+        final List<SaveFailure> failures = new ArrayList<>();
+        int savedMaps;
+
+        void fail(String mode, String map, Path path, String step, RuntimeException failure) {
+            failures.add(new SaveFailure(mode, map, path, step, failure));
+            LogUtils.getLogger().error("Save failed mode={} map={} path={} step={}", mode, map, path, step, failure);
+        }
+    }
+
+    private final List<WriteAction> writeActions = new ArrayList<>();
+    private Batch batch;
     private final File levelData;
     private File globalData;
     private final File legacyRoot;
@@ -57,19 +73,18 @@ public class FPSMDataManager {
         storage.migration().register(registration);
         registry.put(clazz, Pair.of(registration.directory(), holder));
         mapTypes.put(clazz, registration.mode());
-        writeActions.add(manager -> {
-            if (!storage.blocked(registration.mode())) holder.writeHandler().accept(manager);
-        });
+        writeActions.add(new WriteAction(registration.mode(), storage.paths().mode(registration.directory()),
+                true, holder.writeHandler()));
     }
 
     public <T> void registerData(Class<T> clazz, String folderName, SaveHolder<T> saveHolder) {
         String fixedFolderName = fixName(folderName);
         registry.put(clazz, Pair.of(fixedFolderName, saveHolder));
-        writeActions.add(saveHolder.writeHandler());
         File dataFolder = directory(fixedFolderName, saveHolder);
         if (!dataFolder.exists() && !dataFolder.mkdirs()) {
             throw new RuntimeException("Failed to create data folder " + dataFolder);
         }
+        writeActions.add(new WriteAction(fixedFolderName, dataFolder.toPath(), false, saveHolder.writeHandler()));
     }
 
     public <T> void saveData(T data, String fileName, boolean overwrite) {
@@ -84,15 +99,26 @@ public class FPSMDataManager {
             if (storage.migration().blocksMap(mode, fileName)) throw new IllegalStateException("Map requires migration: " + fileName);
             Path file = storage.paths().map(pair.getFirst(), fileName).resolve("map.json");
             try {
+                StorageFiles.checkPath(file);
+                var registration = storage.migration().registration(mode);
+                String before = Files.notExists(file) ? null : Files.readString(file);
+                var previous = before == null ? null : registration.readDefinition(before);
                 T value = data;
-                var encoded = savePort.encodeToJson(data).getAsJsonObject();
-                if (!fileName.equals(encoded.get("mapName").getAsString())) throw new IllegalArgumentException("Map filename/identity mismatch");
-                if (Files.exists(file)) {
-                    StorageFiles.checkPath(file);
-                    T old = savePort.decodeFromJson(JsonParser.parseString(Files.readString(file)));
+                if (previous != null && (!overwrite || !(registration.validateMap() instanceof MapStorageRegistration.DefinitionPolicy))) {
+                    T old = savePort.decodeFromJson(previous.deepCopy());
                     if (!overwrite) value = savePort.mergeHandler(old, data);
                 }
-                StorageFiles.write(file, new GsonBuilder().setPrettyPrinting().create().toJson(savePort.encodeToJson(value)));
+                var definition = registration.prepareDefinition(fileName, previous, savePort.encodeToJson(value).getAsJsonObject());
+                String after = MAP_JSON.toJson(definition);
+                if (before == null) {
+                    StorageFiles.create(file, after);
+                } else if (!after.equals(before)) {
+                    StorageFiles.checkPath(file);
+                    if (!before.equals(Files.readString(file))) {
+                        throw new IllegalStateException("Map changed during save: " + file);
+                    }
+                    StorageFiles.write(file, after);
+                }
             } catch (Exception e) { throw new IllegalStateException("Failed to save map " + file, e); }
             return;
         }
@@ -135,8 +161,49 @@ public class FPSMDataManager {
     }
 
     public void saveData() {
-        for (Consumer<FPSMDataManager> action : writeActions) {
-            action.accept(this);
+        saveAll();
+    }
+
+    /** Per-map fault boundary for bulk handlers only. Editor and mutation saves still throw. */
+    public void saveMapInBatch(String mode, String name, Runnable write) {
+        if (batch == null) {
+            write.run();
+            return;
+        }
+        Path file = storage.paths().root();
+        try {
+            String directory = storage.migration().registration(mode).directory();
+            file = storage.paths().map(directory, name).resolve("map.json");
+            write.run();
+            batch.savedMaps++;
+        } catch (RuntimeException failure) {
+            batch.fail(mode, name, file, "save-map", failure);
+        }
+    }
+
+    public SaveReport saveAll() {
+        if (batch != null) throw new IllegalStateException("Recursive bulk save");
+        batch = new Batch();
+        int completed = 0;
+        int blocked = 0;
+        try {
+            for (WriteAction action : List.copyOf(writeActions)) {
+                try {
+                    if (action.mapMode() && storage.blocked(action.name())) {
+                        blocked++;
+                        continue;
+                    }
+                    action.handler().accept(this);
+                    completed++;
+                } catch (RuntimeException failure) {
+                    batch.fail(action.name(), "*", action.path(), "write-callback", failure);
+                }
+            }
+            LogUtils.getLogger().info("Bulk save: savedMaps={} completedCallbacks={} blockedModes={} failures={}",
+                    batch.savedMaps, completed, blocked, batch.failures.size());
+            return new SaveReport(batch.savedMaps, completed, blocked, batch.failures);
+        } finally {
+            batch = null;
         }
     }
 
@@ -164,7 +231,7 @@ public class FPSMDataManager {
                     if (!folder.getFileName().toString().startsWith("m-") || !Files.isRegularFile(file)) continue;
                     try {
                         StorageFiles.checkPath(file);
-                        var json = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+                        var json = storage.migration().registration(mode).readDefinition(Files.readString(file));
                         String name = json.get("mapName").getAsString();
                         if (!storage.paths().map(directory, name).equals(folder)) throw new IllegalStateException("Map directory/name mismatch");
                         if (storage.migration().blocksMap(mode, name)) throw new IllegalStateException("Legacy rules or incomplete migration");
@@ -190,13 +257,11 @@ public class FPSMDataManager {
     private static File resolveGlobalData(File root) {
         File configFile = new File(root, "config.json");
         try {
-            if (!configFile.exists()) {
-                if (!root.exists() && !root.mkdirs()) {
-                    throw new RuntimeException("Failed to create " + root);
-                }
+            StorageFiles.checkPath(configFile.toPath());
+            if (Files.notExists(configFile.toPath())) {
                 File defaultGlobal = new File(root, "global");
                 Map<String, String> config = Map.of("globalDataPath", defaultGlobal.getCanonicalPath());
-                Files.writeString(configFile.toPath(), new Gson().toJson(config));
+                StorageFiles.create(configFile.toPath(), new Gson().toJson(config));
                 return defaultGlobal;
             }
             Map<String, String> config = new Gson().fromJson(
@@ -209,8 +274,8 @@ public class FPSMDataManager {
                 throw new RuntimeException("Missing globalDataPath");
             }
             return new File(dataPath);
-        } catch (Exception ignored) {
-            return new File(root, "global");
+        } catch (Exception failure) {
+            throw new IllegalStateException("Cannot load global data location from " + configFile, failure);
         }
     }
 }

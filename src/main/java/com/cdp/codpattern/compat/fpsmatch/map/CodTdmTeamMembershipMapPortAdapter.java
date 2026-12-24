@@ -29,7 +29,7 @@ final record CodTdmTeamMembershipMapPortAdapter(
         BiConsumer<UUID, Integer> markDisconnectedAction,
         Consumer<UUID> clearDisconnectedAction,
         Supplier<Map<UUID, Integer>> disconnectedGraceTimersSupplier,
-        Consumer<UUID> removePlayerByIdAction,
+        Predicate<UUID> expireDisconnectedMemberAction,
         Predicate<String> teamExistsChecker,
         Predicate<String> teamFullChecker,
         Function<ServerPlayer, Optional<String>> teamNameByPlayerResolver,
@@ -115,8 +115,8 @@ final record CodTdmTeamMembershipMapPortAdapter(
     }
 
     @Override
-    public void removePlayerById(UUID playerId) {
-        removePlayerByIdAction.accept(playerId);
+    public boolean expireDisconnectedMember(UUID playerId) {
+        return expireDisconnectedMemberAction.test(playerId);
     }
 
     @Override

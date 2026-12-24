@@ -1,5 +1,6 @@
 package com.cdp.codpattern.config.backpack;
 
+import com.cdp.codpattern.config.storage.StorageFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
@@ -43,6 +44,12 @@ public final class BackpackConfigRepository {
     private BackpackConfigRepository() {
     }
 
+    public static void clear() {
+        serverConfig = null;
+        serverConfigPath = null;
+        loadFailure = null;
+    }
+
     public static BackpackConfig loadOrCreate(Path path) {
         try {
             BackpackConfig loaded = readOrCreate(path);
@@ -62,10 +69,11 @@ public final class BackpackConfigRepository {
     private static BackpackConfig readOrCreate(Path path) {
         String json;
         try {
+            StorageFiles.checkPath(path);
             json = Files.readString(path);
         } catch (NoSuchFileException missing) {
             BackpackConfig created = new BackpackConfig();
-            write(path, created);
+            write(path, created, true);
             return created;
         } catch (IOException | SecurityException failure) {
             throw failure(Operation.READ, path, failure);
@@ -205,19 +213,15 @@ public final class BackpackConfigRepository {
                     new IllegalStateException("Backpack configuration has not been loaded"));
         }
         serverConfig.changes.pending = true;
-        write(serverConfigPath, serverConfig);
+        write(serverConfigPath, serverConfig, false);
         serverConfig.changes.pending = false;
     }
 
-    private static void write(Path path, BackpackConfig config) {
+    private static void write(Path path, BackpackConfig config, boolean create) {
         try {
-            // Serialize before opening the destination so encoding failures cannot truncate it.
             String json = GSON.toJson(config);
-            Path parent = path.toAbsolutePath().getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            Files.writeString(path, json);
+            if (create) StorageFiles.create(path, json);
+            else StorageFiles.write(path, json);
         } catch (IOException | RuntimeException failure) {
             throw failure(Operation.WRITE, path, failure);
         }

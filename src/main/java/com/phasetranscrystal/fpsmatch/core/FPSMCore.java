@@ -297,13 +297,21 @@ public class FPSMCore {
 
     @SubscribeEvent
     public static void onServerStoppingEvent(ServerStoppingEvent event) {
-        if (!initialized()) {
-            return;
+        FPSMCore core = INSTANCE;
+        try {
+            if (core == null) return;
+            var report = core.fpsmDataManager.saveAll();
+            if (!report.failures().isEmpty()) {
+                com.mojang.logging.LogUtils.getLogger().error("Server stopped with {} failed saves. "
+                        + "Check the paths above before editing affected maps.", report.failures().size());
+            }
+        } finally {
+            if (core != null) {
+                core.games.clear();
+                core.registry.clear();
+                INSTANCE = null;
+            }
+            com.cdp.codpattern.config.storage.ServerMapStorage.close(event.getServer());
         }
-        INSTANCE.fpsmDataManager.saveData();
-        INSTANCE.games.clear();
-        INSTANCE.registry.clear();
-        INSTANCE = null;
-        com.cdp.codpattern.config.storage.ServerMapStorage.close(event.getServer());
     }
 }

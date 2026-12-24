@@ -19,18 +19,81 @@ public final class StorageFiles {
     }
 
     public static void write(Path target, String text) throws IOException {
+        write(target, text, true, Files::move);
+    }
+
+    /** ATOMIC_MOVE may replace an existing file even without REPLACE_EXISTING. */
+    public static void create(Path target, String text) throws IOException {
+        write(target, text, false, Files::move);
+    }
+
+    @FunctionalInterface
+    interface Move {
+        void move(Path source, Path target, CopyOption... options) throws IOException;
+    }
+
+    static void write(Path target, String text, boolean replace, Move move) throws IOException {
+        target = target.toAbsolutePath().normalize();
         checkPath(target);
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            if (!replace) throw new FileAlreadyExistsException(target.toString());
+            if (!Files.isRegularFile(target)) throw new AccessDeniedException(target.toString());
+            // A rename needs only directory permissions on some providers. Preserve the original
+            // write permission check without truncating, even where isWritable is inconclusive.
+            try (var ignored = Files.newByteChannel(target, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                // No writes to the original.
+            }
+        }
         Files.createDirectories(target.getParent());
         Path temp = Files.createTempFile(target.getParent(), ".write-", ".tmp");
         try {
             Files.writeString(temp, text);
+            checkPath(target);
+            if (!replace) {
+                move.move(temp, target);
+                return;
+            }
             try {
-                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                move.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                replaceWithBackup(temp, target, move);
             }
         } finally {
             Files.deleteIfExists(temp);
+        }
+    }
+
+    /** Non-atomic replacement may remove its destination before failing. Keep a verified rollback copy. */
+    private static void replaceWithBackup(Path temp, Path target, Move move) throws IOException {
+        String expected = digest(temp);
+        String previous = Files.notExists(target) ? null : digest(target);
+        Path backup = previous == null ? null : Files.createTempFile(target.getParent(), ".rollback-", ".bak");
+        boolean retainBackup = false;
+        try {
+            if (backup != null) {
+                Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING);
+                if (!previous.equals(digest(backup))) throw new IOException("Invalid rollback copy for " + target);
+            }
+            try {
+                move.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                if (!expected.equals(digest(target))) throw new IOException("Replacement verification failed for " + target);
+            } catch (IOException | RuntimeException failure) {
+                if (backup != null) {
+                    try {
+                        checkPath(target);
+                        if (!Files.isRegularFile(target) || !previous.equals(digest(target))) {
+                            Files.copy(backup, target, StandardCopyOption.REPLACE_EXISTING);
+                            if (!previous.equals(digest(target))) throw new IOException("Rollback verification failed");
+                        }
+                    } catch (IOException | RuntimeException restoreFailure) {
+                        retainBackup = true;
+                        failure.addSuppressed(new IOException("Recover original from " + backup, restoreFailure));
+                    }
+                }
+                throw failure;
+            }
+        } finally {
+            if (backup != null && !retainBackup) Files.deleteIfExists(backup);
         }
     }
 

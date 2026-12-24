@@ -46,8 +46,12 @@ public final class RoomTerminationService {
     private final Map<String, String> lastDiagnostic = new HashMap<>();
 
     private RoomTerminationService(MinecraftServer server) {
+        this(server, new RoomRecoveryStore(server.getWorldPath(LevelResource.ROOT).resolve("data/codpattern/room-recovery.json")));
+    }
+
+    RoomTerminationService(MinecraftServer server, RoomRecoveryStore store) {
         this.server = server;
-        store = new RoomRecoveryStore(server.getWorldPath(LevelResource.ROOT).resolve("data/codpattern/room-recovery.json"));
+        this.store = store;
         RoomRecoveryStore.Data loaded;
         try { loaded = store.read(); }
         catch (Exception failure) {
@@ -177,7 +181,7 @@ public final class RoomTerminationService {
 
     public boolean ownsRecovery(UUID player) {
         var record = data.players.get(player);
-        return record != null && record.armed && record.recoveryPending;
+        return record != null && record.armed && record.recoveryPending && !record.recovered;
     }
     public boolean playerPending(UUID player) {
         var record = data.players.get(player);
@@ -187,6 +191,38 @@ public final class RoomTerminationService {
         return !com.cdp.codpattern.app.match.management.MapDeletionCoordinator.get(server).blocks(room)
                 && !com.cdp.codpattern.config.storage.ServerMapStorage.get(server).managementUnavailable(room.gameType())
                 && !blocked(room) && !playerPending(player);
+    }
+
+    /** A reconnect or scheduled respawn belongs to this live registration and attempt only. */
+    public boolean activeMember(BaseMap map, UUID player) {
+        thread();
+        var record = data.players.get(player);
+        RoomId room = id(map);
+        return map.getServerLevel().getServer() == server && record != null && record.armed
+                && !record.recovered && !record.recoveryPending && room.encode().equals(record.room)
+                && valid(room, record.generation) && resolve(room) == map;
+    }
+
+    /** Keep the slot until the departure has a durable owner. Retrying a failed write cannot re-arm another match. */
+    public boolean prepareOfflineDeparture(BaseMap map, UUID player) {
+        thread();
+        var record = data.players.get(player);
+        RoomId room = id(map);
+        if (map.getServerLevel().getServer() != server || resolve(room) != map || record == null
+                || !record.armed || record.recovered || !room.encode().equals(record.room)
+                || !valid(room, record.generation) || (record.recoveryPending && !record.offlineDeparture)) {
+            LogUtils.getLogger().warn("Cannot confirm disconnected member {} in {}", player, room);
+            return false;
+        }
+        record.recoveryPending = true;
+        record.offlineDeparture = true;
+        try {
+            save();
+            return true;
+        } catch (Exception failure) {
+            LogUtils.getLogger().error("Cannot save disconnected member {} in {}. Retaining seat for retry", player, room, failure);
+            return false;
+        }
     }
     public boolean executing(RoomId room) { return state(room).executing; }
 
@@ -259,7 +295,7 @@ public final class RoomTerminationService {
         thread();
         if (!canJoin(room, player.getUUID())) throw new IllegalStateException("Player or room recovery pending");
         var old = data.players.get(player.getUUID());
-        if (old != null && old.room.equals(room.encode()) && !old.recovered) return;
+        if (old != null && old.room.equals(room.encode()) && !old.recovered && valid(room, old.generation)) return;
         if (old != null && old.armed && !old.recovered) throw new IllegalStateException("Conflicting player ownership");
         var state = state(room);
         if (state.complete) {
@@ -589,20 +625,34 @@ public final class RoomTerminationService {
         } catch (Exception | LinkageError failure) { record.failures.put("player", failure.toString()); }
         finally {
             recovering.remove(record.player);
-            int delay = record.recovered ? 100 : Math.min(1200, playerRetryDelay.getOrDefault(record.player, 50) * 2);
-            playerRetryDelay.put(record.player, delay);
-            playerRetryAfter.put(record.player, ticks + delay);
+            if (record.recovered) {
+                playerRetryAfter.remove(record.player);
+                playerRetryDelay.remove(record.player);
+            } else {
+                int delay = Math.min(1200, playerRetryDelay.getOrDefault(record.player, 50) * 2);
+                playerRetryDelay.put(record.player, delay);
+                playerRetryAfter.put(record.player, ticks + delay);
+            }
         }
     }
     public boolean recoverOnLogin(ServerPlayer player) {
         thread();
-        if (!playerPending(player.getUUID())) return false;
+        if (player.server != server || !playerPending(player.getUUID())) return false;
         var record = data.players.get(player.getUUID());
+        if (recovering.contains(record.player)) return true; // vanilla respawn can synchronously re-enter
+        if (record.offlineDeparture) {
+            RoomId room = RoomId.decode(record.room);
+            BaseMap map = resolve(room);
+            // A failed expiry checkpoint retains the slot until its retry releases it.
+            if (map != null && valid(room, record.generation) && map.hasRegisteredMember(player)) return true;
+        }
         recoverPlayer(record, player);
         try { save(); } catch (Exception failure) { record.recovered = false; LogUtils.getLogger().error("Recovery save failed", failure); }
         return true;
     }
     public void leave(ServerPlayer player) {
+        thread();
+        if (player.server != server) throw new IllegalArgumentException("Player belongs to another server");
         var record = data.players.get(player.getUUID());
         if (record == null) return;
         if (record.armed && !record.recovered) {
@@ -614,7 +664,11 @@ public final class RoomTerminationService {
             if (!record.recovered) throw new IllegalStateException("Player recovery incomplete: " + record.failures);
         }
         data.players.remove(player.getUUID());
-        checkpoint();
+        try { checkpoint(); }
+        catch (RuntimeException failure) {
+            data.players.put(player.getUUID(), record);
+            throw failure;
+        }
     }
     private String message(ForceEndCoordinator.Report report) {
         return switch (report.outcome()) {

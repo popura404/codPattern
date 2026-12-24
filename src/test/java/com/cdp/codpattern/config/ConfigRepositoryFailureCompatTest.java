@@ -5,8 +5,13 @@ import com.cdp.codpattern.config.backpack.BackpackConfigRepository;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfigRepository;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.phasetranscrystal.fpsmatch.core.data.save.SaveHolder;
 
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -43,6 +48,10 @@ public final class ConfigRepositoryFailureCompatTest {
             verifyBackpackWriteFailureReachesCaller(root.resolve("backpack-write.json"));
             verifyAddBackpackWriteFailureRollsBack(root.resolve("backpack-add.json"));
             verifyFilterWriteFailureDoesNotPublish(root.resolve("filter-write.json"));
+            verifyFailedFirstEncoding(root);
+            verifyReplacement(root.resolve("replaced.json"));
+            com.cdp.codpattern.config.storage.StorageFilesCompatTest.verify(root.resolve("atomic"));
+            com.cdp.codpattern.config.tdm.TdmConfigSaveCompatTest.verify(root.resolve("rules"));
             System.out.println("PASS configuration repository read, parse, write failure propagation and recovery");
         } finally {
             for (Map.Entry<Field, Object> entry : state.entrySet()) {
@@ -54,6 +63,61 @@ public final class ConfigRepositoryFailureCompatTest {
                 }
             }
         }
+    }
+
+    private static void verifyFailedFirstEncoding(Path root) throws Exception {
+        Codec<String> broken = Codec.STRING.flatXmap(DataResult::success,
+                value -> DataResult.error(() -> "injected encoding failure"));
+        var holder = new SaveHolder.Builder<>(broken).build();
+        try {
+            holder.createNewDataFile(root.toFile(), "failed", "value");
+            throw new AssertionError("encoding failure must propagate");
+        } catch (RuntimeException expected) {
+            require(!Files.exists(root.resolve("failed.json")), "failed encoding left an empty save file");
+        }
+        var working = new SaveHolder.Builder<>(Codec.STRING).build();
+        require(working.createNewDataFile(root.toFile(), "failed", "first")
+                        && !working.createNewDataFile(root.toFile(), "failed", "second")
+                        && "first".equals(working.readSpecificFile(root.toFile(), "failed")),
+                "first write must be retryable and must not replace an existing file");
+    }
+
+    private static void verifyReplacement(Path file) throws Exception {
+        // Unix leaves open readers on the old inode. Windows can deny replacement until readers close.
+        Files.writeString(file, BACKPACK_JSON);
+        boolean retry = false;
+        try (var original = Files.newInputStream(file)) {
+            var config = BackpackConfigRepository.loadOrCreate(file);
+            config.getPlayerData().get("saved-player").getBackpacks_MAP().get(1).setName("replacement");
+            try {
+                BackpackConfigRepository.save();
+            } catch (BackpackConfigRepository.RepositoryException failure) {
+                if (!(failure.getCause() instanceof AccessDeniedException)
+                        || failure.getOperation() != BackpackConfigRepository.Operation.WRITE) throw failure;
+                require(Files.readString(file).equals(BACKPACK_JSON), "denied replacement lost the original");
+                retry = true;
+            }
+            require(new String(original.readAllBytes(), StandardCharsets.UTF_8).equals(BACKPACK_JSON),
+                    "a backpack save must not truncate the original file");
+        }
+        if (retry) BackpackConfigRepository.save();
+        require(Files.readString(file).contains("replacement"), "backpack retry failed");
+        Files.writeString(file, "{}");
+        retry = false;
+        try (var original = Files.newInputStream(file)) {
+            try {
+                WeaponFilterConfigRepository.loadOrCreate(file);
+            } catch (WeaponFilterConfigRepository.RepositoryException failure) {
+                if (!(failure.getCause() instanceof AccessDeniedException)
+                        || failure.getOperation() != WeaponFilterConfigRepository.Operation.WRITE) throw failure;
+                require(Files.readString(file).equals("{}"), "denied normalization lost the original");
+                retry = true;
+            }
+            require(new String(original.readAllBytes(), StandardCharsets.UTF_8).equals("{}"),
+                    "filter normalization must not truncate the original file");
+        }
+        if (retry) WeaponFilterConfigRepository.loadOrCreate(file);
+        require(!Files.readString(file).equals("{}"), "normalization retry failed");
     }
 
     private static void verifyBackpackRoundTrip(Path path) throws Exception {

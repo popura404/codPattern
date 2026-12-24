@@ -19,6 +19,7 @@ final class CodTdmRespawnRuntime {
 
     private final CodTdmPlayerRuntimeState playerState;
     private final Supplier<ServerLevel> serverLevelSupplier;
+    private final Predicate<ServerPlayer> canRespawn;
     private final Predicate<ServerPlayer> teleportPlayerToRespawnAction;
     private final java.util.function.Consumer<ServerPlayer> givePlayerKitsAction;
     private final Supplier<Integer> respawnRetryTicksSupplier;
@@ -27,6 +28,7 @@ final class CodTdmRespawnRuntime {
     CodTdmRespawnRuntime(
             CodTdmPlayerRuntimeState playerState,
             Supplier<ServerLevel> serverLevelSupplier,
+            Predicate<ServerPlayer> canRespawn,
             Predicate<ServerPlayer> teleportPlayerToRespawnAction,
             java.util.function.Consumer<ServerPlayer> givePlayerKitsAction,
             Supplier<Integer> respawnRetryTicksSupplier,
@@ -34,6 +36,7 @@ final class CodTdmRespawnRuntime {
     ) {
         this.playerState = playerState;
         this.serverLevelSupplier = serverLevelSupplier;
+        this.canRespawn = canRespawn;
         this.teleportPlayerToRespawnAction = teleportPlayerToRespawnAction;
         this.givePlayerKitsAction = givePlayerKitsAction;
         this.respawnRetryTicksSupplier = respawnRetryTicksSupplier;
@@ -78,7 +81,19 @@ final class CodTdmRespawnRuntime {
         return respawnPlayer(player);
     }
 
+    void respawnOnReconnect(ServerPlayer player) {
+        if (respawnPlayer(player)) return;
+        // The immediate attempt already counted. Do not use scheduleRespawn, which starts a new death cycle.
+        int delay = Math.max(1, respawnRetryTicksSupplier.get());
+        RespawnService.scheduleRespawn(playerState.respawnTimers(), player, delay);
+        notifyRespawnRetry(player, delay);
+    }
+
     private boolean respawnPlayer(ServerPlayer player) {
+        if (!canRespawn.test(player)) {
+            playerState.clearRespawnRetryCount(player.getUUID());
+            return true;
+        }
         CombatRegenService.clearPlayerCooldown(playerState.combatRegenCooldowns(), player.getUUID());
         boolean respawned = RespawnService.respawnPlayer(
                 player,

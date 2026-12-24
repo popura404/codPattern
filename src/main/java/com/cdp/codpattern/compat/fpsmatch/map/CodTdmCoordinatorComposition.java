@@ -43,7 +43,7 @@ final class CodTdmCoordinatorComposition {
 
         void joinTeam(String teamName, ServerPlayer player);
 
-        void removePlayerById(UUID playerId);
+        boolean expireDisconnectedMember(UUID playerId);
 
         String gameType();
 
@@ -109,7 +109,7 @@ final class CodTdmCoordinatorComposition {
                         playerState::markDisconnected,
                         playerState::clearDisconnected,
                         playerState::disconnectedGraceTimers,
-                        mapPort::removePlayerById,
+                        mapPort::expireDisconnectedMember,
                         mapPort::hasTeam,
                         mapPort::isTeamFull,
                         mapPort::findTeamNameByPlayer,

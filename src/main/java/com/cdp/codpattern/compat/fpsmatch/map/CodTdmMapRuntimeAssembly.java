@@ -1,5 +1,6 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
 import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.app.tdm.port.CodTdmActionPort;
@@ -39,6 +40,8 @@ final class CodTdmMapRuntimeAssembly {
         CodTdmRespawnRuntime respawnRuntime = new CodTdmRespawnRuntime(
                 playerState,
                 map::getServerLevel,
+                player -> map.checkGameHasPlayer(player)
+                        && RoomTerminationService.get(player.server).activeMember(map, player.getUUID()),
                 map::teleportPlayerToReSpawnPoint,
                 map::givePlayerKits,
                 () -> Math.max(1, policy.configuration().respawnDelayTicks()),

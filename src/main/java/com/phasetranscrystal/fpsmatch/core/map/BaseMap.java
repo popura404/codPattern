@@ -6,7 +6,6 @@ import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.tdm.service.WarmupMovementLockService;
 import com.cdp.codpattern.compat.fpsmatch.RoomTickDispatch;
-import com.cdp.codpattern.compat.fpsmatch.map.RoomRespawnStateRegistry;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
@@ -165,7 +164,6 @@ public abstract class BaseMap {
                 com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this));
         player.setGameMode(GameType.ADVENTURE);
         WarmupMovementLockService.unlock(player);
-        RoomRespawnStateRegistry.restore(player);
     }
 
     public void onPlayerLoggedOut(ServerPlayer player) {
@@ -225,7 +223,7 @@ public abstract class BaseMap {
                             }
                             continue;
                         }
-                        RoomRespawnStateRegistry.captureIfAbsent(player);
+                        // Admission already captured the original spawn in the save-local recovery record.
                         player.setRespawnPosition(currentPoint.getDimension(), currentPoint.getPosition(),
                                 currentPoint.getYaw(), true, false);
                         team.markSpawnUsed(player.getUUID(), currentPoint);
