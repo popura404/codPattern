@@ -39,6 +39,7 @@ final class CodTdmClientSyncCoordinator {
     private final Supplier<String> forcedWinnerSupplier;
     private final RoomRosterSyncCoordinator<ServerPlayer> rosterCoordinator;
     private Map<String, List<PlayerInfo>> settlementRoster;
+    private boolean emptyWaitingRoom;
 
     CodTdmClientSyncCoordinator(
             CodTdmClientSyncPort port,
@@ -65,6 +66,7 @@ final class CodTdmClientSyncCoordinator {
 
     void syncToClient() {
         TdmGamePhase phase = phaseSupplier.get();
+        if (skipEmptyWaitingRoom(phase)) return;
         int phaseTimer = phaseTimerSupplier.getAsInt();
         int gameTimeTicks = gameTimeTicksSupplier.getAsInt();
         Map<String, Integer> teamScores = teamScoresSupplier.get();
@@ -111,10 +113,27 @@ final class CodTdmClientSyncCoordinator {
     }
 
     void tick() {
+        if (skipEmptyWaitingRoom(phaseSupplier.get())) return;
         rosterCoordinator.synchronize(true, currentRecipients());
     }
 
+    // This guard covers presentation only. Phase logic, votes and delayed work still run in the map tick.
+    private boolean skipEmptyWaitingRoom(TdmGamePhase phase) {
+        if (phase != TdmGamePhase.WAITING || port.hasMembers()) {
+            emptyWaitingRoom = false;
+            return false;
+        }
+        if (!emptyWaitingRoom) {
+            settlementRoster = null;
+            rosterCoordinator.clearAudience();
+            CodTdmRoomManager.getInstance().markRoomListDirty();
+            emptyWaitingRoom = true;
+        }
+        return true;
+    }
+
     void requestRosterResync(ServerPlayer player) {
+        if (skipEmptyWaitingRoom(phaseSupplier.get())) return;
         rosterCoordinator.requestResync(player);
     }
 

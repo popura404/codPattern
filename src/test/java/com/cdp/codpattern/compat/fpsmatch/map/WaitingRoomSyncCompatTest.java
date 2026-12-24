@@ -1,0 +1,56 @@
+package com.cdp.codpattern.compat.fpsmatch.map;
+
+import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
+import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.List;
+import java.util.Map;
+
+/** Counts both built-in sync entry points without replacing the production roster coordinator. */
+public final class WaitingRoomSyncCompatTest {
+    private static final class Port implements CodTdmClientSyncPort {
+        boolean occupied;
+        TdmGamePhase phase = TdmGamePhase.WAITING;
+        int rosters, audiences, scores, keys;
+
+        public boolean hasMembers() { return occupied; }
+        public String roomKey() { keys++; return "frontline|test"; }
+        public Map<String, List<PlayerInfo>> getTeamPlayers(boolean includeOffline) {
+            rosters++;
+            return Map.of("a", List.of());
+        }
+        public List<ServerPlayer> getJoinedPlayers() { audiences++; return List.of(); }
+        public List<ServerPlayer> getSpectatorPlayers() { audiences++; return List.of(); }
+        Map<String, Integer> scores() { scores++; return Map.of("a", 0); }
+    }
+
+    private static void publish(CodTdmClientSyncCoordinator sync, int ticks) {
+        for (int i = 0; i < ticks; i++) {
+            sync.tick();
+            sync.syncToClient();
+        }
+    }
+
+    public static void main(String[] args) {
+        var port = new Port();
+        var sync = new CodTdmClientSyncCoordinator(port, () -> port.phase, () -> 0, () -> 0,
+                port::scores, () -> "");
+        publish(sync, 200);
+        int empty = port.rosters, audiences = port.audiences, scores = port.scores, keys = port.keys;
+        port.occupied = true; // Retained roster member, no live connection.
+        publish(sync, 200);
+        int occupied = port.rosters - empty;
+        System.out.printf("Waiting room, 200 tick+sync pairs: empty rosters=%d audience reads=%d scores=%d room keys=%d retained rosters=%d%n",
+                empty, audiences, scores, keys, occupied);
+        if (empty != 0 || audiences != 0 || scores != 0 || keys != 0 || occupied == 0)
+            throw new AssertionError("Waiting room work did not follow actual membership");
+        port.occupied = false;
+        publish(sync, 200);
+        if (port.rosters != occupied) throw new AssertionError("empty after final departure");
+        port.phase = TdmGamePhase.COUNTDOWN;
+        publish(sync, 1);
+        if (port.rosters == occupied) throw new AssertionError("countdown must remain active");
+        System.out.println("PASS waiting room synchronization");
+    }
+}

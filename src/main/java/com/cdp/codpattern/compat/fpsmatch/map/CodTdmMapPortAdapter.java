@@ -15,6 +15,13 @@ record CodTdmMapPortAdapter(CodTdmMap map)
         implements CodTdmCoordinatorComposition.MapPort, CodTdmHooksComposition.MapPort {
 
     @Override
+    public boolean hasMembers() {
+        // A custom subclass may project members outside the built-in teams.
+        if (map.getClass() != CodTdmMap.class && map.getClass() != CodTacticalTdmMap.class) return true;
+        return map.getMapTeams().hasMembers();
+    }
+
+    @Override
     public boolean containsJoinedPlayer(UUID playerId) {
         return map.checkGameHasPlayer(playerId);
     }

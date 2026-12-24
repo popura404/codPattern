@@ -28,8 +28,30 @@ public final class RoomRosterSyncCoordinatorCompatTest {
         newRecipientNeverStartsWithDelta();
         fullPublicationsIncludeNewViewersOnce();
         sharedAudiencePreservesReconnectAndTeamSwitch();
+        lastDepartureDiscardsPendingState();
         fullOnlyModePreservesRecipientPolicySeparation();
         System.out.println("PASS room roster sync coordinator compat");
+    }
+
+    private static void lastDepartureDiscardsPendingState() {
+        var source = new MutableSource();
+        var publisher = new RecordingPublisher();
+        var sync = new RoomRosterSyncCoordinator<>(source, publisher,
+                RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), () -> 1000L);
+        var audience = Map.of(PLAYER, "one");
+        source.snapshot.put("a", List.of(player(PLAYER, false, 50)));
+        sync.synchronize(true, audience);
+        source.snapshot.put("a", List.of(player(PLAYER, true, 50)));
+        sync.synchronize(false, audience);
+        sync.clearAudience();
+        require(sync.version() == 1 && source.snapshotReads == 2 && publisher.events.size() == 1,
+                "empty reset must not read, send or advance");
+        sync.requestPreview("outside");
+        require(publisher.last().kind.equals("preview") && sync.version() == 1,
+                "previews stay available without a live audience");
+        sync.synchronize(true, audience);
+        require(publisher.last().kind.equals("full") && sync.version() == 2 && publisher.lastFull.equals(source.snapshot),
+                "same UUID returning after the room emptied must receive a fresh full snapshot");
     }
 
     private static void revertingWithinFlushWindowDropsOnlyTheRevertedChange() {

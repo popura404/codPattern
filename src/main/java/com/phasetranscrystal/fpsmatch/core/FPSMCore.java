@@ -202,8 +202,10 @@ public class FPSMCore {
 
     public void onServerTick() {
         // A cleanup callback can unregister a map while the remaining rooms are still due.
-        for (BaseMap map : registeredMaps()) map.mapTick();
+        for (BaseMap map : registeredMaps()) if (index.registered(map)) map.mapTick();
     }
+
+    public boolean needsViewerScan(BaseMap map) { return index.needsViewerScan(map); }
 
     public List<BaseMap> registeredMaps() {
         return index.ordered();

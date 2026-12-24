@@ -29,6 +29,8 @@ final class CodTdmCoordinatorComposition {
     }
 
     interface MapPort {
+        boolean hasMembers();
+
         boolean containsJoinedPlayer(UUID playerId);
 
         void syncToClient();
@@ -137,6 +139,7 @@ final class CodTdmCoordinatorComposition {
 
         CodTdmClientSyncCoordinator clientSyncCoordinator = new CodTdmClientSyncCoordinator(
                 new CodTdmClientSyncMapPortAdapter(
+                        mapPort::hasMembers,
                         () -> RoomId.of(mapPort.gameType(), mapNameSupplier.get()).encode(),
                         includeOffline -> TeamPlayerSnapshotService.buildTeamPlayers(
                                 mapPort.teamRosters(),

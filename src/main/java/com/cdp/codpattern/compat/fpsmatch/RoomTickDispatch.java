@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.core.map.BaseMap;
+import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -22,7 +23,9 @@ public final class RoomTickDispatch {
             if (map.victoryGoal()) map.victory();
             map.tick();
         });
-        if (advanced) run(map, "map_sync", generation -> map.syncToClient());
+        // Rules may delete this instance and register a replacement with the same room id.
+        if (advanced && FPSMCore.initialized() && FPSMCore.getInstance().isRegistered(map))
+            run(map, "map_sync", generation -> map.syncToClient());
     }
 
     public static boolean run(BaseMap map, String stage, Consumer<Optional<UUID>> callback) {

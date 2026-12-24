@@ -203,6 +203,15 @@ public final class RoomRosterSyncCoordinator<R> {
         return effectiveVersion();
     }
 
+    /** Last member departed. Preserve the version clock but require fresh data even for the same UUID. */
+    public synchronized void clearAudience() {
+        knownRecipients.clear();
+        requireFullSnapshot();
+        pendingRosterSnapshot = Map.of();
+        pendingRosterByPlayer = Map.of();
+        lastSentRosterByPlayer = Map.of();
+    }
+
     private void captureRosterSnapshot() {
         pendingRosterSnapshot = deepCopyTeamPlayers(source.rosterSnapshot());
         if (settings.deliveryMode() == DeliveryMode.FULL_AND_DELTA) {

@@ -54,6 +54,10 @@ final class RoomMembershipIndex {
 
     List<BaseMap> ordered() { return ordered; }
     boolean registered(BaseMap map) { return registrations.containsKey(map); }
+    boolean needsViewerScan(BaseMap map) {
+        for (int i = 0; i < custom.size(); i++) if (custom.get(i) == map) return true;
+        return false;
+    }
 
     BaseMap find(String mode, String name) {
         if (mode == null || name == null || mode.isBlank() || name.isBlank()) return null;
