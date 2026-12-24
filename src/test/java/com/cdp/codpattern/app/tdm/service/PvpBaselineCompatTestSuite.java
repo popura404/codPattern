@@ -16,6 +16,7 @@ public final class PvpBaselineCompatTestSuite {
         PvpPhaseScoreBaselineCompatTest.main(args);
         PvpVoteBaselineCompatTest.main(args);
         PvpTeamRosterBaselineCompatTest.main(args);
+        RoomFoodLockCompatTest.main(args);
         PvpModeBoundaryStaticContractCompatTest.main(args);
         TdmHudOverlayStaticContractCompatTest.main(args);
         TdmSculkFieldCompatTest.main(args);
@@ -24,6 +25,6 @@ public final class PvpBaselineCompatTestSuite {
         DamageDirectionClientCompatTest.main(args);
         EnemyMarkerFocusTest.main(args);
         MarkerSmokeTest.main(args);
-        System.out.println("PASS PVP baseline compat suite (11/11)");
+        System.out.println("PASS PVP baseline compat suite (12/12)");
     }
 }

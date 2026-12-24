@@ -3,6 +3,7 @@ package com.phasetranscrystal.fpsmatch.core;
 import com.cdp.codpattern.compat.fpsmatch.FpsMatchCoreGateway;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.runtime.player.PlayerStateRuleService;
 import com.cdp.codpattern.app.match.port.ModeRoomLifecyclePort;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.mojang.datafixers.util.Function3;
@@ -40,6 +41,9 @@ public class FPSMCore {
     private final FPSMDataManager fpsmDataManager;
     private final RoomMembershipIndex index = new RoomMembershipIndex();
     private final MinecraftServer server;
+    private final PlayerStateRuleService rules = new PlayerStateRuleService(this);
+
+    public PlayerStateRuleService playerStateRules() { return rules; }
 
     private FPSMCore(MinecraftServer server) {
         this.server = server;
@@ -73,7 +77,10 @@ public class FPSMCore {
     }
 
     public static void membershipChanged(BaseMap map, UUID player) {
-        if (INSTANCE != null) INSTANCE.index.changed(map, player);
+        if (INSTANCE != null) {
+            INSTANCE.index.changed(map, player);
+            INSTANCE.rules.forget(map, player);
+        }
     }
 
     public Optional<BaseMap> getMapByPlayer(Player player) {
@@ -128,6 +135,7 @@ public class FPSMCore {
         }
         List<BaseMap> maps = games.get(map.getGameType());
         if (maps == null || !maps.removeIf(stored -> stored == map)) return false;
+        rules.retired(map);
         index.rebuild(games);
         return true;
     }
@@ -213,6 +221,7 @@ public class FPSMCore {
             return;
         }
         getInstance().getMapByPlayerWithSpec(player).ifPresent(map -> {
+            INSTANCE.rules.forget(map, player.getUUID());
             var lifecycle = lifecyclePort(map);
             if (lifecycle.isPresent()) {
                 var port = lifecycle.get();
@@ -288,6 +297,7 @@ public class FPSMCore {
             }
         } finally {
             if (core != null) {
+                core.rules.close();
                 core.index.clear();
                 core.games.clear();
                 core.registry.clear();

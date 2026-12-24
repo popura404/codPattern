@@ -12,6 +12,8 @@ import com.cdp.codpattern.app.match.model.RoomSummaryMetric;
 import com.cdp.codpattern.app.match.model.result.ModeOperationResult;
 import com.cdp.codpattern.app.match.port.ModeRoomLifecyclePort;
 import com.cdp.codpattern.app.match.port.ModeRoomSummaryPort;
+import com.cdp.codpattern.app.match.runtime.player.PlayerStateRules;
+import com.cdp.codpattern.app.match.runtime.player.PlayerStateRuleService;
 import com.cdp.codpattern.app.match.runtime.termination.ForceEndContext;
 import com.cdp.codpattern.app.match.runtime.termination.ModeForceEndHandler;
 import com.cdp.codpattern.app.match.service.ServerRoomViews;
@@ -110,6 +112,12 @@ public final class FfaMembershipGameTests {
                                     == map.roomHandle().summaryPort(), "registered FFA participant lookup");
             }
             UUID a = players.get(0).getUUID(), b = players.get(1).getUUID();
+            var states = PlayerStateRuleService.get(helper.getLevel().getServer());
+            states.setPlayer(map, players.get(0), PlayerStateRules.inherit().lockFood(8));
+            helper.assertTrue(states.effective(players.get(0)).orElseThrow().food() == 8
+                    && states.effective(players.get(1)).orElseThrow().food() == 20,
+                    "FFA state overrides do not require a team");
+            states.clearPlayer(map, players.get(0));
             helper.assertTrue(teams.getTeams().isEmpty() && teams.getJoinedUUID().equals(List.of(a, b))
                     && before.equals(teams.createdScoreboardTeamNames()), "No per-player scoreboard teams");
             helper.assertTrue(scores.recordKill(a, b) && scores.recordKill(b, a) && scores.winner().isEmpty(),

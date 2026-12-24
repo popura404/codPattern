@@ -18,6 +18,7 @@ import com.cdp.codpattern.app.match.runtime.vote.RoomVoteEngineCompatTest;
 import com.cdp.codpattern.app.match.runtime.Phase3RuntimePrimitivesCompatTest;
 import com.cdp.codpattern.app.match.runtime.Phase5ContributionPrimitivesCompatTest;
 import com.cdp.codpattern.app.match.runtime.object.ModeObjectRuntimeCompatTest;
+import com.cdp.codpattern.app.match.runtime.player.PlayerStateRulesCompatTest;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
@@ -56,6 +57,7 @@ public final class CommonCompatTestSuite {
         RoomRosterSyncCoordinatorCompatTest.main(args);
         Phase3RuntimePrimitivesCompatTest.main(args);
         ModeObjectRuntimeCompatTest.main(args);
+        PlayerStateRulesCompatTest.main(args);
         Phase5ContributionPrimitivesCompatTest.main(args);
         GameModeFpsRegistrationCompatTest.main(args);
         System.out.println("PASS future-main common compatibility suite");
