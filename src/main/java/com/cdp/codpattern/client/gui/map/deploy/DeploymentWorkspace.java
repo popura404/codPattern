@@ -9,6 +9,7 @@ import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot.Point;
 import com.cdp.codpattern.app.match.deployment.ToolGrant;
+import com.cdp.codpattern.app.match.deployment.ToolSource;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.gui.map.shared.MapCatalogController;
 import com.cdp.codpattern.client.gui.map.shared.MapToolsClient;
@@ -43,6 +44,8 @@ public final class DeploymentWorkspace {
     private String target = "";
     private String notice = "";
     private long noticeVersion;
+    private LegacyDeployment legacy, pendingImport, legacyCreation;
+    private boolean legacyChoice;
 
     @FunctionalInterface interface Registration {
         boolean submit(ToolGrant grant, DeploymentCreation data, Consumer<DeploymentResult> done);
@@ -68,6 +71,13 @@ public final class DeploymentWorkspace {
     }
 
     public MapCatalogController catalog() { return catalog; }
+    void legacy(LegacyDeployment source) { legacy = source; }
+    boolean legacyCreator() { return legacyCreation != null; }
+    boolean needsLegacyChoice() {
+        boolean open = legacyChoice;
+        legacyChoice = false;
+        return open;
+    }
     public DeploymentSnapshot snapshot() { return snapshot; }
     public Point selected() { return selected; }
     public String team() { return team; }
@@ -131,6 +141,9 @@ public final class DeploymentWorkspace {
         return excluded() > 0 ? "outside_range" : "";
     }
     public float yaw() { return yaw; }
+    boolean canBind() { return grant.source() == ToolSource.LEGACY_SPAWN && editable(); }
+    void bind() { if (canBind()) MapToolsClient.bind(grant, draft.baseline(), team, kind); }
+    void bindingResult(String code) { if (canBind()) notice(code); }
     public void yaw(float angle) { if (Float.isFinite(angle)) yaw = Mth.wrapDegrees(angle); }
     boolean beginPlacement() {
         boolean place = created != null && editable() && created.equals(snapshot.room())
@@ -163,6 +176,7 @@ public final class DeploymentWorkspace {
 
     public void select(RoomId room) {
         if (writing || catalog.loadingList() || catalog.visible().stream().noneMatch(row -> row.roomId().equals(room))) return;
+        legacyCreation = null;
         if (creation != null) leave(false);
         catalog.select(room);
         load();
@@ -186,8 +200,30 @@ public final class DeploymentWorkspace {
                 uncertain = false;
                 notice("");
             }
-            if (creation == null) load();
+            if (legacy != null) openLegacy();
+            else if (creation == null) load();
         }
+    }
+
+    private void openLegacy() {
+        var input = legacy;
+        legacy = null;
+        if (input.creator()) {
+            legacyCreation = input;
+            if (newMap(input.mode())) return;
+            notice("legacy_partial");
+        } else {
+            var room = input.room();
+            if (room != null && catalog.maps().stream().anyMatch(row -> room.equals(row.roomId()))) {
+                catalog.mode(room.gameType());
+                catalog.search("");
+                select(room);
+                if (pending != 0) pendingImport = input;
+                return;
+            }
+            notice("legacy_target");
+        }
+        legacyChoice = true;
     }
 
     private void invalidate() {
@@ -197,6 +233,7 @@ public final class DeploymentWorkspace {
             uncertain = false;
         }
         pending = 0;
+        pendingImport = null;
         snapshot = null;
         selected = null;
         team = "";
@@ -225,6 +262,8 @@ public final class DeploymentWorkspace {
         if (pending == 0 || request != pending || !Objects.equals(catalog.selected(), room)
                 || data != null && !room.equals(data.room())) return false;
         pending = 0;
+        var input = pendingImport;
+        pendingImport = null;
         if (data == null) {
             error = failure == null || failure.isBlank() ? "error" : failure;
             return true;
@@ -235,8 +274,24 @@ public final class DeploymentWorkspace {
             else if (draft.restored()) notice("restored");
         }
         snapshot = draft == null ? data : draft.snapshot();
-        if (!data.teams().isEmpty()) layer(data.teams().get(0), SpawnPointKind.INITIAL);
+        if (input != null) importPoint(input);
+        else if (!data.teams().isEmpty()) layer(data.teams().get(0), SpawnPointKind.INITIAL);
         return true;
+    }
+
+    private void importPoint(LegacyDeployment input) {
+        if (!snapshot.room().equals(input.room()) || !snapshot.teams().contains(input.team()) || input.kind() == null
+                || input.kind() == SpawnPointKind.DYNAMIC_CANDIDATE && !dynamic()) {
+            notice("legacy_target");
+            return;
+        }
+        layer(input.team(), input.kind());
+        if (draft == null || !editable() || resizing()) return;
+        yaw(input.yaw());
+        created = snapshot.room();
+        if (!input.warning().isEmpty()) notice(input.warning());
+        else if (input.point() == null) notice("legacy_imported");
+        else if (place(input.point()).isEmpty()) notice("legacy_pick");
     }
 
     public void tick() {
@@ -260,7 +315,8 @@ public final class DeploymentWorkspace {
         if (creation != null) leave(false);
         invalidate();
         creation = store.creation(mode);
-        notice(creation.restored() ? "restored" : "");
+        notice(legacyCreation != null ? legacyCreation.fill(creation) : creation.restored() ? "restored" : "");
+        legacyCreation = null;
         return true;
     }
 
@@ -347,6 +403,7 @@ public final class DeploymentWorkspace {
     public void layer(String name, SpawnPointKind type) {
         if (snapshot == null || !snapshot.teams().contains(name) || type == null
                 || type == SpawnPointKind.DYNAMIC_CANDIDATE && !dynamic()) return;
+        if (notice.startsWith("legacy_")) notice("");
         team = name;
         kind = type;
         selected = null;

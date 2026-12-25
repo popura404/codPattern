@@ -2,13 +2,15 @@
 
 [中文文档](docs/README.md) | [English README](docs/README.en.md) | [详细 Guide](docs/GUIDE.md) | [Q&A](docs/QANDA.md) | [更新日志](docs/CHANGES.md)
 
-> 当前版本为 `0.11.0b`（Beta）。[查看本版更新](docs/CHANGES.md#v0110b)
+> 当前源码包含 [尚未发布的地图工具更新](docs/CHANGES.md#未发布)。联机协议为 `26`，请使用同一构建的客户端和服务端。[查看 0.11.0b 更新](docs/CHANGES.md#v0110b)
 
 COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组，提供 COD 风格的背包预设、局内改枪、房间与对局流程，以及对应的服务端存储和客户端 HUD。
 
 主模组独立提供 `frontline`（FTL）与 `teamdeathmatch`（TDM）。Zombies 由可选的独立 addon 提供；LR Tactical 也是可选联动，未安装时自动禁用相关近战、投掷物选择、专用槽位和默认投掷物发放。
 
-地图操作集中在游戏内工具。地图创建工具划定范围，出生点工具按模式能力编辑点位与区域，地图管理工具查看状态、改名、设置结束点、强制结束和处理删除。全局结束点默认值用于后续新建地图，已有地图可单独设置或通过命令批量覆盖。
+管理员可以独立打开两种地图工具。**地图部署仪**在实际世界中创建地图、修改范围、配置出生点和复活点，复核后按图保存。**地图管理工具**在 Modern UI 中查看地图、改名、设置结束传送、强制结算和处理删除。右键使用物品，或在控制设置中分别绑定快捷键。两项默认均未绑定。
+
+[建图与部署操作](docs/GUIDE.md#5-创建地图与配置复活点) · [管理与结束传送](docs/GUIDE.md#6-地图管理与结束传送)
 
 - 运行环境：Minecraft `1.20.1`、Java `17`、Forge；项目构建使用 Forge `47.4.0`。
 - 必需依赖：TaCZ `1.1.6+`。FPSM 兼容核心已内置，无需额外安装 `fpsmatch.jar`。

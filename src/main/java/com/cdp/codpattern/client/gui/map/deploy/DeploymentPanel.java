@@ -163,6 +163,7 @@ final class DeploymentPanel {
             dirty = true;
             return true;
         }
+        if (pointOptions.typing()) dirty = true;
         if (menu == null && tools && pointOptions.click(x, y, button)) return true;
         if (menu == null && tools && form.click(x, y, button)) return true;
         if (menu == Menu.MAPS && !modes && search.isMouseOver(x, y)) {
@@ -341,6 +342,12 @@ final class DeploymentPanel {
         objects = false;
         viewport.tool("select");
         viewport.bounds = true;
+        layout();
+    }
+
+    void legacyChoice(boolean creator) {
+        menu = creator ? Menu.CREATE : Menu.MAPS;
+        tools = true;
         layout();
     }
 

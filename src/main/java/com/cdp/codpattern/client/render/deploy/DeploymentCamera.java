@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -42,6 +43,12 @@ public final class DeploymentCamera implements AutoCloseable {
     public static DeploymentCamera current() {
         var camera = active;
         return camera != null && Minecraft.getInstance().screen == camera.owner ? camera : null;
+    }
+
+    // Forge still runs HUD overlays when a Screen is open, even with hideGui set.
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void hideMatchHud(RenderGuiEvent.Pre event) {
+        if (current() != null) event.setCanceled(true);
     }
 
     /** Keep held-gun camera animation and recoil from desynchronizing the inverse projection. */

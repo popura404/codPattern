@@ -6,9 +6,12 @@ import com.mojang.authlib.GameProfile;
 import com.phasetranscrystal.fpsmatch.common.item.FPSMItemRegister;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorToolModes;
+import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
+import com.phasetranscrystal.fpsmatch.common.item.tool.MapToolItem;
 import com.phasetranscrystal.fpsmatch.common.packet.MapCreatorToolActionC2SPacket;
 import com.phasetranscrystal.fpsmatch.common.packet.OpenMapCreatorToolScreenS2CPacket;
 import com.phasetranscrystal.fpsmatch.common.packet.SpawnPointToolActionC2SPacket;
+import com.phasetranscrystal.fpsmatch.common.service.MapCreationService;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
@@ -133,6 +136,10 @@ public final class MapToolGameTests {
         try {
             new MapCreatorToolActionC2SPacket(MapCreatorToolActionC2SPacket.Action.CREATE, "cdptdm", name,
                     BlockPos.ZERO, new BlockPos(3, 3, 3)).process(player);
+            helper.assertTrue(core.getMapByTypeWithName("frontline", name).isEmpty() && !Files.exists(folder),
+                    "a retired create request must never bypass deployment");
+            var result = MapCreationService.instance().createMap(player, "cdptdm", name, BlockPos.ZERO, new BlockPos(3, 3, 3));
+            helper.assertTrue(result.success(), "direct server creation remains supported");
             helper.assertTrue(core.getMapByTypeWithName("frontline", name).isPresent() && Files.isDirectory(folder),
                     "an authorized legacy alias can still create and persist a built-in map");
             helper.assertTrue(MapManagementService.list(player.server).stream().anyMatch(row -> row.roomId().mapName().equals(name)),
@@ -150,12 +157,12 @@ public final class MapToolGameTests {
             delete.process(denied);
             helper.assertTrue(team.getSpawnPointsData().size() == 2, "point editing requires administration access");
             delete.process(player);
-            helper.assertTrue(team.getSpawnPointsData().equals(List.of(point)), "delete removes only the selected point");
+            helper.assertTrue(team.getSpawnPointsData().size() == 2, "retired delete must not use a stale index");
             new SpawnPointToolActionC2SPacket(SpawnPointToolActionC2SPacket.Action.CLEAR_TEAM,
                     "frontline", name, team.name, "INITIAL", 0).process(player);
-            helper.assertTrue(team.getSpawnPointsData().isEmpty()
+            helper.assertTrue(team.getSpawnPointsData().size() == 2
                             && team.getSpawnPointsData(SpawnPointKind.DYNAMIC_CANDIDATE).size() == 1,
-                    "clearing the initial layer preserves dynamic candidates");
+                    "retired clear cannot mutate either layer");
         } finally {
             core.getMapByTypeWithName("frontline", name).ifPresent(map -> {
                 core.unregisterMap(map);
@@ -172,6 +179,18 @@ public final class MapToolGameTests {
         level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
         var hit = new BlockHitResult(pos.getCenter(), Direction.UP, pos, false);
         for (var item : List.of(FPSMItemRegister.MAP_MANAGEMENT_TOOL.get(), FPSMItemRegister.MAP_DEPLOYMENT_TOOL.get())) {
+            var owner = player(helper, true, new ArrayList<>());
+            owner.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(item));
+            helper.assertTrue(MapToolItem.priorityHand(owner) == InteractionHand.OFF_HAND,
+                    "empty main hand must defer to the offhand tool before using a block");
+            owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Blocks.STONE));
+            helper.assertTrue(MapToolItem.priorityHand(owner) == null, "ordinary main-hand item keeps vanilla priority");
+            owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FPSMItemRegister.MAP_CREATOR_TOOL.get()));
+            helper.assertTrue(MapToolItem.priorityHand(owner) == null, "legacy main-hand input keeps its own routing");
+            owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item == FPSMItemRegister.MAP_MANAGEMENT_TOOL.get()
+                    ? FPSMItemRegister.MAP_DEPLOYMENT_TOOL.get() : FPSMItemRegister.MAP_MANAGEMENT_TOOL.get()));
+            helper.assertTrue(MapToolItem.priorityHand(owner) == InteractionHand.MAIN_HAND,
+                    "two tools must resolve to the main hand only");
             for (var hand : InteractionHand.values()) for (boolean admin : List.of(true, false)) {
                 var sent = new ArrayList<Packet<?>>();
                 var player = player(helper, admin, sent);
@@ -195,6 +214,50 @@ public final class MapToolGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "map_tools", timeoutTicks = 100)
+    public static void heldPreviewBoundsTrafficAndClears(GameTestHelper helper) {
+        var sent = new ArrayList<Packet<?>>();
+        var admin = player(helper, true, sent);
+        var name = "preview-" + UUID.randomUUID().toString().substring(0, 6);
+        var created = MapCreationService.instance().createMap(admin, "frontline", name, BlockPos.ZERO, new BlockPos(128, 8, 128));
+        helper.assertTrue(created.success(), "preview fixture");
+        var map = created.map();
+        try {
+            var team = map.getMapTeams().getTeams().get(0);
+            for (int i = 0; i < 8192; i++)
+                team.addSpawnPointData(new SpawnPointData(admin.level().dimension(), new BlockPos(i % 100, 2, i / 100), 0, 0));
+            var tool = FPSMItemRegister.SPAWN_POINT_TOOL.get();
+            var stack = new ItemStack(tool);
+            SpawnPointTool.setSelectedType(stack, "frontline");
+            SpawnPointTool.setSelectedMap(stack, name);
+            SpawnPointTool.setSelectedKind(stack, "INITIAL");
+            admin.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            sent.clear();
+            tool.syncHeldPreview(admin, stack);
+            long initial = customPayloadCount(sent);
+            helper.assertTrue(initial > 1 && initial <= 17, "bounded first preview: " + initial);
+            for (int i = 0; i < 200; i++) {
+                admin.tickCount++;
+                tool.syncHeldPreview(admin, stack);
+            }
+            helper.assertTrue(customPayloadCount(sent) == initial && !admin.getPersistentData().contains("HeldSpawnPointPreviewState"),
+                    "idle held tool sends no duplicate points or persistent signature");
+            team.removeSpawnPointData(0);
+            admin.tickCount += 10;
+            tool.syncHeldPreview(admin, stack);
+            long changed = customPayloadCount(sent);
+            helper.assertTrue(changed > initial && changed <= initial + 18, "bounded update after a visible change");
+            SpawnPointTool.clearHeldPreview(admin);
+            SpawnPointTool.clearHeldPreview(admin);
+            helper.assertTrue(customPayloadCount(sent) == changed + 1, "one cleanup per preview");
+        } finally {
+            SpawnPointTool.clearHeldPreview(admin);
+            FPSMCore.getInstance().unregisterMap(map);
+            map.getMapTeams().retireCreatedScoreboardTeams();
+        }
+        helper.succeed();
+    }
+
     private static long customPayloadCount(List<Packet<?>> sent) {
         return sent.stream().filter(packet -> packet instanceof ClientboundCustomPayloadPacket).count();
     }
@@ -205,6 +268,7 @@ public final class MapToolGameTests {
             @Override public boolean hasPermissions(int permission) { return administrator && permission <= 2; }
         };
         var connection = new Connection(PacketFlow.SERVERBOUND) {
+            @Override public boolean isConnected() { return true; }
             @Override public void send(Packet<?> packet) { sent.add(packet); }
             @Override public void send(Packet<?> packet, PacketSendListener listener) { sent.add(packet); }
         };

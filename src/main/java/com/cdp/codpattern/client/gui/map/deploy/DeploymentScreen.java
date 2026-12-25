@@ -30,15 +30,25 @@ public final class DeploymentScreen extends Screen {
     private double scale, unitX, unitY;
 
     public DeploymentScreen(ToolGrant grant) {
+        this(grant, null);
+    }
+
+    public DeploymentScreen(ToolGrant grant, LegacyDeployment legacy) {
         super(Component.translatable("item.codpattern.map_deployment_tool"));
         this.grant = grant;
         workspace = new DeploymentWorkspace(grant,
                 new MapCatalogController(MapSelectionModel.current(), ModNetworkChannel::sendToServer, false),
                 MapToolsClient::read, System::currentTimeMillis);
+        workspace.legacy(legacy);
         viewport = new DeploymentViewport(workspace);
     }
 
     public ToolGrant grant() { return grant; }
+    public void bindingResult(String code) {
+        if (!active()) return;
+        workspace.bindingResult(code);
+        panel.changed();
+    }
     public DeploymentWorkspace workspace() { return workspace; }
     public DeploymentViewport viewport() { return viewport; }
     @Override public boolean isPauseScreen() { return false; }
@@ -66,6 +76,7 @@ public final class DeploymentScreen extends Screen {
     public void accept(MapAdminResponsePacket response) {
         if (!active()) return;
         workspace.accept(response);
+        if (workspace.needsLegacyChoice()) panel.legacyChoice(workspace.legacyCreator());
         panel.changed();
     }
 

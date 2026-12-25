@@ -48,14 +48,6 @@ record DeploymentPublication(Path path, MapStorageRegistration registration, Str
             throw new IOException("Published map differs from candidate");
     }
 
-    void restore() throws IOException {
-        String current = read();
-        if (original.equals(current)) return;
-        if (!current.equals(updated)) throw new IOException("Unknown map contents during rollback");
-        StorageFiles.write(path, original);
-        if (!original.equals(read())) throw new IOException("Unverified map rollback");
-    }
-
     private String read() throws IOException {
         StorageFiles.checkPath(path);
         return Files.readString(path);

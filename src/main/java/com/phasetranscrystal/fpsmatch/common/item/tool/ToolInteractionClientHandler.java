@@ -1,5 +1,9 @@
 package com.phasetranscrystal.fpsmatch.common.item.tool;
 
+import com.cdp.codpattern.app.match.deployment.ToolSource;
+import com.cdp.codpattern.client.gui.map.shared.MapToolsClient;
+import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
+import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.phasetranscrystal.fpsmatch.FPSMatch;
 import com.phasetranscrystal.fpsmatch.common.packet.ToolInteractionC2SPacket;
@@ -52,6 +56,18 @@ public final class ToolInteractionClientHandler {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null || minecraft.screen != null) {
             return;
+        }
+
+        // Forge fires the main-hand input before either hand interacts with the world.
+        if (event.isUseItem()) {
+            var hand = MapToolItem.priorityHand(minecraft.player);
+            if (hand != null) {
+                // Use the item path (including hotbar synchronization), never useItemOn.
+                if (minecraft.gameMode != null) minecraft.gameMode.useItem(minecraft.player, hand);
+                event.setCanceled(true);
+                event.setSwingHand(false);
+                return;
+            }
         }
 
         ItemStack stack = minecraft.player.getMainHandItem();
@@ -182,7 +198,8 @@ public final class ToolInteractionClientHandler {
 
     private static void sendToolInteraction(ToolInteractionAction action, BlockPos clickedPos, Direction clickedFace) {
         Minecraft minecraft = Minecraft.getInstance();
-        long gameTime = minecraft.level == null ? Long.MIN_VALUE : minecraft.level.getGameTime();
+        if (minecraft.screen != null || minecraft.player == null || minecraft.level == null) return;
+        long gameTime = minecraft.level.getGameTime();
         if (gameTime == lastSentGameTime
                 && action == lastSentAction
                 && Objects.equals(clickedPos, lastSentPos)
@@ -193,6 +210,17 @@ public final class ToolInteractionClientHandler {
         lastSentAction = action;
         lastSentPos = clickedPos;
         lastSentFace = clickedFace;
+        var item = minecraft.player.getMainHandItem().getItem();
+        if (item instanceof MapCreatorTool && action == ToolInteractionAction.CTRL_RIGHT_CLICK) {
+            MapToolsClient.legacy(ToolSource.LEGACY_CREATOR, null);
+            return;
+        }
+        if (item instanceof SpawnPointTool) {
+            if (action == ToolInteractionAction.CTRL_RIGHT_CLICK) MapToolsClient.legacy(ToolSource.LEGACY_SPAWN, null);
+            else if (action == ToolInteractionAction.LEFT_CLICK_BLOCK)
+                MapToolsClient.legacy(ToolSource.LEGACY_SPAWN, clickedPos);
+            return;
+        }
         FPSMatch.sendToServer(new ToolInteractionC2SPacket(action, clickedPos, clickedFace));
     }
 }

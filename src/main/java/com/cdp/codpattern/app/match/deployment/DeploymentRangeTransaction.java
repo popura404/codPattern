@@ -32,15 +32,7 @@ final class DeploymentRangeTransaction {
             return fail("source_conflict");
         }
         if (!changes.revision().equals(MapManagementService.revision(server, room))) return fail("stale");
-        DeploymentJournal journal;
-        try {
-            journal = DeploymentJournal.begin(storage, room, file);
-        } catch (IOException | RuntimeException failed) {
-            reservation.unresolved();
-            LogUtils.getLogger().error("Cannot secure deployment journal for {}", room, failed);
-            return fail("recovery_required");
-        }
-        try {
+        return DeploymentJournal.commit(storage, reservation, room, file, () -> {
             replacement.prepare();
             checkpoint.at(Stage.PREPARED);
             if (!changes.revision().equals(MapManagementService.revision(server, room)))
@@ -54,24 +46,7 @@ final class DeploymentRangeTransaction {
             replacement.transfer();
             checkpoint.at(Stage.TRANSFERRED);
             replacement.verify();
-            String revision = MapManagementService.revision(server, room);
-            if (revision.isBlank() || revision.equals("unsupported") || revision.equals("unpersisted"))
-                throw new IOException("Unconfirmed deployment");
-            journal.finish();
-            return new DeploymentResult(room, revision, "");
-        } catch (IOException | RuntimeException | LinkageError failure) {
-            boolean restored = true;
-            try { replacement.restore(); }
-            catch (RuntimeException | LinkageError ex) { failure.addSuppressed(ex); restored = false; }
-            try { file.restore(); }
-            catch (IOException | RuntimeException | LinkageError ex) { failure.addSuppressed(ex); restored = false; }
-            if (restored) {
-                try { journal.finish(); }
-                catch (IOException | RuntimeException ex) { failure.addSuppressed(ex); restored = false; }
-            }
-            if (!restored) reservation.unresolved();
-            LogUtils.getLogger().warn("Replacement of {} failed, rollback verified={}", room, restored, failure);
-            return fail(restored ? "save_failed" : "recovery_required");
-        }
+            return MapManagementService.revision(server, room);
+        }, replacement::restore);
     }
 }

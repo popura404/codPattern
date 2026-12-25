@@ -2,14 +2,16 @@ package com.cdp.codpattern.app.match.deployment;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.network.map.DeploymentPage;
+import com.cdp.codpattern.network.map.LegacyToolBinding;
 import com.cdp.codpattern.network.map.MapAdminRequestPacket;
 import com.cdp.codpattern.network.map.MapToolReply;
 import com.cdp.codpattern.network.map.MapToolRequest;
 import com.mojang.logging.LogUtils;
-import com.phasetranscrystal.fpsmatch.common.item.FPSMItemRegister;
+import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolAccessHelper;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -35,6 +37,7 @@ public final class DeploymentSessionService {
     static final class Session {
         final ServerPlayer owner;
         final ToolGrant grant;
+        final ItemStack openedStack;
         long sequence;
         int touched;
         DeploymentSnapshot baseline;
@@ -43,6 +46,8 @@ public final class DeploymentSessionService {
         Session(ServerPlayer owner, ToolGrant grant) {
             this.owner = owner;
             this.grant = grant;
+            var hand = grant.source().hand();
+            openedStack = hand == null ? null : owner.getItemInHand(hand);
             touched = owner.server.getTickCount();
         }
     }
@@ -51,14 +56,14 @@ public final class DeploymentSessionService {
 
     public static boolean authorized(ServerPlayer player, ToolKind kind, ToolSource source) {
         if (player == null || !player.isAlive() || !ToolAccessHelper.hasAdminAccess(player)) return false;
-        if (source == ToolSource.KEY) return true;
-        return player.getItemInHand(source.hand()).is(kind == ToolKind.MANAGEMENT
-                ? FPSMItemRegister.MAP_MANAGEMENT_TOOL.get() : FPSMItemRegister.MAP_DEPLOYMENT_TOOL.get());
+        return source.matches(player, kind);
     }
 
     private static boolean valid(Session session) {
         var player = session.owner;
-        return player.server.getTickCount() - session.touched <= TIMEOUT
+        // Identical item IDs in different slots can carry unrelated legacy selections.
+        return (session.openedStack == null || player.getItemInHand(session.grant.source().hand()) == session.openedStack)
+                && player.server.getTickCount() - session.touched <= TIMEOUT
                 && session.grant.dimension().equals(player.level().dimension().location().toString())
                 && authorized(player, session.grant.kind(), session.grant.source());
     }
@@ -67,6 +72,11 @@ public final class DeploymentSessionService {
         var session = ACTIVE.getOrDefault(player.server, Map.of()).get(player.getUUID());
         if (session == null || session.owner != player || !valid(session)) return null;
         return session;
+    }
+
+    public static boolean editing(ServerPlayer player) {
+        var session = find(player);
+        return session != null && session.grant.kind() == ToolKind.DEPLOYMENT;
     }
 
     public static boolean permits(ServerPlayer player, MapAdminRequestPacket.Operation op) {
@@ -110,7 +120,8 @@ public final class DeploymentSessionService {
                 return;
             }
             if (session == null || session.owner != player || !session.grant.session().equals(request.token())
-                    || session.grant.kind() != ToolKind.DEPLOYMENT || !valid(session)) {
+                    || session.grant.kind() != ToolKind.DEPLOYMENT || request.kind() != session.grant.kind()
+                    || request.source() != session.grant.source() || !valid(session)) {
                 error(player, request, "expired");
                 return;
             }
@@ -143,18 +154,57 @@ public final class DeploymentSessionService {
         ModNetworkChannel.sendToPlayer(new MapToolReply(request.token(), request.sequence(), null, code), player);
     }
 
+    public static void bind(ServerPlayer player, LegacyToolBinding request) {
+        if (!player.server.isSameThread()) throw new IllegalStateException("Tool binding off server thread");
+        var session = find(player);
+        String result = "legacy_target";
+        if (session != null && session.grant.source() == ToolSource.LEGACY_SPAWN
+                && session.grant.session().equals(request.session()) && request.sequence() > session.sequence && limit(player)) {
+            session.sequence = request.sequence();
+            var base = session.baseline;
+            if (base != null && base.room().equals(request.room()) && base.revision().equals(request.revision())
+                    && base.blocked().isEmpty() && base.teams().contains(request.team())
+                    && DeploymentSchema.find(base.room().gameType()).filter(schema -> schema.supports(request.kind())).isPresent()) {
+                try {
+                    if (base.equals(DeploymentSnapshot.capture(player.server, base.room()))) {
+                        var stack = player.getMainHandItem();
+                        SpawnPointTool.setSelectedType(stack, base.room().gameType());
+                        SpawnPointTool.setSelectedMap(stack, base.room().mapName());
+                        SpawnPointTool.setSelectedTeam(stack, request.team());
+                        SpawnPointTool.setSelectedKind(stack, request.kind().serializedName());
+                        SpawnPointTool.setEditMode(stack, SpawnPointTool.EDIT_MODE_POINT);
+                        result = "legacy_bound";
+                    } else result = "stale";
+                } catch (RuntimeException unavailable) {
+                    result = "stale";
+                }
+            }
+        }
+        ModNetworkChannel.sendToPlayer(new MapToolReply(request.session(), request.sequence(), null, result), player);
+    }
+
     @SubscribeEvent public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || ACTIVE.isEmpty()) return;
-        var sessions = ACTIVE.get(event.getServer());
+        flushOne(event.getServer());
+    }
+
+    /** Do not stack independent directory scans, rollback journals and publications in one tick. */
+    static void flushOne(MinecraftServer server) {
+        var sessions = ACTIVE.get(server);
         if (sessions == null || sessions.isEmpty()) return;
-        sessions.values().removeIf(session -> {
-            if (valid(session)) {
-                session.writes.fragments.expire(session.owner.server.getTickCount());
-                return false;
+        Session first = null;
+        for (var it = sessions.values().iterator(); it.hasNext(); ) {
+            var session = it.next();
+            if (!valid(session) || session.owner.connection == null || !session.owner.connection.connection.isConnected()) {
+                it.remove();
+                invalidate(session);
+                continue;
             }
-            invalidate(session);
-            return true;
-        });
+            session.writes.fragments.expire(server.getTickCount());
+            if (session.writes.pendingOrder() < (first == null ? Long.MAX_VALUE : first.writes.pendingOrder()))
+                first = session;
+        }
+        if (first != null) first.writes.flush(first);
     }
 
     private static void invalidate(Session session) {

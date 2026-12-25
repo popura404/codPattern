@@ -1,11 +1,9 @@
 package com.phasetranscrystal.fpsmatch.common.packet;
 
 import com.cdp.codpattern.app.match.GameModeRegistry;
-import com.phasetranscrystal.fpsmatch.FPSMatch;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorToolModes;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolAccessHelper;
-import com.phasetranscrystal.fpsmatch.common.service.MapCreationService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -74,7 +72,7 @@ public class MapCreatorToolActionC2SPacket {
         }
         switch (action) {
             case SAVE_DRAFT -> saveDraft(stack);
-            case CREATE -> createMap(player, stack);
+            case CREATE -> player.displayClientMessage(Component.translatable("tooltip.fpsm.map_creator.ctrl_right_click"), true);
         }
     }
 
@@ -83,24 +81,6 @@ public class MapCreatorToolActionC2SPacket {
         MapCreatorTool.setDraftMapName(stack, draftMapName);
         MapCreatorTool.setBlockPos(stack, MapCreatorTool.BLOCK_POS_TAG_1, pos1);
         MapCreatorTool.setBlockPos(stack, MapCreatorTool.BLOCK_POS_TAG_2, pos2);
-    }
-
-    private void createMap(ServerPlayer player, ItemStack stack) {
-        MapCreationService.Result result = MapCreationService.instance().createMap(
-                player,
-                new MapCreationService.CreateRequest(selectedType, draftMapName, pos1, pos2));
-        if (!result.success()) {
-            player.displayClientMessage(Component.translatable(result.messageKey(), result.arguments().toArray()), false);
-            return;
-        }
-
-        MapCreatorTool.setSelectedType(stack, result.type());
-        MapCreatorTool.setBlockPos(stack, MapCreatorTool.BLOCK_POS_TAG_1, pos1);
-        MapCreatorTool.setBlockPos(stack, MapCreatorTool.BLOCK_POS_TAG_2, pos2);
-        MapCreatorTool.setDraftMapName(stack, "");
-
-        player.displayClientMessage(Component.translatable(result.messageKey(), result.arguments().toArray()), false);
-        FPSMatch.sendToPlayer(player, OpenMapCreatorToolScreenS2CPacket.fromStack(stack, MapCreatorToolModes.availableTypes()));
     }
 
     private static void writeNullableBlockPos(FriendlyByteBuf buf, BlockPos pos) {

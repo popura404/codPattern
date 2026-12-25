@@ -37,8 +37,6 @@ public final class FPSMItemRegister {
         if (FPSMCreativeModeTabRegister.CODPATTERN_TOOLS_AND_ITEMS_KEY.equals(event.getTabKey())) {
             event.accept(MAP_MANAGEMENT_TOOL);
             event.accept(MAP_DEPLOYMENT_TOOL);
-            event.accept(MAP_CREATOR_TOOL);
-            event.accept(SPAWN_POINT_TOOL);
         }
     }
 }

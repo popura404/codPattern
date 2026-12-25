@@ -1,5 +1,9 @@
 package com.phasetranscrystal.fpsmatch.common.packet;
 
+import com.cdp.codpattern.app.match.deployment.DeploymentPicking;
+import com.cdp.codpattern.app.match.deployment.DeploymentSessionService;
+import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
+import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolInteractionAction;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolAccessHelper;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolInteractionHit;
@@ -59,6 +63,14 @@ public class ToolInteractionC2SPacket {
             if (stack.getItem() instanceof WorldToolItem worldToolItem) {
                 if (!ToolAccessHelper.ensureAdminAccess(player)) {
                     return;
+                }
+                if (worldToolItem instanceof SpawnPointTool) return;
+                if (worldToolItem instanceof MapCreatorTool) {
+                    if (clickedPos == null || action == ToolInteractionAction.CTRL_RIGHT_CLICK
+                            || DeploymentSessionService.editing(player) || !player.canReach(clickedPos, 1)) return;
+                    var eye = player.getEyePosition();
+                    var target = DeploymentPicking.trace(player.level(), eye, clickedPos.getCenter().subtract(eye));
+                    if (!target.valid() || !clickedPos.equals(target.block())) return;
                 }
                 ToolInteractionHit hit = ToolInteractionHit.fromClicked(clickedPos, clickedFace);
                 worldToolItem.handleWorldInteraction(player, stack, action, hit);

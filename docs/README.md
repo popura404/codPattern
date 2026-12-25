@@ -1,8 +1,8 @@
 # COD Pattern
 
-[仓库入口](../README.md) | [English README](README.en.md) | [详细 Guide](GUIDE.md) | [Q&A](QANDA.md) | [更新日志](CHANGES.md)
+[仓库入口](../README.md) | [English README](README.en.md) | [详细 Guide](GUIDE.md) | [Q&A](QANDA.md) | [更新日志](CHANGES.md) | [地图工具验收](MAP-TOOLS-VALIDATION.md)
 
-> 本文对应 `0.11.0b`（Beta）。旧世界升级前请备份世界存档和游戏目录下的 `fpsmatch/`，迁移步骤见 [GUIDE.md](GUIDE.md)。
+> 本文包含尚未发布的地图工具更新。联机协议为 `26`，客户端和服务端请使用同一构建。旧世界升级前请备份世界存档和游戏目录下的 `fpsmatch/`，迁移步骤见 [GUIDE.md](GUIDE.md)。
 
 ## 项目概览
 
@@ -45,9 +45,9 @@ COD Pattern 是一个面向 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 
 ### 地图创建与管理
 
-- 地图创建工具用于选择范围并创建 FTL／TDM 地图。
-- 出生点工具按模式显示可用的点位层和区域层，用于预览、添加、删除、清空及动态候选合并。
-- 地图管理工具集中提供列表筛选、范围与维度信息、状态查看、改名、结束点设置、强制结束和删除。
+- 地图部署仪使用真实世界的自由飞行、正交俯视和第一人称预览，支持 FTL／TDM 建图与范围调整。
+- 分队伍编辑初始出生点，TDM 另可配置、合并动态候选点。连续放置、移动、调整朝向和删除均先进入草稿。可撤销、重做、核对范围与点位后批量保存当前地图。
+- 地图管理工具在同一个 Modern UI 界面内提供搜索筛选、范围与维度信息、部署检查、改名、结束传送、强制结算和删除进度。
 - 改名要求地图空闲且相关恢复已完成，同时更新地图身份与存储目录；操作前会校验名称和冲突。
 - 删除先结束对局、恢复并移出成员与观战者，清理完成后归档地图目录并注销地图。恢复未完成时保留地图，可在管理页查看进度、重试或取消。
 - 单张地图的结束点、后续新建地图使用的全局默认结束点、已有地图的命令批量设置分别保存和操作。修改全局默认不会覆盖已有地图。
@@ -88,10 +88,9 @@ COD Pattern 是一个面向 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 ### 强制结束与地图工具
 
 - `/roomforceend <mode> <map>`：权限等级 `2`，强制结束对局并恢复玩家，保留房间成员；地图管理页也提供此操作。
-- `codpattern:map_management_tool`：右键打开地图管理页。
-- `codpattern:map_creator_tool`：左键和右键分别选择两个角点，`Ctrl + 右键` 打开创建界面，选择模式并填写地图名。
-- `codpattern:spawn_point_tool`：`Ctrl + 右键` 打开设置界面，选择地图、团队及点位层或区域层后编辑。
-- 地图创建、出生点和区域编辑统一使用工具；旧的对应命令已移除。Zombies 地图部署使用 addon 提供的工具。
+- 右键使用 `codpattern:map_management_tool` 打开地图管理，或用 `codpattern:map_deployment_tool` 打开地图部署。两项快捷键可在控制设置中分别绑定，默认均未绑定。
+- 已有 `codpattern:map_creator_tool` 和 `codpattern:spawn_point_tool` 保留物品 ID 与 NBT。主手持有时按 `Ctrl + 右键` 可进入相应部署流程，详见 [操作指南](GUIDE.md#5-创建地图与配置复活点)。
+- 旧建图和点位命令已移除。附属玩法的部署工具与兼容性请查看对应附属说明。
 
 ## 配置与目录
 

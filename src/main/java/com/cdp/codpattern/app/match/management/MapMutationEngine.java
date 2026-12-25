@@ -89,6 +89,9 @@ final class MapMutationEngine {
             List<Path> entries = entries(source);
             try (var reservation = storage.beginManagement(room.gameType())) {
                 try {
+                    // The journal may later retire our teams by name. A deleted and re-created team
+                    // with the same spelling must never be recorded as belonging to this instance.
+                    original.getMapTeams().replacementTeams();
                     if (target != null) {
                         var definition = provider.captureDefinition(original).deepCopy();
                         var renamed = MapDefinitionCodec.withName(definition, target.mapName());

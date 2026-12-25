@@ -450,4 +450,22 @@ For multiplayer, update both the client and the server.
 - Reduced idle room polling, redundant lobby updates and writes of unchanged data. Improved player state recovery after reconnects, room transfers and match endings.
 - Completed translations for editing tools, map management and command feedback across all four supported languages.
 
+### 未发布
+
+#### 中文
+
+- 地图管理工具使用 Modern UI。搜索与详情、改名、单图结束传送、全局默认值、强制结算、删除确认和恢复进度集中在同一界面。
+- 新增地图部署仪。可在真实世界中用自由飞行、正交俯视或第一人称预览检查 FTL／TDM 地图。支持建图、调整范围、分队编辑点位、合并 TDM 动态候选点、撤销和重做。
+- 切图前暂存本地草稿。保存时按当前地图复核范围和各队图层，遇到越界、冲突或恢复问题时保留输入并提示处理。
+- 管理和部署各有一个默认未绑定的快捷键。旧建图和出生点物品保留 ID、模型与 NBT，主手持有并按 `Ctrl + 右键` 可打开对应部署流程。见[使用指南](GUIDE.md#5-创建地图与配置复活点)。
+- 联机协议升级至 `26`。客户端和服务端请同步更新。附属模组的运行兼容性需单独验证。
+
+#### English
+
+- Map Management now uses Modern UI for search, details, renaming, map and global end destinations, Force End, deletion confirmation and recovery progress.
+- The Map Deployment Tool supports live free flight, a top-down orthographic view and first-person spawn previews. Create FTL and TDM maps, resize them, edit team spawns, merge TDM candidates, and undo or redo changes.
+- Switching maps preserves local drafts. Review bounds and team layers together before saving a map. Out-of-bounds points, conflicts and pending recovery can block a save.
+- Management and Deployment have separate, initially unbound shortcuts. Legacy tools keep their item IDs, models and NBT. Hold one in the main hand and press `Ctrl + right-click` to open the corresponding deployment workflow.
+- Network protocol `26` requires matching client and server builds. Verify addon compatibility separately.
+
 ###### _**注意：0.5.5b 与其旧版本配置文件不再适用于新版本，需要手动移除，否则有可能导致崩溃。自 0.6.5b 及以后版本起，不再需要安装 fpsmatch 模组作为前置依赖。**_

@@ -11,6 +11,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -23,6 +24,15 @@ public abstract class MapToolItem extends Item {
         super(properties);
         this.kind = kind;
         this.tooltipKey = tooltipKey;
+    }
+
+    /** An empty main hand would otherwise activate the targeted container before the offhand gets a turn. */
+    @Nullable
+    public static InteractionHand priorityHand(Player player) {
+        var main = player.getMainHandItem();
+        if (main.getItem() instanceof MapToolItem) return InteractionHand.MAIN_HAND;
+        return main.isEmpty() && player.getOffhandItem().getItem() instanceof MapToolItem
+                ? InteractionHand.OFF_HAND : null;
     }
 
     @Override

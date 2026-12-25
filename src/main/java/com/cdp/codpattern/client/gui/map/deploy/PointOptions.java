@@ -86,7 +86,9 @@ final class PointOptions {
         for (int i = 0; i < layers.size(); i++) {
             var layer = layers.get(i);
             int column = (w + 4) / layers.size();
-            hud.button(x + i * column, 161, column - 4, I18n.get(layer.displayNameKey()), workspace.kind() == layer.kind(),
+            String compact = layer.displayNameKey() + ".short";
+            String label = I18n.get(I18n.exists(compact) ? compact : layer.displayNameKey());
+            hud.button(x + i * column, 161, column - 4, label, workspace.kind() == layer.kind(),
                     () -> workspace.layer(workspace.team(), layer.kind()));
         }
         boolean merge = workspace.editable() && workspace.supports(Action.MERGE) && data.teams().size() >= 2;
@@ -128,7 +130,8 @@ final class PointOptions {
         }
         var a = data.first();
         var b = data.second();
-        hud.panel(x, 335, w, 1, TILE);
+        if (!invalid && workspace.canBind()) hud.button(x, 317, w, t("legacy_bind"), false, workspace::bind);
+        hud.panel(x, 338, w, 1, TILE);
         hud.text(x, 341, w, data.dimension(), MUTED);
         hud.text(x, 358, w, "A    " + a.getX() + "    " + a.getY() + "    " + a.getZ(), WHITE);
         hud.text(x, 374, w, "B    " + b.getX() + "    " + b.getY() + "    " + b.getZ(), WHITE);

@@ -185,6 +185,11 @@ public class BaseTeam {
         return spawnPoints(kind).size();
     }
 
+    /** Return one immutable point without copying its entire layer for a small held-tool preview. */
+    public SpawnPointData getSpawnPointAt(SpawnPointKind kind, int index) {
+        return spawnPoints(kind).get(index);
+    }
+
     public TeamSpawnProfile getSpawnProfile() {
         return new TeamSpawnProfile(
                 getSpawnPointsData(SpawnPointKind.INITIAL),

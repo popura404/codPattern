@@ -25,6 +25,44 @@ public final class DeploymentJournal {
     private final Path record;
     private final String checksum;
 
+    @FunctionalInterface
+    interface Write {
+        String publishAndVerify() throws IOException;
+    }
+
+    /** Both point updates and room replacements must retain the same recovery barrier. */
+    static DeploymentResult commit(ServerMapStorage storage, ServerMapStorage.ManagementReservation reservation,
+                                   RoomId room, DeploymentPublication file, Write write, Runnable restoreRuntime) {
+        DeploymentJournal journal;
+        try {
+            journal = begin(storage, room, file);
+        } catch (IOException | RuntimeException failed) {
+            reservation.unresolved();
+            LogUtils.getLogger().error("Cannot secure deployment journal for {}", room, failed);
+            return DeploymentResult.fail("recovery_required");
+        }
+        try {
+            String revision = write.publishAndVerify();
+            if (revision.isBlank() || revision.equals("unsupported") || revision.equals("unpersisted"))
+                throw new IOException("Unconfirmed deployment");
+            journal.finish();
+            return new DeploymentResult(room, revision, "");
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            boolean restored = true;
+            try { restoreRuntime.run(); }
+            catch (RuntimeException | LinkageError ex) { failure.addSuppressed(ex); restored = false; }
+            try { restore(file); }
+            catch (IOException | RuntimeException | LinkageError ex) { failure.addSuppressed(ex); restored = false; }
+            if (restored) {
+                try { journal.finish(); }
+                catch (IOException | RuntimeException ex) { failure.addSuppressed(ex); restored = false; }
+            }
+            if (!restored) reservation.unresolved();
+            LogUtils.getLogger().warn("Deployment of {} failed, rollback verified={}", room, restored, failure);
+            return DeploymentResult.fail(restored ? "save_failed" : "recovery_required");
+        }
+    }
+
     private DeploymentJournal(Path record, String checksum) {
         this.record = record;
         this.checksum = checksum;
@@ -64,6 +102,26 @@ public final class DeploymentJournal {
         Files.delete(record);
     }
 
+    static void restore(DeploymentPublication file) throws IOException {
+        restore(file.path(), file.original(), hash(file.original()), hash(file.updated()), false);
+    }
+
+    /** Both live rollback and restart recovery refuse to overwrite another editor's revision. */
+    private static void restore(Path map, String original, String before, String after,
+                                boolean restarting) throws IOException {
+        StorageFiles.checkPath(map);
+        if (restarting && Files.notExists(map, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isDirectory(map.getParent())) throw new IOException("Original directory missing");
+            StorageFiles.create(map, original);
+        } else {
+            String current = StorageFiles.digest(map);
+            if (before.equals(current)) return;
+            if (!after.equals(current)) throw new IOException("Unrelated map change, rollback refused");
+            StorageFiles.write(map, original);
+        }
+        if (!before.equals(StorageFiles.digest(map))) throw new IOException("Unverified restored map");
+    }
+
     public static void recover(ServerMapStorage storage) {
         Path directory = directory(storage);
         try {
@@ -93,16 +151,7 @@ public final class DeploymentJournal {
             var map = storage.paths().map(registration.directory(), room.mapName()).resolve("map.json");
             var previous = registration.readDefinition(entry.original());
             if (!room.mapName().equals(previous.get("mapName").getAsString())) throw new IOException("Mismatched backup identity");
-            StorageFiles.checkPath(map);
-            if (Files.notExists(map, LinkOption.NOFOLLOW_LINKS)) {
-                if (!Files.isDirectory(map.getParent())) throw new IOException("Original directory missing");
-                StorageFiles.create(map, entry.original());
-            } else {
-                String current = StorageFiles.digest(map);
-                if (entry.after().equals(current)) StorageFiles.write(map, entry.original());
-                else if (!entry.before().equals(current)) throw new IOException("Unrelated map change, rollback refused");
-            }
-            if (!entry.before().equals(StorageFiles.digest(map))) throw new IOException("Unverified restored map");
+            restore(map, entry.original(), entry.before(), entry.after(), true);
             new DeploymentJournal(file, hash(encoded)).finish();
             LogUtils.getLogger().warn("Recovered interrupted deployment of {}", room);
         } catch (Exception failure) {

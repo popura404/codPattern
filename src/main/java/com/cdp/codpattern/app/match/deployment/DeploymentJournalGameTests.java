@@ -8,6 +8,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.util.UUID;
 
@@ -30,6 +31,15 @@ public final class DeploymentJournalGameTests {
             var publication = new DeploymentPublication(file, registration, before, after, candidate, candidate);
             StorageFiles.create(file, before);
             try {
+                String external = before.replace("opaque\":11", "opaque\":42");
+                StorageFiles.write(file, external);
+                try {
+                    DeploymentJournal.restore(publication);
+                    helper.assertTrue(false, "accepted a third-party write during rollback");
+                } catch (IOException expected) {
+                    helper.assertTrue(external.equals(Files.readString(file)), "external change overwritten");
+                }
+                StorageFiles.write(file, before);
                 for (int stage = 0; stage <= 3; stage++) {
                     var record = DeploymentJournal.begin(storage, room, publication);
                     if (stage > 0) publication.publish();

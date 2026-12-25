@@ -87,7 +87,7 @@ public final class DeploymentCommitService {
             return fail("source_conflict");
         }
         if (!changes.revision().equals(MapManagementService.revision(server, room))) return fail("stale");
-        try {
+        return DeploymentJournal.commit(storage, reservation, room, publication, () -> {
             runtime.apply(checkpoint);
             runtime.verify(publication.expectedRuntime());
             checkpoint.at(Stage.BEFORE_WRITE);
@@ -95,20 +95,8 @@ public final class DeploymentCommitService {
             checkpoint.at(Stage.PUBLISHED);
             publication.verify();
             runtime.verify(publication.expectedRuntime());
-            var revision = MapManagementService.revision(server, room);
-            if (revision.isBlank() || revision.equals("unpersisted") || revision.equals("unsupported"))
-                throw new IOException("Cannot confirm committed revision");
-            return new DeploymentResult(room, revision, "");
-        } catch (IOException | RuntimeException | LinkageError failure) {
-            boolean restored = true;
-            try { runtime.restore(); }
-            catch (RuntimeException | LinkageError ex) { failure.addSuppressed(ex); restored = false; }
-            try { publication.restore(); }
-            catch (IOException | RuntimeException | LinkageError ex) { failure.addSuppressed(ex); restored = false; }
-            if (!restored) reservation.unresolved();
-            LOGGER.warn("Deployment failed for {}, rollback verified={}", room, restored, failure);
-            return fail(restored ? "save_failed" : "recovery_required");
-        }
+            return MapManagementService.revision(server, room);
+        }, runtime::restore);
     }
 
     private static DeploymentChangeSet differences(DeploymentSnapshot current, DeploymentChangeSet changes) {

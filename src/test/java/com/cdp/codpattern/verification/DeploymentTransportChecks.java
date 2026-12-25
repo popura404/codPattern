@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.deployment.ToolKind;
 import com.cdp.codpattern.app.match.deployment.ToolSource;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.network.map.DeploymentPage;
+import com.cdp.codpattern.network.map.LegacyToolBinding;
 import com.cdp.codpattern.network.map.MapToolRequest;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import io.netty.buffer.Unpooled;
@@ -42,6 +43,15 @@ final class DeploymentTransportChecks {
             reject(() -> new MapToolRequest(MapToolRequest.Action.OPEN, SESSION, 0, ToolKind.DEPLOYMENT, ToolSource.KEY, null));
             reject(() -> new MapToolRequest(MapToolRequest.Action.READ, SESSION, 1, ToolKind.DEPLOYMENT, ToolSource.KEY, null));
             reject(() -> new MapToolRequest(MapToolRequest.Action.CLOSE, SESSION, 1, ToolKind.DEPLOYMENT, ToolSource.KEY, ROOM));
+            var binding = new LegacyToolBinding(SESSION, 8, ROOM, "revision", "kortac", SpawnPointKind.INITIAL);
+            buffer.clear();
+            binding.encode(buffer);
+            if (!binding.equals(LegacyToolBinding.decode(buffer))) throw new AssertionError("binding mismatch");
+            buffer.clear();
+            binding.encode(buffer);
+            buffer.writeByte(5);
+            reject(() -> LegacyToolBinding.decode(buffer));
+            reject(() -> new LegacyToolBinding(SESSION, 9, ROOM, "version", "spectator", SpawnPointKind.INITIAL));
             for (int count : new int[]{0, 50, 128, 129, 500, 2000, DeploymentSnapshot.MAX_POINTS}) {
                 roundTrip(buffer, count);
             }

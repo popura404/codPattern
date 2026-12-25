@@ -26,5 +26,8 @@ final class DeploymentPacketRegistrar {
         channel.messageBuilder(DeploymentUpload.class, ModNetworkChannel.nextMessageId(), NetworkDirection.PLAY_TO_SERVER)
                 .encoder(DeploymentUpload::encode).decoder(DeploymentUpload::decode)
                 .consumerMainThread(DeploymentUpload::handle).add();
+        channel.messageBuilder(LegacyToolBinding.class, ModNetworkChannel.nextMessageId(), NetworkDirection.PLAY_TO_SERVER)
+                .encoder(LegacyToolBinding::encode).decoder(LegacyToolBinding::decode)
+                .consumerMainThread(LegacyToolBinding::handle).add();
     }
 }

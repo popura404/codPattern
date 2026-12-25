@@ -20,6 +20,11 @@ import java.util.function.Supplier;
 public final class DeploymentWrites {
     final DeploymentFragments fragments = new DeploymentFragments();
     private int frameStart, frames;
+    // Each authorized session owns at most one complete upload. Removing a session also cancels it.
+    private record Pending(long order, int queuedAt, UUID operation, long sequence, Object payload,
+                           Supplier<DeploymentResult> action) {}
+    private static long nextOrder;
+    private Pending pending;
     private record Outcome(Object payload, DeploymentResult result) {}
     private final HashMap<UUID, Outcome> receipts = new HashMap<>();
 
@@ -90,19 +95,47 @@ public final class DeploymentWrites {
     static void submit(ServerPlayer player, UUID token, UUID op, long seq, Object payload,
                        Supplier<DeploymentResult> action) {
         var session = authorized(player, token);
-        DeploymentResult result;
-        if (session == null) result = DeploymentResult.fail("expired");
-        else if (!DeploymentSessionService.limit(player)) result = DeploymentResult.fail("rate_limited");
+        String error;
+        if (session == null) error = "expired";
+        else if (!DeploymentSessionService.limit(player)) error = "rate_limited";
         else {
-            session.touched = player.server.getTickCount();
-            result = session.writes.apply(op, payload, seq > session.sequence, () -> {
-                session.sequence = seq;
-                var applied = action.get();
-                if (applied.success()) session.baseline = null;
-                return applied;
-            });
+            var state = session.writes;
+            var previous = state.receipts.get(op);
+            if (previous != null) {
+                var result = previous.payload().equals(payload) ? previous.result() : DeploymentResult.fail("replay");
+                ModNetworkChannel.sendToPlayer(new DeploymentReceipt(token, op, result), player);
+                return;
+            }
+            if (state.pending != null) {
+                if (!state.pending.operation().equals(op)) error = "rate_limited";
+                else if (!state.pending.payload().equals(payload)) error = "replay";
+                else return; // The original receipt will acknowledge both deliveries.
+            } else if (seq <= session.sequence) error = "stale";
+            else {
+                session.touched = player.server.getTickCount();
+                state.pending = new Pending(++nextOrder, session.touched, op, seq, payload, action);
+                return;
+            }
         }
-        ModNetworkChannel.sendToPlayer(new DeploymentReceipt(token, op, result), player);
+        ModNetworkChannel.sendToPlayer(new DeploymentReceipt(token, op, DeploymentResult.fail(error)), player);
+    }
+
+    long pendingOrder() {
+        return pending == null ? Long.MAX_VALUE : pending.order();
+    }
+
+    void flush(Session session) {
+        var request = pending;
+        pending = null;
+        var player = session.owner;
+        var result = apply(request.operation(), request.payload(), request.sequence() > session.sequence, () -> {
+            session.sequence = request.sequence();
+            if (player.server.getTickCount() - request.queuedAt() > 100) return DeploymentResult.fail("rate_limited");
+            var applied = request.action().get();
+            if (applied.success()) session.baseline = null;
+            return applied;
+        });
+        ModNetworkChannel.sendToPlayer(new DeploymentReceipt(session.grant.session(), request.operation(), result), player);
     }
 
     DeploymentResult apply(UUID op, Object payload, boolean fresh, Supplier<DeploymentResult> action) {

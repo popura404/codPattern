@@ -152,6 +152,9 @@ repositories {
 
 def requestedTaskNames = gradle.startParameter.taskNames.collect { it.toLowerCase() }
 def dedicatedServerRunRequested = requestedTaskNames.any { it.contains('server') || it.contains('rungametest') }
+// Forge rejects development clients if the dedicated server omits Modern UI's network channel.
+// Mirror the embedded production dependency on runServer. GameTest still verifies headless loading.
+def headlessGameTest = requestedTaskNames.any { it.contains('rungametest') }
 def withLrTactical = (findProperty('withLrTactical') ?: 'false').toString().toBoolean()
 def withTaczAddon = (findProperty('withTaczAddon') ?: (!dedicatedServerRunRequested).toString()).toString().toBoolean()
 
@@ -160,11 +163,11 @@ dependencies {
         jarJar.ranged(it, "[${modernUiRevision}]")
         transitive = false
     }
-    add(dedicatedServerRunRequested ? 'compileOnly' : 'implementation',
+    add(headlessGameTest ? 'compileOnly' : 'implementation',
             fg.deobf("icyllis.modernui.development:ModernUI-Forge:${modernUiRevision}"))
     // Core contains Arc3D. CommonMark is the single runtime dependency
     // absent from both the framework JARs and Minecraft's own libraries.
-    def frameworkScope = dedicatedServerRunRequested ? 'compileOnly' : 'minecraftLibrary'
+    def frameworkScope = headlessGameTest ? 'compileOnly' : 'minecraftLibrary'
     add(frameworkScope, "icyllis.modernui:ModernUI-Core:${modernui_framework_version}@jar")
     add(frameworkScope, "icyllis.modernui:ModernUI-Markflow:${modernui_framework_version}@jar")
     add(frameworkScope, 'org.commonmark:commonmark:0.25.0')

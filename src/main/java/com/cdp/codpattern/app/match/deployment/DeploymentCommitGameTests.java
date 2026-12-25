@@ -136,7 +136,26 @@ public final class DeploymentCommitGameTests {
             core.registerMap(mode, reloaded);
             var resumed = DeploymentSnapshot.capture(admin.server, room);
             helper.assertTrue(resumed.points().equals(fresh.points()) && resumed.endConfigured(), "reload mismatch");
-            var clear = new DeploymentChangeSet(room, resumed.revision(), List.of(new Layer("kortac", INITIAL, List.of())));
+            var layers = List.of(new Layer("kortac", INITIAL, List.of()));
+            String beforeClear = Files.readString(file);
+            try {
+                DeploymentCommitService.commit(admin, resumed, new DeploymentChangeSet(room, resumed.revision(), layers),
+                        stage -> { if (stage == Stage.PUBLISHED) throw new SimulatedCrash(); });
+                helper.assertTrue(false, "pure point commit did not reach publication");
+            } catch (SimulatedCrash expected) {
+                helper.assertTrue(!beforeClear.equals(Files.readString(file)), "crash before file replacement");
+            }
+            core.unregisterMap(reloaded);
+            provider.retire(reloaded);
+            DeploymentJournal.recover(storage);
+            DeploymentJournal.recover(storage);
+            helper.assertTrue(beforeClear.equals(Files.readString(file)) && !storage.managementUnavailable(mode),
+                    "point-only recovery did not restore the original map for " + mode);
+            var recovered = provider.createRenamed(level, registration.readDefinition(Files.readString(file)), name);
+            core.registerMap(mode, recovered);
+            resumed = DeploymentSnapshot.capture(admin.server, room);
+            helper.assertTrue(resumed.points().equals(fresh.points()), "recovered points differ");
+            var clear = new DeploymentChangeSet(room, resumed.revision(), layers);
             var cleared = DeploymentCommitService.commit(admin, resumed, clear);
             var after = registration.readDefinition(Files.readString(file));
             var oldTeam = after.getAsJsonObject("teams").getAsJsonObject("legacy-key");
@@ -149,6 +168,9 @@ public final class DeploymentCommitGameTests {
             });
         }
     }
+
+    /** Bypasses ordinary exception rollback to leave exactly the files a restart would encounter. */
+    private static final class SimulatedCrash extends Error { }
 
     private static DeploymentChangeSet changes(DeploymentSnapshot base, DeploymentPicking.Hit hit) {
         var original = base.points();

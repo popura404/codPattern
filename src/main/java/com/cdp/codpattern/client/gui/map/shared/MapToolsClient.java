@@ -4,9 +4,11 @@ import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.match.deployment.*;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.gui.map.deploy.DeploymentScreen;
+import com.cdp.codpattern.client.gui.map.deploy.LegacyDeployment;
 import com.cdp.codpattern.client.gui.screen.MapManagementScreen;
 import com.cdp.codpattern.network.map.*;
-import com.phasetranscrystal.fpsmatch.common.item.FPSMItemRegister;
+import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -25,20 +27,20 @@ import static com.cdp.codpattern.network.map.MapToolRequest.Action.*;
 
 @Mod.EventBusSubscriber(modid = "codpattern", value = Dist.CLIENT)
 public final class MapToolsClient {
-    private record Context(LocalPlayer owner, ClientLevel level, Connection connection, MapToolRequest request, long until) {
+    private record Context(LocalPlayer owner, ClientLevel level, Connection connection, MapToolRequest request,
+                           long until, LegacyDeployment legacy) {
         boolean valid() {
             var mc = Minecraft.getInstance();
             if (mc.level != level || mc.player != owner || !owner.isAlive() || !connection.isConnected()
                     || owner.connection.getConnection() != connection) return false;
-            if (request.source() == ToolSource.KEY) return true;
-            return owner.getItemInHand(request.source().hand()).is(request.kind() == ToolKind.MANAGEMENT
-                    ? FPSMItemRegister.MAP_MANAGEMENT_TOOL.get() : FPSMItemRegister.MAP_DEPLOYMENT_TOOL.get());
+            return request.source().matches(owner, request.kind());
         }
     }
 
     private static Context context;
     private static ToolGrant grant;
     private static long sequence;
+    private static long binding;
     private static Read pending;
     private static Write writing;
     private record Write(UUID id, Runnable send, Consumer<DeploymentResult> callback, long until, boolean retried) {}
@@ -56,12 +58,20 @@ public final class MapToolsClient {
     private MapToolsClient() {}
 
     public static void request(ToolKind kind, ToolSource source) {
+        request(kind, source, null);
+    }
+
+    public static void legacy(ToolSource source, BlockPos clicked) {
+        request(ToolKind.DEPLOYMENT, source, clicked);
+    }
+
+    private static void request(ToolKind kind, ToolSource source, BlockPos clicked) {
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null
-                || mc.getConnection() == null || context != null) return;
+                || mc.getConnection() == null || context != null || !source.matches(mc.player, kind)) return;
         var request = new MapToolRequest(OPEN, UUID.randomUUID(), ++sequence, kind, source, null);
         context = new Context(mc.player, mc.level, mc.getConnection().getConnection(), request,
-                System.nanoTime() + 10_000_000_000L);
+                System.nanoTime() + 10_000_000_000L, LegacyDeployment.capture(mc.player, source, clicked));
         ModNetworkChannel.sendToServer(request);
     }
 
@@ -69,6 +79,13 @@ public final class MapToolsClient {
 
     public static boolean active(ToolGrant expected) {
         return grant != null && grant.equals(expected) && context != null && context.valid();
+    }
+
+    public static void bind(ToolGrant expected, DeploymentSnapshot snapshot, String team, SpawnPointKind kind) {
+        if (!active(expected) || expected.source() != ToolSource.LEGACY_SPAWN || writing != null) return;
+        binding = ++sequence;
+        ModNetworkChannel.sendToServer(new LegacyToolBinding(expected.session(), binding, snapshot.room(),
+                snapshot.revision(), team, kind));
     }
 
     public static long read(ToolGrant expected, RoomId room) {
@@ -123,7 +140,12 @@ public final class MapToolsClient {
         context = null;
         grant = null;
         pending = null;
+        binding = 0;
         writing = null;
+        release(connection, expected);
+    }
+
+    private static void release(Connection connection, ToolGrant expected) {
         var listener = Minecraft.getInstance().getConnection();
         if (listener != null && listener.getConnection() == connection && connection.isConnected())
             ModNetworkChannel.sendToServer(new MapToolRequest(CLOSE, expected.session(), ++sequence,
@@ -156,27 +178,47 @@ public final class MapToolsClient {
     }
 
     public static void reply(Connection connection, MapToolReply response) {
+        // A reply may outlive the opening request when a menu opens or the held item changes.
+        // Release only that unclaimed session, never a newer grant or a duplicate of the current one.
+        var offered = response.grant();
+        if (offered != null) {
+            if (grant != null && grant.session().equals(offered.session())) return;
+            if (context == null || connection != context.connection() || grant != null
+                    || !context.request().token().equals(response.token())
+                    || context.request().sequence() != response.sequence()) {
+                release(connection, offered);
+                return;
+            }
+        }
         if (context == null || connection != context.connection()) return;
         var mc = Minecraft.getInstance();
         if (grant == null) {
             var request = context.request();
             if (!request.token().equals(response.token()) || response.sequence() != request.sequence()) return;
-            if (!context.valid() || mc.screen != null || context.until() < System.nanoTime()) { context = null; return; }
-            var received = response.grant();
-            if (received == null || received.kind() != request.kind() || received.source() != request.source()
-                    || !received.dimension().equals(mc.level.dimension().location().toString())) {
+            if (!context.valid() || mc.screen != null || context.until() < System.nanoTime()) {
                 context = null;
-                mc.player.displayClientMessage(Component.translatable("screen.codpattern.deploy." + response.error()), true);
+                if (offered != null) release(connection, offered);
                 return;
             }
-            grant = received;
-            mc.setScreen(received.kind() == ToolKind.MANAGEMENT
-                    ? new MapManagementScreen(received) : new DeploymentScreen(received));
+            if (offered == null || offered.kind() != request.kind() || offered.source() != request.source()
+                    || !offered.dimension().equals(mc.level.dimension().location().toString())) {
+                context = null;
+                if (offered != null) release(connection, offered);
+                String error = response.error().isBlank() ? "expired" : response.error();
+                mc.player.displayClientMessage(Component.translatable("screen.codpattern.deploy." + error), true);
+                return;
+            }
+            grant = offered;
+            mc.setScreen(offered.kind() == ToolKind.MANAGEMENT
+                    ? new MapManagementScreen(offered) : new DeploymentScreen(offered, context.legacy()));
         } else if (grant.session().equals(response.token())) {
             if (response.sequence() == 0 || response.error().equals("expired")) {
                 close(grant);
                 if (mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen) mc.setScreen(null);
                 if (mc.player != null) mc.player.displayClientMessage(Component.translatable("screen.codpattern.deploy.expired"), true);
+            } else if (binding == response.sequence() && mc.screen instanceof DeploymentScreen host) {
+                binding = 0;
+                host.bindingResult(response.error());
             } else if (pending != null && pending.id == response.sequence()) finish(null, response.error());
         }
     }

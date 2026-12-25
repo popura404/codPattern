@@ -161,6 +161,16 @@ public final class MapManagementGameTests {
             Files.delete(blockedPath);
             String occupiedTeam = "frontline_" + target.mapName() + "_spectator";
             var scoreboard = helper.getLevel().getScoreboard();
+            var foreign = map.getMapTeams().getSpectatorTeam().getPlayerTeam();
+            scoreboard.addPlayerToTeam("external-member", foreign);
+            try {
+                helper.assertTrue(MapMutationService.rename(server, room, revision, target.mapName()).outcome()
+                                == MapMutationService.Outcome.FAILED && !Files.exists(destination)
+                                && scoreboard.getPlayerTeam(foreign.getName()) == foreign,
+                        "a scoreboard with a foreign member must not enter a retirement journal");
+            } finally {
+                scoreboard.removePlayerFromTeam("external-member", foreign);
+            }
             var existing = scoreboard.addPlayerTeam(occupiedTeam);
             var failed = MapMutationService.rename(server, room, revision, target.mapName());
             helper.assertTrue(failed.outcome() == MapMutationService.Outcome.FAILED, "constructor conflict rolls back: " + failed);

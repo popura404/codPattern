@@ -119,7 +119,47 @@ public final class DeploymentWorkspaceTest {
         check(creation.receive(5, west, new DeploymentSnapshot(west, "revision", dimension, data.first(), data.second(),
                 data.teams(), List.of(), "", true), ""), "new map ready");
         points(creation, grant, reads);
-        System.out.println("PASS deployment workspace: isolated replies, layers, timeout, empty modes, idle traffic, creation, points, conflicts and bounds");
+        legacy(grant, modes, rows, store, data);
+        System.out.println("PASS deployment workspace: isolated replies, layers, timeout, empty modes, idle traffic, creation, points, conflicts, bounds and legacy tools");
+    }
+
+    private static void legacy(ToolGrant grant, List<MapAdminData.ModeRow> modes, List<MapAdminData.MapRow> rows,
+                               DraftStore store, DeploymentSnapshot data) {
+        var requests = new ArrayList<MapAdminRequestPacket>();
+        var reads = new ArrayList<RoomId>();
+        var catalog = new MapCatalogController(new MapSelectionModel("legacy"), requests::add, false);
+        var editor = new DeploymentWorkspace(grant, catalog, (token, id) -> {
+            reads.add(id);
+            return (long) reads.size();
+        }, System::currentTimeMillis, store, (token, packet, consumer) -> {
+            throw new AssertionError("legacy import cannot submit");
+        });
+        var hit = corner(new BlockPos(1, 1, 1));
+        String mode = data.room().gameType();
+        editor.legacy(new LegacyDeployment(false, mode, "missing", null, null, "two", INITIAL, hit, 75, ""));
+        editor.refresh();
+        editor.accept(MapAdminResponsePacket.list(requests.get(0), modes, rows, 2, 1, 0));
+        check(reads.isEmpty() && editor.needsLegacyChoice() && editor.notice().equals("legacy_target"),
+                "lost map must not default to first");
+        editor.legacy(new LegacyDeployment(false, mode, "Port", null, null, "removed", INITIAL, hit, 75, ""));
+        editor.refresh();
+        editor.accept(MapAdminResponsePacket.list(requests.get(1), modes, rows, 2, 1, 0));
+        check(editor.receive(1, data.room(), data, "") && editor.team().isEmpty() && !editor.dirty(),
+                "removed team cannot fall back or import");
+        editor.legacy(new LegacyDeployment(false, mode, "Port", null, null, "two", DYNAMIC_CANDIDATE, hit, 75, ""));
+        editor.refresh();
+        editor.accept(MapAdminResponsePacket.list(requests.get(2), modes, rows, 2, 1, 0));
+        check(editor.receive(2, data.room(), data, "") && !editor.receive(2, data.room(), data, "")
+                && editor.draft().count() == 1 && editor.selected().pos().equals(hit.block().above())
+                && editor.selected().yaw() == 75 && editor.kind() == DYNAMIC_CANDIDATE
+                && editor.team().equals("two") && editor.notice().equals("legacy_pick"), "one pick, one draft");
+        editor.discard(false);
+        editor.legacy(new LegacyDeployment(true, mode, "North", hit, null, "", null, null, 0, ""));
+        editor.refresh();
+        editor.accept(MapAdminResponsePacket.list(requests.get(3), modes, rows, 2, 1, 0));
+        check(editor.creation().name().equals("North") && editor.creation().data().first().equals(hit)
+                && editor.creation().next() == 2 && reads.size() == 2, "creator imports a partial draft without reading a room");
+        check(editor.finishCreation(true), "discard imported draft");
     }
 
     private static void points(DeploymentWorkspace editor, ToolGrant grant, List<RoomId> reads) {

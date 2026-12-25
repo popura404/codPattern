@@ -8,8 +8,6 @@ import com.cdp.codpattern.compat.fpsmatch.data.CodMapPersistence;
 import com.cdp.codpattern.compat.fpsmatch.map.CodTdmMap;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.cdp.codpattern.network.map.*;
-import com.phasetranscrystal.fpsmatch.common.item.FPSMItemRegister;
-import com.phasetranscrystal.fpsmatch.common.packet.MapCreatorToolActionC2SPacket;
 import com.phasetranscrystal.fpsmatch.common.service.MapCreationService;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
@@ -20,8 +18,6 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import java.nio.file.Files;
@@ -82,13 +78,12 @@ public final class EndTeleportGameTests {
             helper.assertTrue(EndTeleportService.save(admin, null, defaultRevision, second).code().equals("saved"), "change default");
             helper.assertTrue(EndTeleportService.read(admin, room).point().orElseThrow().equals(first), "existing map retains old default");
             String laterName = prefix + "-later-tool";
-            admin.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FPSMItemRegister.MAP_CREATOR_TOOL.get()));
-            new MapCreatorToolActionC2SPacket(MapCreatorToolActionC2SPacket.Action.CREATE, "frontline", laterName,
-                    BlockPos.ZERO, new BlockPos(4, 4, 4)).process(admin);
+            helper.assertTrue(MapCreationService.instance().createMap(admin, "frontline", laterName,
+                    BlockPos.ZERO, new BlockPos(4, 4, 4)).success(), "create after default update");
             BaseMap laterMap = core.getMapByTypeWithName("frontline", laterName).orElseThrow();
             maps.add(laterMap);
             helper.assertTrue(EndTeleportService.read(admin, RoomId.of("frontline", laterName)).point().orElseThrow().equals(second),
-                    "GUI creation request copies changed default");
+                    "new map copies changed default");
             var mapSnapshot = EndTeleportService.read(admin, room);
             helper.assertTrue(mapSnapshot.editable(), "idle map supports editing");
             var current = MapAdminRequestPacket.teleport(MapAdminRequestPacket.Operation.CURRENT_POSITION,

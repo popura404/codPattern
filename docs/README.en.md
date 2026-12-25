@@ -2,7 +2,7 @@
 
 [Repository README](../README.md) | [中文文档](README.md) | [Detailed Guide (Chinese)](GUIDE.md) | [Q&A (Chinese)](QANDA.md) | [Changelog](CHANGES.md)
 
-> This document covers `0.11.0b` (Beta). Before upgrading an existing world, back up the world save and the game directory's `fpsmatch/` folder. See [GUIDE.md](GUIDE.md) for migration steps.
+> This document includes unreleased map tools. Network protocol `26` requires matching client and server builds. Back up the world save and the game directory's `fpsmatch/` folder before upgrading. See [GUIDE.md](GUIDE.md) for migration steps.
 
 ## Overview
 
@@ -45,9 +45,9 @@ Loadouts, weapon filters, room state, map edits, and match phases are validated 
 
 ### Map Creation and Management
 
-- The Map Creator Tool selects a region and creates FTL/TDM maps.
-- The Spawn Point Tool shows the point and area layers supported by each mode, with previews, adding, deleting, clearing, and dynamic candidate merging.
-- The Map Management Tool provides filtered lists, dimensions and bounds, status, renaming, end-point settings, Force End, and deletion.
+- Use the Map Deployment Tool to create FTL and TDM maps or adjust their bounds in the live world. Use free flight, a top-down orthographic view, or a first-person spawn preview.
+- Edit initial spawns by team and merge dynamic candidates in TDM. Placement, movement, rotation and deletion update the local draft. Undo or redo edits, review the changes, then save one map at a time.
+- The Map Management Tool keeps map search, details, deployment checks, renaming, end-point settings, Force End and deletion progress in one Modern UI screen.
 - Renaming requires an idle map with its recovery completed. It validates names and conflicts, then updates the map identity and storage directory.
 - Deletion first ends the match, restores and removes members and spectators, then archives the map directory and unregisters the map after cleanup. Pending recovery retains the map; its progress, retry, and cancellation are available in Map Management.
 - A map's end point, the global default for future maps, and the command that updates existing maps have separate scopes. Changing the global default does not overwrite existing maps.
@@ -88,10 +88,10 @@ Permission levels below are server command permission levels. In-game map tools 
 ### Force End and Map Tools
 
 - `/roomforceend <mode> <map>`: Requires permission level `2`; ends a match and restores players while retaining room membership. Map Management also provides this action.
-- `codpattern:map_management_tool`: Right-click to open Map Management.
-- `codpattern:map_creator_tool`: Left-click and right-click to select the two corners. Use `Ctrl + right-click` to open the creation screen, choose a mode, and enter a map name.
-- `codpattern:spawn_point_tool`: Use `Ctrl + right-click` to open its settings, then select the map, team, and available point or area layer.
-- Map creation, spawn editing, and area editing use tools; the former commands have been removed. Zombies map deployment uses tools supplied by the addon.
+- Right-click `codpattern:map_management_tool` to open Map Management or `codpattern:map_deployment_tool` to open Map Deployment. You can assign separate shortcuts in Controls. Both start unbound.
+- To create a map, right-click two solid blocks in Deployment. Supply different minimum and maximum Y values if the corners are level. Register the map, select a team and layer, then right-click safe top surfaces to place spawns. Use `Ctrl + Z` and `Ctrl + Y` for undo and redo. `Ctrl + S` stores a draft during bounds selection and opens the save review during point editing.
+- Existing `codpattern:map_creator_tool` and `codpattern:spawn_point_tool` items retain their IDs and NBT. Hold one in the main hand and use `Ctrl + right-click` to open the corresponding deployment workflow. If the spawn tool has no valid target, select a map, team and layer, then choose **Bind held tool**. Verify imported data before saving the map.
+- The former creation and spawn commands have been removed. Check each addon's own instructions for supported tools and compatibility.
 
 ## Configuration and Directories
 
