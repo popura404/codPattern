@@ -8,6 +8,7 @@ import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.math.Axis;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.util.RenderDistance;
@@ -20,8 +21,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.lwjgl.opengl.GL11;
 
 public final class BackpackEquipmentRenderer {
+    private static final float REFIT_FOV = (float) Math.toRadians(30);
+
     private BackpackEquipmentRenderer() {
     }
 
@@ -85,14 +91,60 @@ public final class BackpackEquipmentRenderer {
     }
 
     public static void renderModel(GuiGraphics graphics, ItemStack stack, int x, int y, int width, int height) {
-        renderModel(graphics, stack, x, y, width, height, RefitPreviewCamera.Pose.OVERVIEW);
+        if (stack.isEmpty() || width <= 0 || height <= 0) return;
+        graphics.flush();
+        PoseStack pose = graphics.pose();
+        pose.pushPose();
+        try {
+            pose.translate(x + width / 2f, y + height / 2f, 160);
+            renderCenteredModel(graphics, pose, stack, width, height, RefitPreviewCamera.Pose.OVERVIEW);
+        } finally {
+            pose.popPose();
+            // The item mesh writes depth above GUI widgets. Start subsequent labels and controls with clean depth.
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        }
     }
 
-    static void renderModel(GuiGraphics graphics, ItemStack stack, int x, int y, int width, int height,
-                            RefitPreviewCamera.Pose camera) {
-        if (stack.isEmpty() || width <= 0 || height <= 0) {
-            return;
+    static void renderRefitModel(GuiGraphics graphics, ItemStack stack, int x, int y, int width, int height,
+                                 RefitPreviewCamera.Pose camera) {
+        if (stack.isEmpty() || width <= 0 || height <= 0) return;
+        graphics.flush();
+        // Capture the actual stage after the refit screen and backpack canvas applied their UI scales.
+        Matrix4f canvas = graphics.pose().last().pose();
+        Vector3f topLeft = canvas.transformPosition(x, y, 0, new Vector3f());
+        Vector3f bottomRight = canvas.transformPosition(x + width, y + height, 0, new Vector3f());
+        Matrix4f guiProjection = new Matrix4f(RenderSystem.getProjectionMatrix());
+        VertexSorting guiSorting = RenderSystem.getVertexSorting();
+        PoseStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushPose();
+        try {
+            Matrix4f guiToClip = new Matrix4f(guiProjection).mul(RenderSystem.getModelViewMatrix());
+            guiToClip.transformProject(topLeft);
+            guiToClip.transformProject(bottomRight);
+            // The stage frames the camera. During a close-up the gun can extend behind adjacent controls.
+            float distance = (float) (height * .5 / Math.tan(REFIT_FOV * .5));
+            Matrix4f projection = new Matrix4f()
+                    .translation((topLeft.x + bottomRight.x) * .5f, (topLeft.y + bottomRight.y) * .5f, 0)
+                    .scale((bottomRight.x - topLeft.x) * .5f, (bottomRight.y - topLeft.y) * .5f, 1)
+                    .perspective(REFIT_FOV, (float) width / height, distance * .02f, distance * 12);
+            modelView.setIdentity();
+            RenderSystem.applyModelViewMatrix();
+            RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            PoseStack item = new PoseStack();
+            item.translate(0, 0, -distance);
+            renderCenteredModel(graphics, item, stack, width, height, camera);
+        } finally {
+            // Depth written by the 3D model must never occlude widgets drawn with GUI projection.
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            RenderSystem.setProjectionMatrix(guiProjection, guiSorting);
+            modelView.popPose();
+            RenderSystem.applyModelViewMatrix();
         }
+    }
+
+    private static void renderCenteredModel(GuiGraphics graphics, PoseStack pose, ItemStack stack,
+                                            int width, int height, RefitPreviewCamera.Pose camera) {
         Minecraft mc = Minecraft.getInstance();
         // FIXED uses the pack's item-frame origin and 3D mesh, including equipped attachments.
         float yaw = 18;
@@ -127,11 +179,7 @@ public final class BackpackEquipmentRenderer {
             }
         }
 
-        graphics.flush();
-        PoseStack pose = graphics.pose();
-        pose.pushPose();
         try {
-            pose.translate(x + width / 2f, y + height / 2f, 160);
             pose.scale(scale, -scale, scale);
             var rollRotation = Axis.ZP.rotationDegrees(roll);
             var pitchRotation = Axis.XP.rotationDegrees(12);
@@ -149,7 +197,6 @@ public final class BackpackEquipmentRenderer {
             graphics.flush();
         } finally {
             Lighting.setupFor3DItems();
-            pose.popPose();
         }
     }
 }

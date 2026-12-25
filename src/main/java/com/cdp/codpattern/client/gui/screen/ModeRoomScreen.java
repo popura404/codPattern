@@ -4,6 +4,8 @@ import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
+import com.cdp.codpattern.app.match.model.TeamDescriptor;
 import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.client.extension.StartVotePresentationRule;
 import com.cdp.codpattern.client.gui.BackNavigation;
@@ -21,6 +23,8 @@ import com.cdp.codpattern.client.gui.screen.match.ModeRoomInfoPanelRenderer;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomListRenderer;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomSessionState;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomStateEvaluator;
+import com.cdp.codpattern.client.gui.screen.match.ModeRoomTeamPage;
+import com.cdp.codpattern.client.gui.screen.match.ModeRoomTextFormatter;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomUiState;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import net.minecraft.client.Minecraft;
@@ -28,36 +32,36 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FastColor;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 public class ModeRoomScreen extends Screen {
-    private static final String LEGACY_KORTAC_TEAM = "kortac";
-    private static final String LEGACY_SPECGRU_TEAM = "specgru";
-
     private static final int BASE_ROOM_HEADER_HEIGHT = 38;
     private static final int BACKGROUND_SCRIM = 0x50000000;
     private static final long ENTER_ANIMATION_MS = 180L;
-    private static final long ROOM_LIST_APPLY_DEBOUNCE_MS = 60L;
     private static final long INFO_CONTENT_FADE_MS = 85L;
 
-    private final ModeRoomSessionState roomState = new ModeRoomSessionState();
+    private final ModeRoomSessionState roomState;
     private final ModeRoomUiState uiState = new ModeRoomUiState();
     private final ModeRoomActionController actionController;
     private final String modeFilterGameType;
     private final Screen previousScreen;
-    private final ModeRoomListRenderer roomListRenderer = new ModeRoomListRenderer();
-    private final ModeRoomInfoPanelRenderer infoPanel = new ModeRoomInfoPanelRenderer();
+    private ModeRoomListRenderer roomListRenderer = new ModeRoomListRenderer();
+    private ModeRoomInfoPanelRenderer infoPanel = new ModeRoomInfoPanelRenderer();
+    private ClientLevel subscribedLevel;
+    private ClientPacketListener subscribedConnection;
     private ModeDescriptor backdropMode;
     private ModeLobbyCaption emptyCaption;
     private Component header;
@@ -86,22 +90,22 @@ public class ModeRoomScreen extends Screen {
     // 视觉状态
     private long openedAtMs = 0L;
     private final Map<String, Long> roomEnteredAtMs = new HashMap<>();
-    private Map<String, ModeRoomData> pendingRoomListUpdate = null;
-    private long pendingRoomListSnapshotVersion = 0L;
-    private long pendingRoomListReceivedAtMs = 0L;
     private String infoContextKey = "";
     private long infoContentTransitionAtMs = 0L;
 
     // 房内操作按钮
-    private Button kortacButton;
-    private Button specgruButton;
+    private RoomViewContext teamView;
+    private final List<Button> teamActions = new ArrayList<>();
+    private Button previousTeams;
+    private Button nextTeams;
+    private int teamPage;
+    private int teamButtonWidth;
     private Button readyButton;
     private Button voteStartButton;
     private Button voteEndButton;
     private ModeRoomActionButton membershipButton;
     private Button listFocus;
     private Button cardLeaveButton;
-    private List<Button> teamActions = List.of();
     private List<Button> matchActions = List.of();
     private int actionTopY;
 
@@ -116,6 +120,7 @@ public class ModeRoomScreen extends Screen {
     public ModeRoomScreen(String modeFilterGameType, Screen previousScreen) {
         super(Component.translatable("screen.codpattern.room.title"));
         this.modeFilterGameType = normalizeModeFilter(modeFilterGameType);
+        this.roomState = new ModeRoomSessionState(this.modeFilterGameType == null ? null : this::matchesModeFilter);
         this.previousScreen = previousScreen;
         this.actionController = new ModeRoomActionController(roomState, uiState, this::updateButtonStates);
     }
@@ -150,8 +155,7 @@ public class ModeRoomScreen extends Screen {
         }
         roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
         openedAtMs = System.currentTimeMillis();
-        restoreJoinedRoomFromClientStateIfNeeded();
-        actionController.requestRoomList();
+        subscribeLobby();
         addButtons();
         addRenderableWidget(new LobbyBackButton(backBounds, btn -> onClose()));
         if (listFocus.visible && minecraft.getLastInputType().isKeyboard()) {
@@ -167,14 +171,15 @@ public class ModeRoomScreen extends Screen {
         cardLeaveButton = listControl(0, 0, 0, 0, Component.translatable("screen.codpattern.room.action.leave"),
                 btn -> actionController.leaveRoom());
         cardLeaveButton.visible = false;
-        kortacButton = actionButton("join_kortac", btn -> actionController.selectTeam(LEGACY_KORTAC_TEAM), 0xFFE88279);
-        specgruButton = actionButton("join_specgru", btn -> actionController.selectTeam(LEGACY_SPECGRU_TEAM), 0xFF91BFF0);
+        teamView = null;
+        teamActions.clear();
+        previousTeams = pageButton("<", "previous_teams", -1);
+        nextTeams = pageButton(">", "next_teams", 1);
         readyButton = actionButton("ready", btn -> actionController.toggleReady(), 0xFF98DDB7);
         voteStartButton = actionButton("vote_start", btn -> actionController.voteStart(), 0xFFEAC489);
         voteEndButton = actionButton("vote_end", btn -> actionController.voteEnd(), 0xFFE88279);
         membershipButton = actionButton("action.join", btn -> activateMembership(), 0xFFCEDDDB);
         membershipButton.setPrimaryStyle(true);
-        teamActions = List.of(kortacButton, specgruButton);
         matchActions = List.of(readyButton, voteStartButton, voteEndButton, membershipButton);
         updateButtonStates();
     }
@@ -196,9 +201,44 @@ public class ModeRoomScreen extends Screen {
     }
 
     private ModeRoomActionButton actionButton(String key, Button.OnPress press, int accent) {
+        return actionButton(Component.translatable("screen.codpattern.room." + key), press, accent);
+    }
+
+    private ModeRoomActionButton actionButton(Component label, Button.OnPress press, int accent) {
         int height = scaled(rightPanelHeight < scaled(175) ? 14 : 20);
-        return addRenderableWidget(new ModeRoomActionButton(0, 0, 1, height,
-                Component.translatable("screen.codpattern.room." + key), press, accent));
+        return addRenderableWidget(new ModeRoomActionButton(0, 0, 1, height, label, press, accent));
+    }
+
+    private Button pageButton(String glyph, String key, int direction) {
+        ModeRoomActionButton button = actionButton(Component.literal(glyph), btn -> {
+            teamPage += direction;
+            updateButtonStates();
+        }, 0xFFCEDDDB);
+        button.setTooltipText(Component.translatable("screen.codpattern.room." + key));
+        return button;
+    }
+
+    private void bindTeamActions(RoomViewContext view) {
+        if (Objects.equals(teamView, view)) return;
+        teamActions.forEach(this::removeWidget);
+        teamActions.clear();
+        teamView = view;
+        teamPage = 0;
+        teamButtonWidth = scaled(56);
+        if (view == null) return;
+        for (TeamDescriptor team : ModeRoomTextFormatter.roomTeams(view.room().gameType())) {
+            Component label = Component.translatable("screen.codpattern.room.join_team",
+                    ModeRoomTextFormatter.teamName(team));
+            ModeRoomActionButton button = actionButton(label, btn -> {
+                if (view.equals(roomState.joinedView()) && view.room().encode().equals(displayedRoomKey())) {
+                    actionController.selectTeam(team.teamName());
+                }
+            }, team.accentColor() | 0xFF000000);
+            button.setTooltipText(label);
+            teamActions.add(button);
+            teamButtonWidth = Math.max(teamButtonWidth, Math.min(scaled(108),
+                    GuiTextHelper.referenceWidth(font, label) + scaled(12)));
+        }
     }
 
     /**
@@ -224,11 +264,11 @@ public class ModeRoomScreen extends Screen {
         boolean startAllowed = actionController.allows(ModeCapability.START_VOTE);
         var presentation = showCurrentRoomControls && hasStartVote
                 ? actionController.startVotePresentation(startAllowed) : StartVotePresentationRule.Result.UNCHANGED;
-        ModeRoomButtonStateBinder.apply(readyButton, voteStartButton, voteEndButton, kortacButton, specgruButton,
+        bindTeamActions(hasTeamSelection ? roomState.joinedView() : null);
+        ModeRoomButtonStateBinder.apply(readyButton, voteStartButton, voteEndButton, teamActions,
                 localPlayerReady, actionController.allows(ModeCapability.TEAM_SELECTION),
                 actionController.allows(ModeCapability.READY_STATE), startAllowed && presentation.allows(),
                 actionController.allows(ModeCapability.END_VOTE));
-        kortacButton.visible = specgruButton.visible = showCurrentRoomControls && hasTeamSelection;
         readyButton.visible = showCurrentRoomControls && hasReadyState;
         voteStartButton.visible = showCurrentRoomControls && hasStartVote;
         voteEndButton.visible = showCurrentRoomControls && hasEndVote;
@@ -248,11 +288,11 @@ public class ModeRoomScreen extends Screen {
         cardLeaveButton.active = !actionController.hasPendingAction();
         cardLeaveButton.setMessage(Component.translatable(actionController.isLeavePending()
                 ? "gui.cancel" : "screen.codpattern.room.action.leave"));
+        layoutActions(showCurrentRoomControls && teamView != null && teamView.equals(ClientRoomViews.current()));
         if (getFocused() instanceof Button focused && (!focused.visible || !focused.active)) {
             if (listFocus.visible && listFocus.active) setFocused(listFocus);
             else focusDetailAction();
         }
-        layoutActions();
         if (voteStartButton.visible) voteStartButton.setTooltip(presentation.replaceTooltip() ? presentation.tooltip() : null);
     }
 
@@ -270,17 +310,19 @@ public class ModeRoomScreen extends Screen {
         actionController.switchToRoom(target);
     }
 
-    private void layoutActions() {
+    private void layoutActions(boolean showTeamControls) {
         int bottom = rightPanelY + rightPanelHeight;
-        boolean showTeams = kortacButton.visible;
+        boolean showTeams = showTeamControls && !teamActions.isEmpty();
+        previousTeams.visible = nextTeams.visible = false;
+        for (Button button : teamActions) button.visible = false;
         List<Button> lower = matchActions.stream().filter(button -> button.visible).toList();
         if (!showTeams && lower.isEmpty()) {
             actionTopY = bottom;
             return;
         }
-        int padding = scaled(8);
-        int gap = scaled(3);
-        int width = rightPanelWidth - padding * 2;
+        int padding = Math.min(scaled(8), rightPanelWidth / 6);
+        int width = Math.max(3, rightPanelWidth - padding * 2);
+        int gap = Math.min(scaled(3), (width - 3) / 2);
         int widestLabel = lower.stream().mapToInt(button -> GuiTextHelper.referenceWidth(font, button.getMessage()))
                 .max().orElse(0);
         int maxColumns = clamp((width + gap) / (widestLabel + scaled(8) + gap), 1, 3);
@@ -289,7 +331,22 @@ public class ModeRoomScreen extends Screen {
         actionTopY = bottom - padding - rows * (height + gap) + gap;
         int y = actionTopY;
         if (showTeams) {
-            placeActionRow(teamActions, rightPanelX + padding, y, width, gap);
+            int x = rightPanelX + padding;
+            ModeRoomTeamPage page = ModeRoomTeamPage.layout(teamActions.size(), teamPage, width,
+                    teamButtonWidth, scaled(22), gap);
+            teamPage = page.index();
+            if (page.gutter() > 0) {
+                previousTeams.visible = nextTeams.visible = true;
+                previousTeams.setX(x);
+                previousTeams.setY(y);
+                previousTeams.setWidth(page.gutter() - gap);
+                nextTeams.setX(x + width - page.gutter() + gap);
+                nextTeams.setY(y);
+                nextTeams.setWidth(page.gutter() - gap);
+            }
+            List<Button> visible = teamActions.subList(page.start(), page.end());
+            for (Button button : visible) button.visible = true;
+            placeActionRow(visible, x + page.gutter(), y, width - 2 * page.gutter(), gap);
             y += height + gap;
         }
         for (int i = 0; i < lower.size(); i += maxColumns) {
@@ -357,11 +414,11 @@ public class ModeRoomScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        if (subscribedLevel != minecraft.level || subscribedConnection != minecraft.getConnection()) subscribeLobby();
+        if (subscribedConnection == null) return;
         actionController.tick();
-        restoreJoinedRoomFromClientStateIfNeeded();
-        refreshJoinedRoomLiveState();
-        flushPendingRoomListUpdate(false);
-        sanitizeRoomStateForModeFilter();
+        syncJoinedRoom(true);
+        flushPendingRoomListUpdate(System.currentTimeMillis());
         refreshInfoContextTransition(false);
         updateButtonStates();
     }
@@ -567,18 +624,16 @@ public class ModeRoomScreen extends Screen {
      * 更新房间列表
      */
     public void updateRoomList(long snapshotVersion, Map<String, ModeRoomData> rooms) {
-        pendingRoomListUpdate = rooms == null ? new HashMap<>() : new HashMap<>(rooms);
-        pendingRoomListSnapshotVersion = Math.max(0L, snapshotVersion);
-        pendingRoomListReceivedAtMs = System.currentTimeMillis();
-        if (roomState.rooms().isEmpty()) {
-            flushPendingRoomListUpdate(true);
-        }
+        if (subscribedLevel == null || subscribedLevel != minecraft.level || subscribedConnection != minecraft.getConnection()) return;
+        long now = System.currentTimeMillis();
+        roomState.lobbySummaryState().queueSnapshot(rooms, snapshotVersion, now);
+        if (roomState.rooms().isEmpty()) flushPendingRoomListUpdate(now);
     }
 
-    private void applyRoomListUpdate(Map<String, ModeRoomData> rooms) {
-        Set<String> previous = new HashSet<>(roomState.rooms().keySet());
-        actionController.updateRoomList(pendingRoomListSnapshotVersion, filterRoomsByMode(rooms));
-        sanitizeRoomStateForModeFilter();
+    private void flushPendingRoomListUpdate(long nowMs) {
+        Set<String> previous = roomState.rooms().keySet();
+        if (!actionController.flushPendingRoomList(nowMs)) return;
+        roomState.sanitizeModeFilter();
         roomCount = Component.translatable("screen.codpattern.room.room_count", roomState.rooms().size());
         if (displayedRoomKey() == null) {
             if (!compact && !roomState.rooms().isEmpty()) {
@@ -604,28 +659,19 @@ public class ModeRoomScreen extends Screen {
      * 更新当前房间的玩家列表
      */
     public void updatePlayerList(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
-        if (!matchesModeFilter(roomKey, roomState.rooms().get(roomKey))) {
-            sanitizeRoomStateForModeFilter();
-            return;
-        }
-        actionController.updatePlayerList(roomKey, rosterVersion, teamPlayers);
-        sanitizeRoomStateForModeFilter();
+        if (roomState.matchesModeFilter(roomKey)) actionController.updatePlayerList(roomKey, rosterVersion, teamPlayers);
+        roomState.sanitizeModeFilter();
     }
 
     public void updatePlayerDelta(String roomKey, int rosterVersion) {
-        if (!matchesModeFilter(roomKey, roomState.rooms().get(roomKey))) {
-            sanitizeRoomStateForModeFilter();
-            return;
-        }
-        actionController.updatePlayerDelta(roomKey, rosterVersion);
-        sanitizeRoomStateForModeFilter();
+        if (roomState.matchesModeFilter(roomKey)) actionController.updatePlayerDelta(roomKey, rosterVersion);
+        roomState.sanitizeModeFilter();
     }
 
     public void updatePreviewPlayerList(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
-        if (!matchesModeFilter(roomKey, roomState.rooms().get(roomKey))) {
-            return;
+        if (roomState.matchesModeFilter(roomKey)) {
+            actionController.updatePreviewPlayerList(roomKey, rosterVersion, teamPlayers);
         }
-        actionController.updatePreviewPlayerList(roomKey, rosterVersion, teamPlayers);
     }
 
     /**
@@ -633,26 +679,26 @@ public class ModeRoomScreen extends Screen {
      */
     public void setJoinedRoom(String roomKey) {
         actionController.setJoinedRoom(roomKey);
-        sanitizeRoomStateForModeFilter();
+        roomState.sanitizeModeFilter();
     }
 
     public void roomViewChanged(String roomKey) {
         actionController.roomViewChanged(roomKey);
-        sanitizeRoomStateForModeFilter();
+        roomState.sanitizeModeFilter();
     }
 
     public void handleJoinResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
         actionController.handleJoinResult(success, roomKey, reasonCode, reasonMessage);
-        sanitizeRoomStateForModeFilter();
+        roomState.sanitizeModeFilter();
     }
 
     public void handleLeaveResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
         actionController.handleLeaveResult(success, roomKey, reasonCode, reasonMessage);
-        sanitizeRoomStateForModeFilter();
+        roomState.sanitizeModeFilter();
     }
 
     public boolean canDisplayTransfer(String target) {
-        return matchesModeFilter(target, roomState.rooms().get(target));
+        return roomState.matchesModeFilter(target);
     }
 
     public boolean isSwitchingRooms() {
@@ -681,33 +727,41 @@ public class ModeRoomScreen extends Screen {
         super.onClose();
     }
 
+    private void subscribeLobby() {
+        var connection = minecraft.getConnection();
+        if (subscribedLevel != null && (subscribedLevel != minecraft.level || subscribedConnection != connection)) closeLobby();
+        if (minecraft.level == null || connection == null || !connection.getConnection().isConnected()) return;
+        subscribedLevel = minecraft.level;
+        subscribedConnection = connection;
+        syncJoinedRoom(false);
+        actionController.requestRoomList();
+    }
+
+    private void closeLobby() {
+        actionController.reset();
+        if (subscribedConnection != null && subscribedConnection == minecraft.getConnection()
+                && subscribedConnection.getConnection().isConnected()) {
+            actionController.unsubscribeRoomList();
+        }
+        subscribedLevel = null;
+        subscribedConnection = null;
+        roomState.closeLobby();
+        roomEnteredAtMs.clear();
+        roomCount = Component.empty();
+        roomListRenderer = new ModeRoomListRenderer();
+        infoPanel = new ModeRoomInfoPanelRenderer();
+        roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
+    }
+
     @Override
     public void removed() {
-        actionController.reset();
-        pendingRoomListUpdate = null;
-        pendingRoomListSnapshotVersion = 0L;
-        roomListRenderResult = ModeRoomListRenderer.RenderResult.empty();
-        if (minecraft != null && minecraft.getConnection() != null) actionController.unsubscribeRoomList();
+        closeLobby();
         super.removed();
     }
 
     @Override
     public boolean isPauseScreen() {
         return false;
-    }
-
-    private void flushPendingRoomListUpdate(boolean force) {
-        if (pendingRoomListUpdate == null) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        if (!force && now - pendingRoomListReceivedAtMs < ROOM_LIST_APPLY_DEBOUNCE_MS) {
-            return;
-        }
-        Map<String, ModeRoomData> toApply = pendingRoomListUpdate;
-        pendingRoomListUpdate = null;
-        pendingRoomListReceivedAtMs = 0L;
-        applyRoomListUpdate(toApply);
     }
 
     private void refreshInfoContextTransition(boolean force) {
@@ -720,100 +774,13 @@ public class ModeRoomScreen extends Screen {
         }
     }
 
-    private void restoreJoinedRoomFromClientStateIfNeeded() {
-        if (roomState.joinedRoom() != null && !roomState.joinedRoom().isBlank()) {
-            sanitizeRoomStateForModeFilter();
-            return;
-        }
-        String restoredJoinedRoom = ClientRoomViews.currentRoomKey();
-        if (restoredJoinedRoom == null || restoredJoinedRoom.isBlank()
-                || !matchesModeFilter(restoredJoinedRoom, roomState.rooms().get(restoredJoinedRoom))) {
-            return;
-        }
-        roomState.setJoinedRoom(restoredJoinedRoom);
-        if ((roomState.selectedRoom() == null || roomState.selectedRoom().isBlank())
-                && restoredJoinedRoom != null
-                && !restoredJoinedRoom.isBlank()) {
-            roomState.setSelectedRoom(restoredJoinedRoom);
-        }
-        refreshJoinedRoomLiveState();
+    private void syncJoinedRoom(boolean refreshExisting) {
+        if (!roomState.syncJoinedRoom(refreshExisting)) return;
         ModeRoomClientPackets.requestRoomRosterResync();
         refreshInfoContextTransition(true);
     }
 
-    private void refreshJoinedRoomLiveState() {
-        String joinedRoom = roomState.joinedRoom();
-        if (joinedRoom == null || joinedRoom.isBlank()) {
-            roomState.joinedRoomLiveState().clear();
-            return;
-        }
-        String clientRoomContext = ClientRoomViews.currentRoomKey();
-        if (clientRoomContext != null
-                && !clientRoomContext.isBlank()
-                && !joinedRoom.equals(clientRoomContext)) {
-            if (!matchesModeFilter(clientRoomContext, roomState.rooms().get(clientRoomContext))) {
-                clearJoinedRoomForFilterMismatch(joinedRoom);
-                return;
-            }
-            roomState.setJoinedRoom(clientRoomContext);
-            joinedRoom = clientRoomContext;
-        }
-        if (!matchesModeFilter(joinedRoom, roomState.rooms().get(joinedRoom))) {
-            clearJoinedRoomForFilterMismatch(joinedRoom);
-            return;
-        }
-        roomState.joinedRoomLiveState().setRoomKey(joinedRoom);
-        roomState.joinedRoomLiveState().refreshFromClientState();
-    }
-
-    private void sanitizeRoomStateForModeFilter() {
-        if (modeFilterGameType == null || modeFilterGameType.isBlank()) {
-            return;
-        }
-        String joinedRoom = roomState.joinedRoom();
-        if (joinedRoom != null
-                && !joinedRoom.isBlank()
-                && !matchesModeFilter(joinedRoom, roomState.rooms().get(joinedRoom))) {
-            clearJoinedRoomForFilterMismatch(joinedRoom);
-        }
-        String selectedRoom = roomState.selectedRoom();
-        if (selectedRoom != null
-                && !selectedRoom.isBlank()
-                && !matchesModeFilter(selectedRoom, roomState.rooms().get(selectedRoom))) {
-            roomState.setSelectedRoom(null);
-        }
-        if ((roomState.selectedRoom() == null || roomState.selectedRoom().isBlank())
-                && roomState.joinedRoom() != null
-                && !roomState.joinedRoom().isBlank()) {
-            roomState.setSelectedRoom(roomState.joinedRoom());
-        }
-    }
-
-    private void clearJoinedRoomForFilterMismatch(String joinedRoom) {
-        roomState.setJoinedRoom(null);
-        roomState.joinedRoomLiveState().clear();
-        if (joinedRoom != null && joinedRoom.equals(roomState.selectedRoom())) {
-            roomState.setSelectedRoom(null);
-        }
-    }
-
-    private Map<String, ModeRoomData> filterRoomsByMode(Map<String, ModeRoomData> rooms) {
-        if (modeFilterGameType == null || modeFilterGameType.isBlank() || rooms == null || rooms.isEmpty()) {
-            return rooms == null ? new HashMap<>() : new HashMap<>(rooms);
-        }
-        Map<String, ModeRoomData> filtered = new LinkedHashMap<>();
-        for (Map.Entry<String, ModeRoomData> entry : rooms.entrySet()) {
-            if (matchesModeFilter(entry.getKey(), entry.getValue())) {
-                filtered.put(entry.getKey(), entry.getValue());
-            }
-        }
-        return filtered;
-    }
-
     private boolean matchesModeFilter(String roomKey, ModeRoomData roomData) {
-        if (modeFilterGameType == null || modeFilterGameType.isBlank()) {
-            return true;
-        }
         String roomGameType = roomData == null ? null : roomData.gameType;
         if (roomGameType == null || roomGameType.isBlank()) {
             try {

@@ -1,8 +1,10 @@
 package com.cdp.codpattern.client;
 
 import com.cdp.codpattern.client.state.ClientMatchStateStore;
+import com.cdp.codpattern.client.state.ClientRosterIndex;
 import com.cdp.codpattern.client.state.KillFeedEntry;
 import com.cdp.codpattern.client.state.TdmSettlementState;
+import com.cdp.codpattern.client.state.TeamStandings;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import net.minecraft.world.item.ItemStack;
@@ -34,6 +36,10 @@ public final class ClientMatchState {
         STORE.updatePhase(phase, time);
     }
 
+    public static void updatePhase(String phase, int time, String forcedWinnerTeam) {
+        STORE.updatePhase(phase, time, forcedWinnerTeam);
+    }
+
     public static void updateScore(int t1, int t2, int time) {
         STORE.updateScore(t1, t2, time);
     }
@@ -58,8 +64,16 @@ public final class ClientMatchState {
         return STORE.teamPlayersSnapshot();
     }
 
+    public static ClientRosterIndex rosterIndex() {
+        return STORE.rosterIndex();
+    }
+
     public static Map<String, Integer> teamScoresSnapshot() {
         return STORE.teamScoresSnapshot();
+    }
+
+    public static TeamStandings teamStandings() {
+        return STORE.teamStandings();
     }
 
     public static boolean hasRoomContext() {
@@ -113,6 +127,10 @@ public final class ClientMatchState {
         return STORE.killFeedSnapshot();
     }
 
+    public static List<KillFeedEntry> killFeedSnapshot(int limit) {
+        return STORE.killFeedSnapshot(limit);
+    }
+
     public static void clearKillFeed() {
         STORE.clearKillFeed();
     }
@@ -163,6 +181,14 @@ public final class ClientMatchState {
 
     public static int rosterVersion() {
         return STORE.rosterVersion();
+    }
+
+    public static long rosterRevision() {
+        return STORE.rosterRevision();
+    }
+
+    public static long scoreRevision() {
+        return STORE.scoreRevision();
     }
 
     public static long lastPhaseSyncAtMs() {

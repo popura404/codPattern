@@ -289,16 +289,16 @@ final class HsvSliderProbe {
     private static void press(Screen screen, LaserColorSlider slider) {
         if (pressed != null) throw new AssertionError("Previous real mouse press was not released");
         pressed = slider;
-        previousX = mouseX(slider, slider.getValue());
+        previousX = ClientProbeMod.screenX(screen, mouseX(slider, slider.getValue()));
         AbstractWidget widget = slider;
-        pressedY = widget.getY() + widget.getHeight() / 2.0;
+        pressedY = ClientProbeMod.screenY(screen, widget.getY() + widget.getHeight() / 2.0);
         if (!screen.mouseClicked(previousX, pressedY, 0)) throw new AssertionError("Screen rejected HSV mouse press");
         assertHeld(screen);
     }
 
     private static void dragTo(Screen screen, double value) {
         assertHeld(screen);
-        double x = mouseX(pressed, value);
+        double x = ClientProbeMod.screenX(screen, mouseX(pressed, value));
         if (!screen.mouseDragged(x, pressedY, 0, x - previousX, 0)) {
             throw new AssertionError("Screen rejected actual HSV mouse drag");
         }

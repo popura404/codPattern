@@ -232,8 +232,7 @@ public final class MapStorageMigration {
                             }
                             try {
                                 StorageFiles.checkPath(file);
-                                JsonObject object = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-                                registration.validateMap().accept(object);
+                                JsonObject object = registration.readDefinition(Files.readString(file));
                                 String name = object.get("mapName").getAsString();
                                 MapStoragePaths.mapDirectory(name);
                                 if (maps.putIfAbsent(name, file) != null) {
@@ -254,8 +253,7 @@ public final class MapStorageMigration {
                         Path file = dir.resolve("map.json");
                         if (!Files.isRegularFile(file)) continue;
                         StorageFiles.checkPath(file);
-                        JsonObject object = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-                        registration.validateMap().accept(object);
+                        JsonObject object = registration.readDefinition(Files.readString(file));
                         String name = object.get("mapName").getAsString();
                         if (!file.equals(paths.map(registration.directory(), name).resolve("map.json"))) {
                             problems.add("Map stored in wrong directory: " + file); continue;

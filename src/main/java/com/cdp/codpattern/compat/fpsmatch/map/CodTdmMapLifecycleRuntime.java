@@ -47,6 +47,10 @@ final record CodTdmMapLifecycleRuntime(
         clientSyncCoordinator.syncToClient();
     }
 
+    void syncAfterRosterTick() {
+        clientSyncCoordinator.syncAfterRosterTick();
+    }
+
     void requestRosterResync(ServerPlayer player) {
         clientSyncCoordinator.requestRosterResync(player);
     }
@@ -64,8 +68,8 @@ final record CodTdmMapLifecycleRuntime(
         transitionToCountdown();
     }
 
-    void transitionToEnded() {
-        phaseRuntime.transitionToPhase(TdmGamePhase.ENDED);
+    void transitionToEnded(String forcedWinnerTeam) {
+        phaseRuntime.transitionToEnded(forcedWinnerTeam);
     }
 
     boolean hasReachedVictoryGoal() {
@@ -98,10 +102,10 @@ final record CodTdmMapLifecycleRuntime(
     }
 
     void handleReconnect(ServerPlayer player) {
-        teamMembershipCoordinator.handleReconnect(player);
+        boolean participant = teamMembershipCoordinator.handleReconnect(player);
         TdmGamePhase phase = phaseSupplier.get();
-        if (phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING) {
-            respawnRuntime.respawnPlayerNow(player);
+        if (participant && (phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING)) {
+            respawnRuntime.respawnOnReconnect(player);
         }
         clientSyncCoordinator.syncToClient();
     }

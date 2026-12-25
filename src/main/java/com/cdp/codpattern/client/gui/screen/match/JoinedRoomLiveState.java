@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.client.ClientMatchState;
+import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 
 import java.util.HashMap;
 import java.util.List;
@@ -13,11 +14,13 @@ public class JoinedRoomLiveState {
     private String phase = "WAITING";
     private int remainingTimeTicks = 0;
     private int rosterVersion = 0;
+    private long rosterRevision = -1;
+    private long scoreRevision = -1;
     private long lastPhaseSyncAtMs = 0L;
     private long lastScoreSyncAtMs = 0L;
     private long lastRosterSyncAtMs = 0L;
     private Map<String, Integer> teamScores = new HashMap<>();
-    private Map<String, List<com.cdp.codpattern.fpsmatch.room.PlayerInfo>> teamPlayers = new HashMap<>();
+    private Map<String, List<PlayerInfo>> teamPlayers = new HashMap<>();
 
     public void setRoomKey(String roomKey) {
         this.roomKey = roomKey;
@@ -28,6 +31,8 @@ public class JoinedRoomLiveState {
         phase = "WAITING";
         remainingTimeTicks = 0;
         rosterVersion = 0;
+        rosterRevision = -1;
+        scoreRevision = -1;
         lastPhaseSyncAtMs = 0L;
         lastScoreSyncAtMs = 0L;
         lastRosterSyncAtMs = 0L;
@@ -36,25 +41,31 @@ public class JoinedRoomLiveState {
     }
 
     public void refreshFromClientState() {
+        refreshFromClientState(ClientMatchState.lastPhaseSyncAtMs(), ClientMatchState.lastScoreSyncAtMs(),
+                ClientMatchState.lastRosterSyncAtMs());
+    }
+
+    void refreshFromClientState(long phaseAtMs, long scoreAtMs, long rosterAtMs) {
         String clientRoomContext = ClientMatchState.roomContextName();
         if ((roomKey == null || roomKey.isBlank()) && clientRoomContext != null && !clientRoomContext.isBlank()) {
             roomKey = clientRoomContext;
         }
         phase = ClientMatchState.currentPhase();
         remainingTimeTicks = ClientMatchState.remainingTimeTicks();
-        long latestPhaseSyncAtMs = ClientMatchState.lastPhaseSyncAtMs();
-        long latestScoreSyncAtMs = ClientMatchState.lastScoreSyncAtMs();
-        long latestRosterSyncAtMs = ClientMatchState.lastRosterSyncAtMs();
-        if (latestScoreSyncAtMs != lastScoreSyncAtMs || teamScores.isEmpty()) {
-            teamScores = ClientMatchState.teamScoresSnapshot();
-        }
-        if (latestRosterSyncAtMs != lastRosterSyncAtMs || ClientMatchState.rosterVersion() != rosterVersion) {
-            teamPlayers = ClientMatchState.teamPlayersSnapshot();
-        }
-        lastPhaseSyncAtMs = latestPhaseSyncAtMs;
-        lastScoreSyncAtMs = latestScoreSyncAtMs;
-        lastRosterSyncAtMs = latestRosterSyncAtMs;
+        lastPhaseSyncAtMs = phaseAtMs;
+        lastScoreSyncAtMs = scoreAtMs;
+        lastRosterSyncAtMs = rosterAtMs;
         rosterVersion = ClientMatchState.rosterVersion();
+        long scores = ClientMatchState.scoreRevision();
+        long roster = ClientMatchState.rosterRevision();
+        if (scores != scoreRevision) {
+            teamScores = ClientMatchState.teamScoresSnapshot();
+            scoreRevision = scores;
+        }
+        if (roster != rosterRevision) {
+            teamPlayers = ClientMatchState.teamPlayersSnapshot();
+            rosterRevision = roster;
+        }
     }
 
     public String roomKey() {
@@ -89,7 +100,7 @@ public class JoinedRoomLiveState {
         return teamScores;
     }
 
-    public Map<String, List<com.cdp.codpattern.fpsmatch.room.PlayerInfo>> teamPlayers() {
+    public Map<String, List<PlayerInfo>> teamPlayers() {
         return teamPlayers;
     }
 

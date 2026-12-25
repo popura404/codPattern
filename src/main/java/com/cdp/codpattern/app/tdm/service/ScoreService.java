@@ -1,13 +1,15 @@
 package com.cdp.codpattern.app.tdm.service;
 
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
-import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
+import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.config.tdm.CodTdmConfig;
 import com.cdp.codpattern.network.match.ScoreUpdatePacket;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -18,6 +20,10 @@ public final class ScoreService {
         void broadcastScoreUpdate(ScoreUpdatePacket packet);
 
         void markRoomListDirty();
+
+        default TeamRules rules() {
+            return TeamRules.DEFAULT;
+        }
     }
 
     private ScoreService() {
@@ -27,21 +33,13 @@ public final class ScoreService {
             int gameTimeTicks,
             Map<String, Integer> teamScores,
             CodTdmConfig config) {
-        if (phase != TdmGamePhase.PLAYING) {
-            return false;
-        }
+        return hasReachedVictoryGoal(phase, gameTimeTicks, teamScores, config, TeamRules.DEFAULT);
+    }
 
-        if (gameTimeTicks >= config.getTimeLimitSeconds() * 20) {
-            return true;
-        }
-
-        for (Integer score : teamScores.values()) {
-            if (score >= config.getScoreLimit()) {
-                return true;
-            }
-        }
-
-        return false;
+    public static boolean hasReachedVictoryGoal(TdmGamePhase phase, int gameTimeTicks,
+            Map<String, Integer> teamScores, CodTdmConfig config, TeamRules rules) {
+        return phase == TdmGamePhase.PLAYING && rules.victoryReached(Collections.unmodifiableMap(teamScores),
+                gameTimeTicks, config.getTimeLimitSeconds() * 20, config.getScoreLimit());
     }
 
     public static int tickPlaying(int gameTimeTicks,
@@ -67,6 +65,11 @@ public final class ScoreService {
         if (phase != TdmGamePhase.PLAYING || killer == null || victim == null) {
             return;
         }
+        String killerTeam = hooks.findTeamNameByPlayer(killer).orElse(null);
+        String victimTeam = hooks.findTeamNameByPlayer(victim).orElse(null);
+        if (killerTeam == null || victimTeam == null || killer.getUUID().equals(victim.getUUID())
+                || !teamScores.containsKey(killerTeam) || !teamScores.containsKey(victimTeam)
+                || !hooks.rules().isEnemy(killerTeam, victimTeam)) return;
 
         playerKills.merge(killer.getUUID(), 1, Integer::sum);
         playerDeaths.merge(victim.getUUID(), 1, Integer::sum);
@@ -78,11 +81,7 @@ public final class ScoreService {
         }
         currentKillStreaks.put(victim.getUUID(), 0);
 
-        hooks.findTeamNameByPlayer(killer).ifPresent(teamName -> {
-            teamScores.merge(teamName, 1, Integer::sum);
-            hooks.broadcastScoreUpdate(new ScoreUpdatePacket(teamScores, gameTimeTicks));
-        });
-
+        addScore(killerTeam, hooks.rules().killPoints(killerTeam, victimTeam), teamScores, gameTimeTicks, hooks);
         hooks.markRoomListDirty();
     }
 
@@ -108,27 +107,18 @@ public final class ScoreService {
         currentKillStreaks.put(victim.getUUID(), 0);
 
         hooks.findTeamNameByPlayer(victim)
-                .flatMap(victimTeam -> findOpponentTeam(victimTeam, teamScores))
-                .ifPresent(opponentTeam -> {
-                    teamScores.merge(opponentTeam, 1, Integer::sum);
-                    hooks.broadcastScoreUpdate(new ScoreUpdatePacket(teamScores, gameTimeTicks));
-                });
+                .flatMap(victimTeam -> hooks.rules().environmentalPoint(victimTeam, Set.copyOf(teamScores.keySet())))
+                .ifPresent(team -> addScore(team, 1, teamScores, gameTimeTicks, hooks));
 
         hooks.markRoomListDirty();
     }
 
-    private static Optional<String> findOpponentTeam(String victimTeam, Map<String, Integer> teamScores) {
-        if (teamScores.containsKey(TdmTeamNames.KORTAC) && teamScores.containsKey(TdmTeamNames.SPECGRU)) {
-            if (TdmTeamNames.KORTAC.equals(victimTeam)) {
-                return Optional.of(TdmTeamNames.SPECGRU);
-            }
-            if (TdmTeamNames.SPECGRU.equals(victimTeam)) {
-                return Optional.of(TdmTeamNames.KORTAC);
-            }
-        }
-        return teamScores.keySet().stream()
-                .filter(teamName -> !teamName.equals(victimTeam))
-                .sorted()
-                .findFirst();
+    public static boolean addScore(String team, int amount, Map<String, Integer> scores, int ticks, Hooks hooks) {
+        if (team == null || amount == 0 || !scores.containsKey(team)) return false;
+        long updated = (long) scores.get(team) + amount;
+        if (updated < Integer.MIN_VALUE || updated > Integer.MAX_VALUE) return false;
+        scores.put(team, (int) updated);
+        hooks.broadcastScoreUpdate(new ScoreUpdatePacket(scores, ticks));
+        return true;
     }
 }

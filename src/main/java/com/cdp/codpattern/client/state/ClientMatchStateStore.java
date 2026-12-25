@@ -2,10 +2,14 @@ package com.cdp.codpattern.client.state;
 
 import com.cdp.codpattern.CodPatternConstants;
 import com.cdp.codpattern.app.match.BuiltInGameModes;
+import com.cdp.codpattern.app.match.GameModeRegistry;
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.model.TeamDescriptor;
+import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
+import com.cdp.codpattern.app.tdm.service.PhaseStateMachine;
 import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.DamageDirectionClient;
 import com.cdp.codpattern.client.gui.minimap.MinimapClient;
-import com.cdp.codpattern.app.tdm.service.PhaseStateMachine;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import net.minecraft.client.Minecraft;
@@ -29,6 +33,10 @@ public final class ClientMatchStateStore {
     private static final int KILL_FEED_ENTRY_DURATION = 250;
     private static final int KILL_FEED_FADE_TICKS = 10;
     private static final int MAX_KILL_FEED_ENTRIES = 6;
+    private static final Comparator<PlayerInfo> PLAYER_ORDER = Comparator
+            .comparingInt(PlayerInfo::kills).reversed()
+            .thenComparingInt(PlayerInfo::deaths)
+            .thenComparing(PlayerInfo::name, String.CASE_INSENSITIVE_ORDER);
     private static final int BLACKOUT_INFO_FADE_IN_TICKS = 50;
     private static final SoundEvent COUNTDOWN_20S_SOUND = SoundEvent.createVariableRangeEvent(
             ResourceLocation.fromNamespaceAndPath(CodPatternConstants.MOD_ID, "tdm.countdown_20s"));
@@ -38,6 +46,7 @@ public final class ClientMatchStateStore {
     private int team1Score = 0;
     private int team2Score = 0;
     private final Map<String, Integer> teamScores = new HashMap<>();
+    private TeamStandings standings;
     private int gameTimeTicks = 0;
     private int countdown = 0;
     private boolean blackout = false;
@@ -68,10 +77,14 @@ public final class ClientMatchStateStore {
     private String roomContextName = "";
     private String syncedMapName = "";
     private int rosterVersion = 0;
+    // Local revisions survive room changes. A full correction may reuse both the wire version and timestamp.
+    private long rosterRevision;
+    private long scoreRevision;
     private long lastPhaseSyncAtMs = 0L;
     private long lastScoreSyncAtMs = 0L;
     private long lastRosterSyncAtMs = 0L;
     private final Map<String, List<PlayerInfo>> teamPlayers = new HashMap<>();
+    private ClientRosterIndex rosterIndex;
     private final List<ActiveKillFeedEntry> killFeedEntries = new ArrayList<>();
 
     public String currentPhase() {
@@ -178,6 +191,14 @@ public final class ClientMatchStateStore {
         return rosterVersion;
     }
 
+    public long rosterRevision() {
+        return rosterRevision;
+    }
+
+    public long scoreRevision() {
+        return scoreRevision;
+    }
+
     public long lastPhaseSyncAtMs() {
         return lastPhaseSyncAtMs;
     }
@@ -202,14 +223,45 @@ public final class ClientMatchStateStore {
         return snapshot;
     }
 
+    public ClientRosterIndex rosterIndex() {
+        if (rosterIndex == null) rosterIndex = ClientRosterIndex.of(teamPlayers);
+        return rosterIndex;
+    }
+
+    private void clearRoster() {
+        rosterRevision++;
+        teamPlayers.clear();
+        rosterIndex = null;
+        standings = null;
+    }
+
     public Map<String, Integer> teamScoresSnapshot() {
         return new HashMap<>(teamScores);
     }
 
+    public TeamStandings teamStandings() {
+        if (standings == null) {
+            List<TeamDescriptor> registered;
+            try {
+                registered = GameModeRegistry.getOrDefault(RoomId.decode(roomContextName).gameType()).teams();
+            } catch (IllegalArgumentException ignored) {
+                // Legacy callers may supply just a map name.
+                registered = List.of();
+            }
+            standings = new TeamStandings(registered, teamScores, teamPlayers.keySet());
+        }
+        return standings;
+    }
+
     public List<KillFeedEntry> killFeedSnapshot() {
-        List<KillFeedEntry> snapshot = new ArrayList<>(killFeedEntries.size());
-        for (ActiveKillFeedEntry entry : killFeedEntries) {
-            snapshot.add(entry.snapshot());
+        return killFeedSnapshot(killFeedEntries.size());
+    }
+
+    public List<KillFeedEntry> killFeedSnapshot(int limit) {
+        int count = Math.min(killFeedEntries.size(), Math.max(0, limit));
+        List<KillFeedEntry> snapshot = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            snapshot.add(killFeedEntries.get(index).snapshot());
         }
         return snapshot;
     }
@@ -223,7 +275,7 @@ public final class ClientMatchStateStore {
         syncedMapName = roomKey;
         rosterVersion = Math.max(0, latestRosterVersion);
         lastRosterSyncAtMs = now;
-        teamPlayers.clear();
+        clearRoster();
         if (latestTeamPlayers == null || latestTeamPlayers.isEmpty()) {
             return;
         }
@@ -259,7 +311,7 @@ public final class ClientMatchStateStore {
             }
         }
         for (List<PlayerInfo> players : snapshot.values()) {
-            players.sort(playerComparator());
+            players.sort(PLAYER_ORDER);
         }
 
         syncedMapName = roomKey;
@@ -270,12 +322,16 @@ public final class ClientMatchStateStore {
         roomContextName = roomKey;
         rosterVersion = nextRosterVersion;
         lastRosterSyncAtMs = System.currentTimeMillis();
-        teamPlayers.clear();
+        clearRoster();
         teamPlayers.putAll(snapshot);
         return ClientMatchState.RosterDeltaApplyResult.APPLIED;
     }
 
     public void updatePhase(String phase, int time) {
+        updatePhase(phase, time, "");
+    }
+
+    public void updatePhase(String phase, int time, String forcedWinnerTeam) {
         lastPhaseSyncAtMs = System.currentTimeMillis();
         String oldPhase = currentPhase;
         if (!phase.equals(oldPhase)) {
@@ -302,7 +358,8 @@ public final class ClientMatchStateStore {
         if (!"ENDED".equals(phase)) {
             settlement = null;
         } else if (settlement == null && BuiltInGameModes.isTeamMatchRoom(roomContextName)) {
-            settlement = new TdmSettlementState(team1Score, team2Score, teamPlayers, time, System.nanoTime());
+            settlement = new TdmSettlementState(teamStandings(), teamPlayers, time, System.nanoTime(),
+                    forcedWinnerTeam);
         }
         previousPhase = oldPhase;
         currentPhase = phase;
@@ -310,7 +367,7 @@ public final class ClientMatchStateStore {
     }
 
     public void updateScore(int t1, int t2, int time) {
-        updateScore(new HashMap<>(), t1, t2, time);
+        updateScore(Map.of(TdmTeamNames.KORTAC, t1, TdmTeamNames.SPECGRU, t2), t1, t2, time);
     }
 
     public void updateScore(Map<String, Integer> scores, int legacyTeam1, int legacyTeam2, int time) {
@@ -318,15 +375,22 @@ public final class ClientMatchStateStore {
         int oldTeam1 = team1Score;
         int oldTeam2 = team2Score;
 
-        teamScores.clear();
-        if (scores != null && !scores.isEmpty()) {
+        if (scores == null || scores.isEmpty()) {
+            scores = legacyTeam1 == 0 && legacyTeam2 == 0 ? Map.of()
+                    : Map.of(TdmTeamNames.KORTAC, legacyTeam1, TdmTeamNames.SPECGRU, legacyTeam2);
+        }
+        boolean changed = !teamScores.equals(scores);
+        if (changed) {
+            scoreRevision++;
+            standings = null;
+            teamScores.clear();
             teamScores.putAll(scores);
         }
 
-        team1Score = teamScores.getOrDefault("kortac", legacyTeam1);
-        team2Score = teamScores.getOrDefault("specgru", legacyTeam2);
+        team1Score = teamScores.getOrDefault(TdmTeamNames.KORTAC, legacyTeam1);
+        team2Score = teamScores.getOrDefault(TdmTeamNames.SPECGRU, legacyTeam2);
 
-        if (team1Score != oldTeam1 || team2Score != oldTeam2) {
+        if (changed || team1Score != oldTeam1 || team2Score != oldTeam2) {
             scorePulseTicks = SCORE_PULSE_DURATION;
         }
         gameTimeTicks = time;
@@ -350,29 +414,40 @@ public final class ClientMatchStateStore {
 
     public void setRoomContext(String roomName) {
         String nextRoom = roomName == null ? "" : roomName;
-        if (!roomContextName.equals(nextRoom)) {
+        if (roomContextName.equals(nextRoom)) return;
+        if (settlement != null && !roomContextName.isEmpty()) {
+            resetMatchState();
+        } else {
+            standings = null;
             MinimapClient.endMatch(roomContextName);
             DamageDirectionClient.clear();
-        }
-        if (settlement != null && !roomContextName.isEmpty() && !roomContextName.equals(nextRoom)) {
-            resetMatchState();
+            if (!roomContextName.isEmpty()) clearTeamData();
         }
         roomContextName = nextRoom;
     }
 
     public void clearRoomContext() {
-        MinimapClient.endMatch(roomContextName);
-        DamageDirectionClient.clear();
         if (settlement != null) {
             resetMatchState();
             return;
         }
+        MinimapClient.endMatch(roomContextName);
+        DamageDirectionClient.clear();
         roomContextName = "";
+        clearTeamData();
+        clearKillFeed();
+    }
+
+    private void clearTeamData() {
         syncedMapName = "";
         rosterVersion = 0;
         lastRosterSyncAtMs = 0L;
-        teamPlayers.clear();
-        clearKillFeed();
+        clearRoster();
+        lastScoreSyncAtMs = 0L;
+        team1Score = 0;
+        team2Score = 0;
+        scoreRevision++;
+        teamScores.clear();
     }
 
     public void resetMatchState() {
@@ -380,9 +455,7 @@ public final class ClientMatchStateStore {
         DamageDirectionClient.clear();
         currentPhase = "WAITING";
         remainingTimeTicks = 0;
-        team1Score = 0;
-        team2Score = 0;
-        teamScores.clear();
+        clearTeamData();
         gameTimeTicks = 0;
         countdown = 0;
         blackout = false;
@@ -405,12 +478,7 @@ public final class ClientMatchStateStore {
         endSummaryTicks = 0;
         settlement = null;
         roomContextName = "";
-        syncedMapName = "";
-        rosterVersion = 0;
         lastPhaseSyncAtMs = 0L;
-        lastScoreSyncAtMs = 0L;
-        lastRosterSyncAtMs = 0L;
-        teamPlayers.clear();
         clearKillFeed();
         clearDeathCam();
     }
@@ -448,13 +516,6 @@ public final class ClientMatchStateStore {
             }
         }
         return false;
-    }
-
-    private Comparator<PlayerInfo> playerComparator() {
-        return Comparator
-                .comparingInt(PlayerInfo::kills).reversed()
-                .thenComparingInt(PlayerInfo::deaths)
-                .thenComparing(PlayerInfo::name, String.CASE_INSENSITIVE_ORDER);
     }
 
     public void updateCountdown(int count, boolean black) {

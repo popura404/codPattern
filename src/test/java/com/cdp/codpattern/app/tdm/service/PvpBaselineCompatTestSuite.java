@@ -5,6 +5,7 @@ import com.cdp.codpattern.client.DamageDirectionClientCompatTest;
 import com.cdp.codpattern.client.EnemyMarkerFocusTest;
 import com.cdp.codpattern.client.MarkerSmokeTest;
 import com.cdp.codpattern.client.gui.overlay.TdmHudOverlayStaticContractCompatTest;
+import com.cdp.codpattern.client.gui.overlay.TdmSculkFieldCompatTest;
 import com.cdp.codpattern.client.state.TdmSettlementStateCompatTest;
 
 public final class PvpBaselineCompatTestSuite {
@@ -15,13 +16,16 @@ public final class PvpBaselineCompatTestSuite {
         PvpPhaseScoreBaselineCompatTest.main(args);
         PvpVoteBaselineCompatTest.main(args);
         PvpTeamRosterBaselineCompatTest.main(args);
+        RoomFoodLockCompatTest.main(args);
+        com.cdp.codpattern.compat.fpsmatch.map.WaitingRoomSyncCompatTest.main(args);
         PvpModeBoundaryStaticContractCompatTest.main(args);
         TdmHudOverlayStaticContractCompatTest.main(args);
+        TdmSculkFieldCompatTest.main(args);
         TdmSettlementStateCompatTest.main(args);
         DamageDirectionSourcesCompatTest.main(args);
         DamageDirectionClientCompatTest.main(args);
         EnemyMarkerFocusTest.main(args);
         MarkerSmokeTest.main(args);
-        System.out.println("PASS PVP baseline compat suite (10/10)");
+        System.out.println("PASS PVP baseline compat suite (13/13)");
     }
 }

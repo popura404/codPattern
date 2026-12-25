@@ -1,7 +1,7 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.tdm.model.CodTdmTeamPersistenceSnapshot;
-import com.cdp.codpattern.app.tdm.service.TeamBalanceService;
+import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.service.TeamPlayerSnapshotService;
 import com.phasetranscrystal.fpsmatch.core.map.BaseTeam;
 import net.minecraft.server.level.ServerPlayer;
@@ -40,7 +40,7 @@ final class CodTdmMapTeamViews {
     static Map<String, Integer> teamPlayerCountsSnapshot(CodTdmMap map) {
         Map<String, Integer> teamPlayerCounts = new HashMap<>();
         for (BaseTeam team : map.getMapTeams().getTeams()) {
-            teamPlayerCounts.put(team.name, team.getPlayerList().size());
+            teamPlayerCounts.put(team.name, team.getPlayerCount());
         }
         return teamPlayerCounts;
     }
@@ -53,10 +53,10 @@ final class CodTdmMapTeamViews {
         return maxPlayers;
     }
 
-    static List<TeamBalanceService.TeamSnapshot> teamBalanceSnapshots(CodTdmMap map) {
-        List<TeamBalanceService.TeamSnapshot> snapshots = new ArrayList<>();
+    static List<TeamRules.TeamSnapshot> teamBalanceSnapshots(CodTdmMap map) {
+        List<TeamRules.TeamSnapshot> snapshots = new ArrayList<>();
         for (BaseTeam team : map.getMapTeams().getTeams()) {
-            snapshots.add(new TeamBalanceService.TeamSnapshot(team.name, team.getPlayerList().size()));
+            snapshots.add(new TeamRules.TeamSnapshot(team.name, team.getPlayerCount()));
         }
         return snapshots;
     }
@@ -64,7 +64,7 @@ final class CodTdmMapTeamViews {
     static List<TeamPlayerSnapshotService.TeamRoster> teamRosters(CodTdmMap map) {
         List<TeamPlayerSnapshotService.TeamRoster> rosters = new ArrayList<>();
         for (BaseTeam team : map.getMapTeams().getTeams()) {
-            rosters.add(new TeamPlayerSnapshotService.TeamRoster(team.name, new ArrayList<>(team.getPlayerList())));
+            rosters.add(new TeamPlayerSnapshotService.TeamRoster(team.name, team.getPlayerList()));
         }
         return rosters;
     }
@@ -77,6 +77,9 @@ final class CodTdmMapTeamViews {
                     team.getPlayerLimit(),
                     team.getSpawnProfile()
             ));
+        }
+        for (CodTdmTeamPersistenceSnapshot saved : map.inactiveTeamProfiles()) {
+            if (!map.getMapTeams().checkTeam(saved.name())) snapshots.add(saved);
         }
         return snapshots;
     }

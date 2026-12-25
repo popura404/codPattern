@@ -1,6 +1,7 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
+import com.cdp.codpattern.app.match.team.TeamRules;
 
 import com.cdp.codpattern.app.tdm.service.PhaseStateMachine;
 import com.cdp.codpattern.app.tdm.service.PlayerDeathService;
@@ -76,6 +77,7 @@ final class CodTdmHooksComposition {
 
     static SupportHooksBundle createSupportHooks(
             CodTdmPlayerRuntimeState playerState,
+            TeamRules rules,
             MapPort mapPort,
             Consumer<ServerPlayer> clearPlayerInventoryAction,
             Consumer<ServerPlayer> scheduleRespawnAction,
@@ -89,9 +91,9 @@ final class CodTdmHooksComposition {
         Supplier<List<ServerPlayer>> joinedPlayersSupplier = mapPort::joinedPlayers;
         CodTdmJoinedPlayerBroadcaster joinedPlayerBroadcaster = new CodTdmJoinedPlayerBroadcaster(joinedPlayersSupplier);
 
-        ScoreService.Hooks scoreServiceHooks = CodTdmMapHooks.createScoreHooks(
+        ScoreService.Hooks scoreServiceHooks = new CodTdmScoreHooks(
                 new CodTdmScoreHooksMapPortAdapter(mapPort::findTeamNameByPlayer),
-                joinedPlayerBroadcaster
+                joinedPlayerBroadcaster, rules
         );
 
         PlayerDeathService.Hooks playerDeathHooks = CodTdmMapHooks.createPlayerDeathHooks(

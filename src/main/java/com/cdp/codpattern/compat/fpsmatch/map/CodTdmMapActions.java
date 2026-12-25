@@ -119,6 +119,17 @@ final class CodTdmMapActions {
         }
 
         @Override
+        public boolean forceVictory(String teamName) {
+            return map.forceVictory(teamName);
+        }
+
+        @Override
+        public boolean addTeamScore(String teamName, int amount) {
+            return map.getServerLevel().getServer().isSameThread() && !map.recoveryBlocked()
+                    && !terminated() && combatRuntime.addTeamScore(teamName, amount);
+        }
+
+        @Override
         public void onPlayerDamaged(ServerPlayer player) {
             if (terminated()) return;
             combatRuntime.onPlayerDamaged(player);
@@ -138,7 +149,7 @@ final class CodTdmMapActions {
 
         @Override
         public void leaveRoom(ServerPlayer player) {
-            teamMembershipCoordinator.leaveRoom(player);
+            map.leave(player);
         }
 
         @Override

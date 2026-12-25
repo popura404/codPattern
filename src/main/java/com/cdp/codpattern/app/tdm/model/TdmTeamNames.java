@@ -6,4 +6,8 @@ public final class TdmTeamNames {
 
     public static final String KORTAC = "kortac";
     public static final String SPECGRU = "specgru";
+
+    public static boolean isPlayableTeam(String teamName) {
+        return KORTAC.equals(teamName) || SPECGRU.equals(teamName);
+    }
 }

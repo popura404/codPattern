@@ -59,14 +59,8 @@ public class CodTacticalTdmMapData {
                 .isGlobal(false)
                 .build();
 
-        event.registerMapData(MapData.class, new com.cdp.codpattern.config.storage.MapStorageRegistration(
-                BuiltInGameModes.TEAM_DEATHMATCH, "codpattern", "builtin/teamdeathmatch",
-                java.util.List.of("teamdeathmatch", "cdptacticaltdm"), json -> {
-                    saveHolder.decodeFromJson(json);
-                    if (json.has("gameType") && !java.util.List.of("teamdeathmatch", "cdptacticaltdm").contains(json.get("gameType").getAsString())) {
-                        throw new IllegalArgumentException("Wrong map mode");
-                    }
-                }, null), saveHolder);
+        event.registerMapData(MapData.class, CodTdmMapDefinition.registration(
+                BuiltInGameModes.TEAM_DEATHMATCH, BuiltInGameModes.LEGACY_CDP_TACTICAL_TDM, saveHolder), saveHolder);
     }
 
     private static void loadMap(MapData data) {
@@ -88,8 +82,10 @@ public class CodTacticalTdmMapData {
     }
 
     private static void saveAllMaps(FPSMDataManager manager) {
-        FpsMatchMapRegistry.listMaps(BuiltInGameModes.TEAM_DEATHMATCH)
-                .forEach(map -> PERSISTENCE_PROVIDER.save(map, manager));
+        String mode = BuiltInGameModes.TEAM_DEATHMATCH;
+        for (var map : java.util.List.copyOf(FpsMatchMapRegistry.listMaps(mode))) {
+            manager.saveMapInBatch(mode, map.mapName, () -> PERSISTENCE_PROVIDER.save(map, manager));
+        }
     }
 
     public static MapData mapToData(CodTacticalTdmReadPort readPort) {

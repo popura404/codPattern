@@ -207,15 +207,16 @@ public class CodTdmEventHandler {
             return;
         }
 
-        FpsMatchGateway gateway = FpsMatchGatewayProvider.gateway();
-        ModeEntityOwnershipRegistry registry = gateway.entityOwnershipRegistry();
-        Optional<RoomId> roomId = registry.roomIdOf(entity);
-        if (roomId.isEmpty()) {
+        // Tracking stops on chunk unload and dimension transfer too. Keep the tag and
+        // durable generation until actual destruction, and detach only this instance.
+        var registry = ModeEntityOwnershipRegistry.forServer(entity.getServer());
+        var entry = registry.detach(entity);
+        var reason = entity.getRemovalReason();
+        if (entry.isEmpty() || (reason != Entity.RemovalReason.KILLED && reason != Entity.RemovalReason.DISCARDED))
             return;
-        }
-        gateway.findRoomEntityLifecyclePort(roomId.get())
-                .ifPresent(port -> port.onRoomEntityRemoved(entity, new EntityLifecycleContext(roomId.get())));
-        registry.unregister(entity);
+        RoomId roomId = entry.get().roomId();
+        FpsMatchGatewayProvider.gateway().findRoomEntityLifecyclePort(roomId)
+                .ifPresent(port -> port.onRoomEntityRemoved(entity, new EntityLifecycleContext(roomId)));
     }
 
     @SubscribeEvent

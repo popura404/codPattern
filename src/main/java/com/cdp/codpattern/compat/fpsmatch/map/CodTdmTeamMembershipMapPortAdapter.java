@@ -29,12 +29,11 @@ final record CodTdmTeamMembershipMapPortAdapter(
         BiConsumer<UUID, Integer> markDisconnectedAction,
         Consumer<UUID> clearDisconnectedAction,
         Supplier<Map<UUID, Integer>> disconnectedGraceTimersSupplier,
-        Consumer<UUID> removePlayerByIdAction,
+        Predicate<UUID> expireDisconnectedMemberAction,
         Predicate<String> teamExistsChecker,
         Predicate<String> teamFullChecker,
         Function<ServerPlayer, Optional<String>> teamNameByPlayerResolver,
         CodTdmTeamSwitchBalanceChecker teamSwitchBalanceChecker,
-        Consumer<ServerPlayer> leaveTeamAction,
         BiConsumer<String, ServerPlayer> joinTeamAction,
         Supplier<ServerLevel> serverLevelSupplier,
         Supplier<String> mapNameSupplier
@@ -116,8 +115,8 @@ final record CodTdmTeamMembershipMapPortAdapter(
     }
 
     @Override
-    public void removePlayerById(UUID playerId) {
-        removePlayerByIdAction.accept(playerId);
+    public boolean expireDisconnectedMember(UUID playerId) {
+        return expireDisconnectedMemberAction.test(playerId);
     }
 
     @Override
@@ -138,11 +137,6 @@ final record CodTdmTeamMembershipMapPortAdapter(
     @Override
     public boolean canSwitchWithBalance(String currentTeam, String targetTeam, int maxTeamDiff) {
         return teamSwitchBalanceChecker.canSwitch(currentTeam, targetTeam, maxTeamDiff);
-    }
-
-    @Override
-    public void leaveTeam(ServerPlayer player) {
-        leaveTeamAction.accept(player);
     }
 
     @Override

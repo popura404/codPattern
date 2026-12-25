@@ -1,17 +1,18 @@
 package com.cdp.codpattern.client.gui.minimap;
 
-/** A rigid world-to-GUI rotation about the player. All distances are GUI pixels / world blocks. */
+/** Project world positions about the player with the same rotation and scale as the terrain. */
 final class MinimapProjection {
     private final double playerX, playerZ, centerX, centerY, cos, sin;
 
-    MinimapProjection(double playerX, double playerZ, double centerX, double centerY, float rotation) {
+    MinimapProjection(double playerX, double playerZ, double centerX, double centerY, float rotation,
+                      float pixelsPerBlock) {
         this.playerX = playerX;
         this.playerZ = playerZ;
         this.centerX = centerX;
         this.centerY = centerY;
         double radians = Math.toRadians(rotation);
-        cos = Math.cos(radians);
-        sin = Math.sin(radians);
+        cos = Math.cos(radians) * pixelsPerBlock;
+        sin = Math.sin(radians) * pixelsPerBlock;
     }
 
     double x(double worldX, double worldZ) {

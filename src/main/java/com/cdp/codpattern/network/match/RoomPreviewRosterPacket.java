@@ -5,8 +5,6 @@ import com.cdp.codpattern.network.handler.ClientPacketBridge;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -25,30 +23,13 @@ public class RoomPreviewRosterPacket {
     public RoomPreviewRosterPacket(FriendlyByteBuf buf) {
         this.roomKey = buf.readUtf();
         this.rosterVersion = buf.readInt();
-        int teamCount = buf.readInt();
-        this.teamPlayers = new HashMap<>();
-        for (int i = 0; i < teamCount; i++) {
-            String teamName = buf.readUtf();
-            int playerCount = buf.readInt();
-            List<PlayerInfo> players = new ArrayList<>();
-            for (int j = 0; j < playerCount; j++) {
-                players.add(PlayerInfo.read(buf));
-            }
-            teamPlayers.put(teamName, players);
-        }
+        this.teamPlayers = RosterCodec.read(buf);
     }
 
     public void encode(FriendlyByteBuf buf) {
         buf.writeUtf(roomKey);
         buf.writeInt(rosterVersion);
-        buf.writeInt(teamPlayers.size());
-        for (Map.Entry<String, List<PlayerInfo>> entry : teamPlayers.entrySet()) {
-            buf.writeUtf(entry.getKey());
-            buf.writeInt(entry.getValue().size());
-            for (PlayerInfo player : entry.getValue()) {
-                player.write(buf);
-            }
-        }
+        RosterCodec.write(buf, teamPlayers);
     }
 
     public static RoomPreviewRosterPacket decode(FriendlyByteBuf buf) {

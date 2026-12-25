@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ModeCapability;
+import com.cdp.codpattern.app.match.model.ModeFamily;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
@@ -62,7 +63,8 @@ public final class ModeRoomInfoPanelRenderer {
         int naturalScoreWidth = mc.font.width(score);
         float scoreScale = naturalScoreWidth == 0 ? 0f : Math.min(SCORE_SCALE,
                 contentWidth * 0.48f / (naturalScoreWidth * GuiTextHelper.referenceScale()));
-        int scoreWidth = (int) Math.ceil(naturalScoreWidth * GuiTextHelper.referenceScale() * scoreScale);
+        boolean wrapScore = naturalScoreWidth > 0 && scoreScale < 1f;
+        int scoreWidth = wrapScore ? 0 : (int) Math.ceil(naturalScoreWidth * GuiTextHelper.referenceScale() * scoreScale);
         int titleWidth = scoreWidth == 0 ? contentWidth : Math.max(1, contentWidth - scoreWidth - referenceScaled(8));
         TextLayout header = new TextLayout(mc.font, titleWidth);
         if (joined) {
@@ -101,6 +103,7 @@ public final class ModeRoomInfoPanelRenderer {
                     : Component.translatable(GameModeRegistry.getOrDefault(gameType).displayNameKey())
                     .append("   ·   ").append(Component.translatable("screen.codpattern.room.players",
                             summary.playerCount, summary.maxPlayers));
+            if (wrapScore) body.add(score, 1f, PRIMARY);
             body.addSummary(modeAndPlayers, phaseLabel);
             if (!facts.isEmpty()) {
                 body.gap(4);
@@ -118,7 +121,11 @@ public final class ModeRoomInfoPanelRenderer {
                 body.add(Component.translatable("screen.codpattern.room.warning_no_end_tp"), 1f, WARNING);
                 body.add(Component.translatable("screen.codpattern.room.warning_no_end_tp_hint"), 1f, SECONDARY);
             }
-            rosterHeading.add(Component.translatable("screen.codpattern.room.roster_title").withStyle(ChatFormatting.BOLD),
+            boolean ranked = GameModeRegistry.findDefinition(gameType)
+                    .map(mode -> mode.family() == ModeFamily.PVP_FREE_FOR_ALL).orElse(false);
+            String heading = ranked ? "player_ranking" : ModeRoomTextFormatter.roomTeams(gameType).isEmpty()
+                    ? "player_list" : "roster_title";
+            rosterHeading.add(Component.translatable("screen.codpattern.room." + heading).withStyle(ChatFormatting.BOLD),
                     1f, PRIMARY);
             rosterHeading.gap(4);
             if (previewing && !preview.hasRosterSnapshot()) {
@@ -126,7 +133,7 @@ public final class ModeRoomInfoPanelRenderer {
                         : "screen.codpattern.room.no_players"), 1f, SECONDARY);
             } else {
                 Map<String, List<PlayerInfo>> players = previewing ? preview.teamPlayers() : live.teamPlayers();
-                roster = roster(rosterWidth, gameType, players);
+                roster = roster(rosterWidth, gameType, players, ranked);
             }
         }
         TextLayout feedback = new TextLayout(mc.font, contentWidth);
@@ -202,11 +209,11 @@ public final class ModeRoomInfoPanelRenderer {
         return maxScroll;
     }
 
-    private ModeRoomRosterRenderer roster(int width, String gameType, Map<String, List<PlayerInfo>> players) {
+    private ModeRoomRosterRenderer roster(int width, String gameType, Map<String, List<PlayerInfo>> players, boolean ranked) {
         // Live and preview states replace their roster maps when a snapshot or delta arrives.
         float scale = GuiTextHelper.referenceScale();
         if (cachedPlayers != players || cachedWidth != width || cachedScale != scale || !gameType.equals(cachedGameType)) {
-            cachedRoster = new ModeRoomRosterRenderer(width, gameType, players);
+            cachedRoster = new ModeRoomRosterRenderer(width, gameType, players, ranked);
             cachedPlayers = players;
             cachedGameType = gameType;
             cachedWidth = width;

@@ -19,4 +19,9 @@ public interface TeamRoomPort {
     Optional<String> findTeamNameByPlayer(ServerPlayer player);
 
     void switchTeam(ServerPlayer player, String teamName);
+
+    /** External scoring is opt-in for existing mode implementations. */
+    default boolean addScore(String teamName, int amount) {
+        return false;
+    }
 }

@@ -23,11 +23,32 @@ public class AttachmentRefitInventory extends Inventory {
     private final List<ItemStack> attachmentCandidates;
     private ItemStack gunStack;
 
+    /** One private copy of the templates per sync. Each screen rebuild still gets its own inventory and current gun. */
+    public static final class Catalog {
+        private final List<ItemStack> templates;
+
+        public Catalog(List<ItemStack> candidates) {
+            templates = copyCandidates(candidates);
+        }
+
+        public AttachmentRefitInventory inventory(Player player, int gunSlot, ItemStack gunStack) {
+            return new AttachmentRefitInventory(player, gunSlot, gunStack, this);
+        }
+
+        public List<ItemStack> snapshot() {
+            return List.copyOf(copyCandidates(templates));
+        }
+    }
+
     public AttachmentRefitInventory(Player player, int gunSlot, ItemStack gunStack, List<ItemStack> attachmentCandidates) {
+        this(player, gunSlot, gunStack, new Catalog(attachmentCandidates));
+    }
+
+    private AttachmentRefitInventory(Player player, int gunSlot, ItemStack gunStack, Catalog catalog) {
         super(player);
         this.gunSlot = Math.max(0, Math.min(HOTBAR_SIZE - 1, gunSlot));
         this.gunStack = normalize(gunStack);
-        this.attachmentCandidates = copyCandidates(attachmentCandidates);
+        this.attachmentCandidates = catalog.templates;
         this.selected = this.gunSlot;
         InventoryAccessor accessor = (InventoryAccessor) this;
         accessor.codpattern$setItems(new CatalogItems());

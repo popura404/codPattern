@@ -23,8 +23,198 @@ public final class RoomRosterSyncCoordinatorCompatTest {
 
     public static void main(String[] args) {
         deltaModePreservesVersionBootstrapAndCadence();
+        sameMillisecondUpdatesRecoverAfterDroppedDelta();
+        revertingWithinFlushWindowDropsOnlyTheRevertedChange();
+        resyncReadsLiveStateAndEstablishesBaseline();
+        newRecipientNeverStartsWithDelta();
+        fullPublicationsIncludeNewViewersOnce();
+        sharedAudiencePreservesReconnectAndTeamSwitch();
+        lastDepartureDiscardsPendingState();
         fullOnlyModePreservesRecipientPolicySeparation();
         System.out.println("PASS room roster sync coordinator compat");
+    }
+
+    private static void sameMillisecondUpdatesRecoverAfterDroppedDelta() {
+        var source = new MutableSource();
+        source.recipients.add("one");
+        source.ids.put("one", PLAYER);
+        source.authorized.add("one");
+        var publisher = new RecordingPublisher();
+        var sync = new RoomRosterSyncCoordinator<>(source, publisher,
+                RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), () -> 1000L);
+        source.snapshot.put("blue", List.of(player(PLAYER, false, 50)));
+        sync.synchronize(true);
+        int receivedVersion = publisher.last().version;
+
+        source.snapshot.put("blue", List.of(player(PLAYER, true, 50)));
+        sync.synchronize(true);
+        require(publisher.last().kind.equals("delta") && publisher.last().version == 2,
+                "tick publishes readiness immediately even if the millisecond has not changed");
+        // Lose v2 in transit. Applying only the ping change in v3 would leave readiness stale.
+        source.snapshot.put("blue", List.of(player(PLAYER, true, 350)));
+        sync.synchronize(true);
+        Event gap = publisher.last();
+        require(gap.kind.equals("delta") && gap.version == receivedVersion + 2
+                        && gap.updates.get(0).changedMask() == RoomRosterDelta.CHANGE_PING_BUCKET,
+                "a second same-millisecond change must carry its own version and mask");
+
+        sync.requestResync("one");
+        require(publisher.last().kind.equals("full") && publisher.last().version == 4
+                        && publisher.lastFull.equals(source.snapshot), "resync includes both live changes");
+        receivedVersion = publisher.last().version;
+        source.snapshot.put("blue", List.of(player(PLAYER, false, 350)));
+        sync.synchronize(true);
+        Event resumed = publisher.last();
+        require(resumed.kind.equals("delta") && resumed.version == receivedVersion + 1
+                        && resumed.updates.get(0).changedMask() == RoomRosterDelta.CHANGE_READY
+                        && resumed.updates.get(0).snapshot().equals(source.snapshot.get("blue").get(0)),
+                "the first delta following recovery must match the new baseline");
+    }
+
+    private static void lastDepartureDiscardsPendingState() {
+        var source = new MutableSource();
+        var publisher = new RecordingPublisher();
+        var sync = new RoomRosterSyncCoordinator<>(source, publisher,
+                RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), () -> 1000L);
+        var audience = Map.of(PLAYER, "one");
+        source.snapshot.put("a", List.of(player(PLAYER, false, 50)));
+        sync.synchronize(true, audience);
+        source.snapshot.put("a", List.of(player(PLAYER, true, 50)));
+        sync.synchronize(false, audience);
+        sync.clearAudience();
+        require(sync.version() == 1 && source.snapshotReads == 2 && publisher.events.size() == 1,
+                "empty reset must not read, send or advance");
+        sync.requestPreview("outside");
+        require(publisher.last().kind.equals("preview") && sync.version() == 1,
+                "previews stay available without a live audience");
+        sync.synchronize(true, audience);
+        require(publisher.last().kind.equals("full") && sync.version() == 2 && publisher.lastFull.equals(source.snapshot),
+                "same UUID returning after the room emptied must receive a fresh full snapshot");
+    }
+
+    private static void revertingWithinFlushWindowDropsOnlyTheRevertedChange() {
+        var source = new MutableSource();
+        var publisher = new RecordingPublisher();
+        var clock = new AtomicLong(1000L);
+        var sync = new RoomRosterSyncCoordinator<>(source, publisher,
+                RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), clock::get);
+        var audience = Map.of(PLAYER, "one");
+        var initial = List.of(player(PLAYER, false, 50), player(SECOND, false, 50));
+        source.snapshot.put("a", initial);
+        sync.synchronize(true, audience);
+        clock.set(1020L);
+        source.snapshot.put("a", List.of(player(PLAYER, true, 50), initial.get(1)));
+        sync.synchronize(false, audience);
+        clock.set(1030L);
+        source.snapshot.put("a", initial);
+        sync.synchronize(false, audience);
+        sync.synchronize(true, audience);
+        require(publisher.events.size() == 1 && sync.version() == 1,
+                "a reverted ready change must not be sent or consume a version");
+
+        source.snapshot.put("a", List.of(player(PLAYER, true, 50), player(SECOND, true, 50)));
+        sync.synchronize(false, audience);
+        source.snapshot.put("a", List.of(initial.get(0), player(SECOND, true, 50)));
+        sync.synchronize(true, audience);
+        Event event = publisher.last();
+        require(event.version == 2 && event.updates.size() == 1
+                        && event.updates.get(0).playerId().equals(SECOND) && event.updates.get(0).snapshot().isReady(),
+                "reverting one player preserves the other player's current delta");
+    }
+
+    private static void resyncReadsLiveStateAndEstablishesBaseline() {
+        var source = new MutableSource();
+        source.recipients.add("one");
+        source.ids.put("one", PLAYER);
+        source.authorized.add("one");
+        source.snapshot.put("a", List.of(player(PLAYER, false, 50)));
+        var publisher = new RecordingPublisher();
+        var sync = new RoomRosterSyncCoordinator<>(source, publisher,
+                RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), () -> 1000L);
+        sync.requestResync("outsider");
+        require(publisher.events.isEmpty() && source.snapshotReads == 0, "deny resync before reading the roster");
+        sync.requestResync("one");
+        require(publisher.lastFull.equals(source.snapshot) && sync.version() == 1,
+                "resync before the first tick must send a populated baseline");
+        sync.synchronize(true);
+        require(publisher.events.size() == 1, "a resynced viewer does not need another bootstrap");
+        source.snapshot.put("a", List.of(player(PLAYER, true, 50)));
+        sync.requestResync("one");
+        sync.synchronize(true);
+        require(publisher.lastFull.equals(source.snapshot) && publisher.events.size() == 2 && sync.version() == 2,
+                "resync must read the latest values and use them for subsequent comparisons");
+    }
+
+    private static void newRecipientNeverStartsWithDelta() {
+        for (boolean tick : List.of(false, true)) {
+            var source = new MutableSource();
+            var publisher = new RecordingPublisher();
+            var sync = new RoomRosterSyncCoordinator<>(source, publisher,
+                    RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), () -> 1000L);
+            source.snapshot.put("a", List.of(player(PLAYER, false, 50)));
+            sync.synchronize(true, Map.of(PLAYER, "one"));
+            source.snapshot.put("a", List.of(player(PLAYER, true, 50)));
+            var audience = Map.of(PLAYER, "one", SECOND, "spectator");
+            sync.synchronize(tick, audience);
+            sync.synchronize(true, audience);
+            Event first = publisher.events.get(1);
+            require(publisher.events.size() == 2 && first.kind.equals("full") && first.version == 2
+                            && Set.copyOf(first.recipients).equals(Set.of("one", "spectator"))
+                            && publisher.lastFull.equals(source.snapshot),
+                    "a new viewer and a simultaneous change require one current full snapshot");
+        }
+    }
+
+    private static void fullPublicationsIncludeNewViewersOnce() {
+        var source = new MutableSource();
+        var publisher = new RecordingPublisher();
+        var clock = new AtomicLong(1000L);
+        var sync = new RoomRosterSyncCoordinator<>(source, publisher,
+                RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), clock::get);
+        source.snapshot.put("a", List.of(player(PLAYER, false, 50)));
+        sync.broadcastFullSnapshot(Map.of(PLAYER, "one"));
+        sync.synchronize(true, Map.of(PLAYER, "one"));
+        require(publisher.events.size() == 1, "a broadcast establishes the viewer baseline");
+        clock.set(8000L);
+        sync.synchronize(true, Map.of(PLAYER, "one", SECOND, "two"));
+        require(publisher.events.size() == 2 && publisher.last().version == 1
+                        && Set.copyOf(publisher.last().recipients).equals(Set.of("one", "two")),
+                "calibration includes the new viewer without a duplicate bootstrap");
+    }
+
+    private static void sharedAudiencePreservesReconnectAndTeamSwitch() {
+        MutableSource source = new MutableSource();
+        source.snapshot.put("kortac", List.of(player(PLAYER, false, 50), player(SECOND, false, 50)));
+        RecordingPublisher publisher = new RecordingPublisher();
+        var coordinator = new RoomRosterSyncCoordinator<>(source, publisher,
+                RoomRosterSyncCoordinator.Settings.deltaEnabled(150L, 7000L), () -> 1000L);
+
+        var audience = new LinkedHashMap<UUID, String>();
+        audience.put(PLAYER, "one");
+        audience.put(SECOND, "two");
+        coordinator.synchronize(true, audience);
+        require(publisher.last().recipients.equals(List.of("one", "two")),
+                "the supplied audience must preserve the packet order");
+        audience.remove(SECOND);
+        coordinator.synchronize(false, audience);
+        audience.put(SECOND, "reconnected");
+        coordinator.synchronize(false, audience);
+        require(publisher.events.size() == 2 && publisher.last().version == 1
+                        && publisher.last().recipients.equals(List.of("reconnected")),
+                "only the returning recipient should bootstrap, even when the caller reuses its map");
+
+        source.snapshot.put("kortac", List.of(player(PLAYER, true, 50), player(SECOND, false, 50)));
+        coordinator.synchronize(false, audience);
+        source.snapshot.put("kortac", List.of(player(PLAYER, true, 50)));
+        source.snapshot.put("specgru", List.of(player(SECOND, false, 50)));
+        coordinator.synchronize(true, audience);
+        coordinator.synchronize(true, audience);
+        require(publisher.events.size() == 3 && publisher.last().kind.equals("full") && publisher.last().version == 2,
+                "a team switch must discard any pending player deltas and send a single full update");
+        coordinator.broadcastFullSnapshot(audience);
+        require(publisher.last().version == 2 && publisher.last().recipients.equals(List.of("one", "reconnected"))
+                        && source.audienceReads == 0,
+                "a settlement broadcast must reuse the supplied audience and current version");
     }
 
     private static void deltaModePreservesVersionBootstrapAndCadence() {
@@ -137,6 +327,8 @@ public final class RoomRosterSyncCoordinatorCompatTest {
     }
 
     private static final class MutableSource implements RoomRosterSyncCoordinator.Source<String> {
+        private int snapshotReads;
+        private int audienceReads;
         private final Map<String, List<PlayerInfo>> snapshot = new LinkedHashMap<>();
         private final List<String> recipients = new ArrayList<>();
         private final Set<String> authorized = new LinkedHashSet<>();
@@ -149,11 +341,13 @@ public final class RoomRosterSyncCoordinatorCompatTest {
 
         @Override
         public Map<String, List<PlayerInfo>> rosterSnapshot() {
+            snapshotReads++;
             return snapshot;
         }
 
         @Override
         public Collection<String> liveRecipients() {
+            audienceReads++;
             return recipients;
         }
 
@@ -170,6 +364,7 @@ public final class RoomRosterSyncCoordinatorCompatTest {
 
     private static final class RecordingPublisher implements RoomRosterSyncCoordinator.Publisher<String> {
         private final List<Event> events = new ArrayList<>();
+        private Map<String, List<PlayerInfo>> lastFull = Map.of();
 
         @Override
         public void publishFull(
@@ -178,6 +373,7 @@ public final class RoomRosterSyncCoordinatorCompatTest {
                 Map<String, List<PlayerInfo>> snapshot,
                 Collection<String> recipients
         ) {
+            lastFull = Map.copyOf(snapshot);
             events.add(new Event("full", version, List.copyOf(recipients), List.of()));
         }
 

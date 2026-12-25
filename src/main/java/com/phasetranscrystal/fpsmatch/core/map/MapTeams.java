@@ -1,5 +1,8 @@
 package com.phasetranscrystal.fpsmatch.core.map;
 
+import com.cdp.codpattern.app.match.team.TeamRegistry;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
+import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.PlayerData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
 import net.minecraft.core.BlockPos;
@@ -12,7 +15,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,6 +24,7 @@ public class MapTeams {
     private final String constructionGameType;
 
     private final Map<String, BaseTeam> teams = new LinkedHashMap<>();
+    private final Map<UUID, PlayerData> unteamed = new LinkedHashMap<>();
     private final java.util.Set<String> createdScoreboardTeams = new java.util.LinkedHashSet<>();
     private final BaseTeam spectatorTeam;
 
@@ -40,7 +43,8 @@ public class MapTeams {
 
     public BaseTeam addTeam(String teamName, int limit, boolean addToSystem) {
         String gameType = constructionGameType != null ? constructionGameType : map.getGameType();
-        String fixedName = gameType + "_" + map.getMapName() + "_" + teamName;
+        // Preserve existing faction keys. A suffix such as red_kortac must not alias another map's kortac.
+        String fixedName = gameType + "_" + map.getMapName() + "_" + teamName.replace("%", "%25").replace("_", "%5F");
         PlayerTeam playerTeam = level.getScoreboard().getPlayerTeam(fixedName);
         if (playerTeam == null) {
             com.cdp.codpattern.app.match.management.MapMutationResources.beforeCreateScoreboardTeam(fixedName);
@@ -49,20 +53,43 @@ public class MapTeams {
         } else {
             com.cdp.codpattern.app.match.management.MapMutationResources.reusedScoreboardTeam(fixedName);
         }
-        BaseTeam team = new BaseTeam(gameType, map.getMapName(), teamName, limit, playerTeam);
+        BaseTeam team = new BaseTeam(gameType, map.getMapName(), teamName, limit, playerTeam,
+                this::teamMembershipChanged);
         if (addToSystem) {
-            teams.put(teamName, team);
+            BaseTeam previous = teams.put(teamName, team);
+            if (previous != null) {
+                for (UUID id : previous.getPlayerList()) FPSMCore.membershipChanged(map, id);
+            }
+            if (FPSMCore.initialized() && FPSMCore.getInstance().isRegistered(map)) {
+                CodTdmRoomManager.getInstance().markRoomListDirty();
+            }
         }
         return team;
+    }
+
+    private void teamMembershipChanged(BaseTeam team, UUID id) {
+        if (team == spectatorTeam || teams.get(team.name) == team) FPSMCore.membershipChanged(map, id);
     }
 
     public BaseTeam addTeam(String teamName, int limit) {
         return addTeam(teamName, limit, true);
     }
 
+    /** Explicit opt-in for modes using the catalog. Existing addon constructors can keep using addTeam. */
+    public List<BaseTeam> createRegisteredTeams() {
+        String gameType = constructionGameType != null ? constructionGameType : map.getGameType();
+        List<BaseTeam> registered = new ArrayList<>();
+        for (var definition : TeamRegistry.current().forMode(gameType)) {
+            BaseTeam team = teams.get(definition.name());
+            if (team == null) team = addTeam(definition.name(), definition.maxPlayers());
+            registered.add(team);
+        }
+        return List.copyOf(registered);
+    }
+
     /** Removes only teams acquired by this instance, after all players have left. */
     public void retireCreatedScoreboardTeams() {
-        if (!getJoinedPlayersWithSpec().isEmpty()) throw new IllegalStateException("Map still has players");
+        if (hasMembers()) throw new IllegalStateException("Map still has players");
         for (String name : createdScoreboardTeamNames()) {
             PlayerTeam team = level.getScoreboard().getPlayerTeam(name);
             if (team == null) continue;
@@ -86,23 +113,42 @@ public class MapTeams {
     }
 
     public Optional<BaseTeam> getTeamByPlayer(Player player) {
-        return teams.values().stream()
-                .filter(team -> team.hasPlayer(player.getUUID()))
-                .findFirst();
+        UUID id = player.getUUID();
+        for (BaseTeam team : teams.values()) {
+            if (team.hasPlayer(id)) return Optional.of(team);
+        }
+        return Optional.empty();
     }
 
     public Optional<BaseTeam> getTeamByName(String teamName) {
         return Optional.ofNullable(teams.get(teamName));
     }
 
+    boolean hasParticipant(UUID playerId) {
+        if (unteamed.containsKey(playerId)) return true;
+        for (BaseTeam team : teams.values()) {
+            if (team.hasPlayer(playerId)) return true;
+        }
+        return false;
+    }
+
+    /** Includes independent spectators and retained offline members. */
+    public boolean hasMembers() {
+        if (!unteamed.isEmpty() || spectatorTeam.getPlayerCount() != 0) return true;
+        for (BaseTeam team : teams.values()) {
+            if (team.getPlayerCount() != 0) return true;
+        }
+        return false;
+    }
+
     public List<PlayerData> getJoinedPlayers() {
-        List<PlayerData> data = new ArrayList<>();
+        List<PlayerData> data = new ArrayList<>(unteamed.values());
         teams.values().forEach(team -> data.addAll(team.getPlayersData()));
         return data;
     }
 
     public List<UUID> getJoinedUUID() {
-        List<UUID> data = new ArrayList<>();
+        List<UUID> data = new ArrayList<>(unteamed.keySet());
         teams.values().forEach(team -> data.addAll(team.getPlayerList()));
         return data;
     }
@@ -143,7 +189,15 @@ public class MapTeams {
         team.join(player);
     }
 
+    void joinUnteamed(ServerPlayer player) {
+        if (unteamed.containsKey(player.getUUID())) return;
+        leaveTeam(player);
+        unteamed.put(player.getUUID(), new PlayerData(player));
+        FPSMCore.membershipChanged(map, player.getUUID());
+    }
+
     public void leaveTeam(ServerPlayer player) {
+        if (unteamed.remove(player.getUUID()) != null) FPSMCore.membershipChanged(map, player.getUUID());
         if (spectatorTeam.hasPlayer(player.getUUID())) {
             spectatorTeam.leave(player);
             return;
@@ -155,9 +209,11 @@ public class MapTeams {
         if (playerId == null) {
             return false;
         }
-        if (removePlayerFromTeam(spectatorTeam, playerId)) {
+        if (unteamed.remove(playerId) != null) {
+            FPSMCore.membershipChanged(map, playerId);
             return true;
         }
+        if (removePlayerFromTeam(spectatorTeam, playerId)) return true;
         for (BaseTeam team : teams.values()) {
             if (removePlayerFromTeam(team, playerId)) {
                 return true;
@@ -168,6 +224,14 @@ public class MapTeams {
 
     public List<UUID> removeOfflinePlayers() {
         List<UUID> removedPlayers = new ArrayList<>();
+        for (var it = unteamed.values().iterator(); it.hasNext();) {
+            PlayerData player = it.next();
+            if (!player.isOnline()) {
+                it.remove();
+                FPSMCore.membershipChanged(map, player.getOwner());
+                removedPlayers.add(player.getOwner());
+            }
+        }
         removeOfflinePlayersFromTeam(spectatorTeam, removedPlayers);
         teams.values().forEach(team -> removeOfflinePlayersFromTeam(team, removedPlayers));
         return removedPlayers;

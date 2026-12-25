@@ -1,9 +1,11 @@
 package com.phasetranscrystal.fpsmatch.core.map;
 
+import com.cdp.codpattern.app.match.GameModeRegistry;
+import com.cdp.codpattern.app.match.model.ModeFamily;
+import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.tdm.service.WarmupMovementLockService;
 import com.cdp.codpattern.compat.fpsmatch.RoomTickDispatch;
-import com.cdp.codpattern.compat.fpsmatch.map.RoomRespawnStateRegistry;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
@@ -70,9 +72,13 @@ public abstract class BaseMap {
         return mapTeams;
     }
 
-    /** Shared team membership, including the spectator roster, without entering any mode callback. */
+    /** Shared membership, including unteamed participants and spectators, without entering a mode callback. */
     public final boolean hasRegisteredMember(Player player) {
-        return mapTeams.getSpectatorTeam().hasPlayer(player.getUUID()) || mapTeams.getTeamByPlayer(player).isPresent();
+        return hasRegisteredMember(player.getUUID());
+    }
+
+    public final boolean hasRegisteredMember(UUID id) {
+        return mapTeams.getSpectatorTeam().hasPlayer(id) || mapTeams.hasParticipant(id);
     }
 
     public abstract com.cdp.codpattern.app.match.runtime.termination.ModeForceEndHandler forceEndHandler();
@@ -94,11 +100,11 @@ public abstract class BaseMap {
     }
 
     public boolean checkGameHasPlayer(UUID playerId) {
-        return mapTeams.getJoinedUUID().contains(playerId);
+        return mapTeams.hasParticipant(playerId);
     }
 
     public boolean checkSpecHasPlayer(Player player) {
-        return mapTeams.getSpecPlayers().contains(player.getUUID());
+        return mapTeams.getSpectatorTeam().hasPlayer(player.getUUID());
     }
 
     public void join(ServerPlayer player) {
@@ -113,31 +119,41 @@ public abstract class BaseMap {
     }
 
     public void join(String teamName, ServerPlayer player) {
+        if (!mapTeams.checkTeam(teamName) || mapTeams.testTeamIsFull(teamName)) return;
         var room = RoomTerminationService.id(this);
-        var termination = RoomTerminationService.get(serverLevel.getServer());
-        if (!termination.canJoin(room, player.getUUID()) || FPSMCore.isMemberOfOtherRoom(player, room)) return;
-        if (!com.cdp.codpattern.config.storage.ServerMapStorage.canUse(getGameType())) {
-            player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.codpattern.storage.locked"));
-            return;
-        }
-        termination.capture(room, player);
-        termination.useAdventureRecovery(player);
-        player.setGameMode(GameType.ADVENTURE);
+        if (!prepareAdmission(room, player, GameType.ADVENTURE)) return;
         mapTeams.joinTeam(teamName, player);
         if (checkGameHasPlayer(player)) com.cdp.codpattern.app.match.service.ServerRoomViews.admitted(player, room);
     }
 
-    public void joinSpec(ServerPlayer player) {
+    /** Free-for-all modes call this after their own admission checks, before assigning scores and a spawn. */
+    public final boolean joinUnteamed(ServerPlayer player) {
+        if (player == null || player.server != serverLevel.getServer() || !player.server.isSameThread()) return false;
+        if (GameModeRegistry.findDefinition(getGameType())
+                .filter(mode -> mode.family() == ModeFamily.PVP_FREE_FOR_ALL).isEmpty()) return false;
         var room = RoomTerminationService.id(this);
+        if (!prepareAdmission(room, player, GameType.ADVENTURE)) return false;
+        mapTeams.joinUnteamed(player);
+        com.cdp.codpattern.app.match.service.ServerRoomViews.admitted(player, room);
+        return true;
+    }
+
+    private boolean prepareAdmission(RoomId room, ServerPlayer player, GameType gameType) {
         var termination = RoomTerminationService.get(serverLevel.getServer());
-        if (!termination.canJoin(room, player.getUUID()) || FPSMCore.isMemberOfOtherRoom(player, room)) return;
+        if (!termination.canJoin(room, player.getUUID()) || FPSMCore.isMemberOfOtherRoom(player, room)) return false;
         if (!com.cdp.codpattern.config.storage.ServerMapStorage.canUse(getGameType())) {
             player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.codpattern.storage.locked"));
-            return;
+            return false;
         }
         termination.capture(room, player);
         termination.useAdventureRecovery(player);
-        player.setGameMode(GameType.SPECTATOR);
+        player.setGameMode(gameType);
+        return true;
+    }
+
+    public void joinSpec(ServerPlayer player) {
+        var room = RoomTerminationService.id(this);
+        if (!prepareAdmission(room, player, GameType.SPECTATOR)) return;
         mapTeams.leaveTeam(player);
         mapTeams.getSpectatorTeam().join(player);
         com.cdp.codpattern.app.match.service.ServerRoomViews.admitted(player, room);
@@ -152,7 +168,6 @@ public abstract class BaseMap {
                 com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this));
         player.setGameMode(GameType.ADVENTURE);
         WarmupMovementLockService.unlock(player);
-        RoomRespawnStateRegistry.restore(player);
     }
 
     public void onPlayerLoggedOut(ServerPlayer player) {
@@ -212,7 +227,7 @@ public abstract class BaseMap {
                             }
                             continue;
                         }
-                        RoomRespawnStateRegistry.captureIfAbsent(player);
+                        // Admission already captured the original spawn in the save-local recovery record.
                         player.setRespawnPosition(currentPoint.getDimension(), currentPoint.getPosition(),
                                 currentPoint.getYaw(), true, false);
                         team.markSpawnUsed(player.getUUID(), currentPoint);

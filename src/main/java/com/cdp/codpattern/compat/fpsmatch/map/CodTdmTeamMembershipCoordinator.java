@@ -75,11 +75,10 @@ final class CodTdmTeamMembershipCoordinator {
         port.syncToClient();
     }
 
-    void handleReconnect(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
+    boolean handleReconnect(ServerPlayer player) {
+        if (player == null || !port.disconnectedGraceTimers().containsKey(player.getUUID())) return false;
         port.clearDisconnected(player.getUUID());
+        return port.findTeamNameByPlayer(player).isPresent();
     }
 
     void tickDisconnectedPlayers() {
@@ -93,15 +92,18 @@ final class CodTdmTeamMembershipCoordinator {
             }
 
             UUID playerId = entry.getKey();
+            if (!port.expireDisconnectedMember(playerId)) {
+                entry.setValue(100);
+                continue;
+            }
             iterator.remove();
             port.clearTransientPlayerState(playerId);
             port.clearPlayerCombatStats(playerId);
             port.removePlayerFromVote(playerId);
             port.clearSpectatorPreferredTeam(playerId);
-            port.removePlayerById(playerId);
-            CodTdmDeferredLeaveRegistry.register(playerId);
             if (!port.isWaitingPhase() && !port.hasJoinedPlayers()) {
                 resetGameAction.run();
+                return; // reset also clears any other (e.g. spectator) grace timers
             }
             port.syncToClient();
         }
@@ -138,10 +140,11 @@ final class CodTdmTeamMembershipCoordinator {
             return;
         }
 
+        // MapTeams replaces the previous membership only after map admission succeeds.
+        port.joinTeam(teamName, player);
+        if (port.findTeamNameByPlayer(player).filter(teamName::equals).isEmpty()) return;
         port.clearTransientPlayerState(player.getUUID());
         port.clearSpectatorPreferredTeam(player.getUUID());
-        port.leaveTeam(player);
-        port.joinTeam(teamName, player);
         port.syncToClient();
     }
 

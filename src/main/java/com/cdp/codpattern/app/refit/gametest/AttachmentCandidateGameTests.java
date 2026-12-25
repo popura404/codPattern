@@ -1,5 +1,6 @@
 package com.cdp.codpattern.app.refit.gametest;
 
+import com.cdp.codpattern.app.backpack.service.BackpackAttachmentFilter;
 import com.cdp.codpattern.core.refit.AttachmentRefitInventory;
 import com.cdp.codpattern.core.refit.AttachmentCandidateTransfer;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -91,9 +93,11 @@ public final class AttachmentCandidateGameTests {
         ServerPlayer player = fakePlayer(helper);
         List<ItemStack> source = new ArrayList<>(Arrays.asList(candidate(0), ItemStack.EMPTY, candidate(2), null, candidate(4)));
         ItemStack gun = new ItemStack(Items.EMERALD);
-        AttachmentRefitInventory inventory = new AttachmentRefitInventory(player, 2, gun, source);
+        var catalog = new AttachmentRefitInventory.Catalog(source);
+        AttachmentRefitInventory inventory = catalog.inventory(player, 2, gun);
         source.get(0).getOrCreateTag().putInt("CandidateIndex", 99);
         source.clear();
+        catalog.snapshot().get(0).shrink(1);
 
         // Consecutive same-item selections used to consume a list element and shift the next one.
         for (int index : new int[]{0, 2, 4, 2, 0, 4}) {
@@ -142,6 +146,17 @@ public final class AttachmentCandidateGameTests {
         helper.assertTrue(inventory.getSelected().isEmpty() && inventory.getCandidateCount() == 5,
                 "clearing inventory contents does not delete the session catalog");
         assertCandidate(helper, inventory.getItem(FIRST_CANDIDATE_SLOT + 4), 4, "catalog after clear");
+
+        var rebuilt = catalog.inventory(player, 5, gun);
+        helper.assertTrue(rebuilt != inventory && rebuilt.getSelected() == gun && rebuilt.selected == 5
+                        && inventory.getSelected().isEmpty(),
+                "a rebuild binds its own gun and selected slot without reusing the previous inventory");
+        assertCandidate(helper, rebuilt.getItem(FIRST_CANDIDATE_SLOT), 0, "rebuilt inventory after snapshot edits");
+        var updated = new AttachmentRefitInventory.Catalog(List.of(ItemStack.EMPTY, candidate(1)));
+        var refreshed = updated.inventory(player, 5, gun);
+        helper.assertTrue(refreshed.getCandidateCount() == 2 && refreshed.getItem(FIRST_CANDIDATE_SLOT).isEmpty(),
+                "a new catalog replaces the prior contents without losing holes");
+        assertCandidate(helper, rebuilt.getItem(FIRST_CANDIDATE_SLOT), 0, "earlier view after catalog replacement");
         helper.succeed();
     }
 
@@ -225,7 +240,10 @@ public final class AttachmentCandidateGameTests {
         List<ItemStack> source = taczCandidates();
         source.set(3, ItemStack.EMPTY);
         WeaponFilterConfig filter = new WeaponFilterConfig();
-        filter.setBlockedAttachmentIds(List.of(attachmentId(0).toString(), attachmentId(CANDIDATE_COUNT - 1).toString()));
+        filter.setBlockedAttachmentIds(List.of(attachmentId(CANDIDATE_COUNT - 1).toString()));
+        // Addons can edit the lists directly, bypassing the setters' normalization.
+        filter.getBlockedAttachmentIds().add(null);
+        filter.getBlockedAttachmentIds().add(" " + attachmentId(0).toString().toUpperCase(Locale.ROOT) + " ");
         filter.setBlockedAttachmentNamespaces(List.of());
         try {
             AttachmentEditSessionManager.startSession(player, 7, "primary", new ItemStack(Items.EMERALD), source);
@@ -236,7 +254,13 @@ public final class AttachmentCandidateGameTests {
             assertAttachmentId(helper, blocked.get(1), 1, "neighbor after a blocked first candidate");
             helper.assertTrue(!AttachmentEditSessionManager.snapshotAttachmentCandidates(player).get(0).isEmpty(),
                     "server catalog retains initially blocked identities for future unbans");
-            filter.setBlockedAttachmentIds(List.of());
+            var batch = BackpackAttachmentFilter.snapshotBlockedAttachments(filter);
+            helper.assertTrue(BackpackAttachmentFilter.isAttachmentBlocked(filter, source.get(0)),
+                    "live checks and snapshots both normalize raw attachment rules");
+            filter.getBlockedAttachmentIds().clear();
+            helper.assertTrue(batch.test(source.get(0))
+                            && !BackpackAttachmentFilter.isAttachmentBlocked(filter, source.get(0)),
+                    "an in-place update affects live checks without changing a captured batch");
             filter.setBlockedAttachmentNamespaces(List.of(" CODPATTERN_REFIT "));
             List<ItemStack> namespaceBlocked = AttachmentEditSessionManager.snapshotVisibleAttachmentCandidates(player, filter);
             helper.assertTrue(namespaceBlocked.size() == CANDIDATE_COUNT
@@ -272,7 +296,10 @@ public final class AttachmentCandidateGameTests {
         realInventory.selected = 6;
         ItemStack gunMarker = new ItemStack(Items.EMERALD);
         try {
-            var session = AttachmentEditSessionManager.startSession(player, 7, "primary", gunMarker, taczCandidates());
+            var source = taczCandidates();
+            var session = AttachmentEditSessionManager.startSession(player, 7, "primary", gunMarker, source);
+            source.get(0).setCount(0);
+            source.clear();
             helper.assertTrue(session.getRefitInventory().getCandidateCount() == CANDIDATE_COUNT,
                     "the actual session retains all 2048 TaCZ attachment candidates");
             helper.assertTrue(BackpackRefitSessionContext.isBackpackRefitActive(player),
@@ -290,6 +317,9 @@ public final class AttachmentCandidateGameTests {
                                 .filter(attachmentId(index).toString()::equals).isPresent(),
                         "session snapshot preserves attachment " + index);
             }
+            snapshot.get(0).setCount(0);
+            assertAttachmentId(helper, session.getRefitInventory().getItem(FIRST_CANDIDATE_SLOT), 0,
+                    "session catalog after source and outgoing snapshot mutations");
         } finally {
             AttachmentEditSessionManager.endSession(player);
         }

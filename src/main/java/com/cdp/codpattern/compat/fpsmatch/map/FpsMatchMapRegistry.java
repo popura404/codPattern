@@ -6,6 +6,7 @@ import com.phasetranscrystal.fpsmatch.core.map.BaseMap;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 public final class FpsMatchMapRegistry {
     private FpsMatchMapRegistry() {
@@ -16,6 +17,14 @@ public final class FpsMatchMapRegistry {
             return Optional.empty();
         }
         return FPSMCore.getInstance().getMapByTypeWithName(canonicalGameType(gameType), mapName);
+    }
+
+    /** Legacy callers supplied no mode. Probe the exact registration key once per mode, in registry order. */
+    public static Stream<BaseMap> namedMaps(String mapName) {
+        if (!FPSMCore.initialized() || mapName == null || mapName.isBlank()) return Stream.empty();
+        var core = FPSMCore.getInstance();
+        return core.getGameTypes().stream().map(FpsMatchMapRegistry::canonicalGameType).distinct()
+                .flatMap(type -> core.getMapByTypeWithName(type, mapName).stream());
     }
 
     public static List<BaseMap> listMaps(String gameType) {

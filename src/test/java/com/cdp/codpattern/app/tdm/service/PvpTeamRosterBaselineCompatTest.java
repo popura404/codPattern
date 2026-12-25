@@ -3,7 +3,11 @@ package com.cdp.codpattern.app.tdm.service;
 import com.cdp.codpattern.app.match.runtime.roster.RoomRosterSyncCoordinator;
 import com.cdp.codpattern.app.match.runtime.roster.RoomRosterSyncCoordinatorCompatTest;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
+import com.cdp.codpattern.network.match.RoomPreviewRosterPacket;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
+import com.cdp.codpattern.network.match.TeamPlayerListPacket;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -19,8 +23,34 @@ public final class PvpTeamRosterBaselineCompatTest {
         verifyTeamBalance();
         verifyRosterDeltaMasksAndPingBuckets();
         verifyOfflineSettlementMember();
+        verifyRosterWireFormat();
         RoomRosterSyncCoordinatorCompatTest.main(args);
         System.out.println("PASS PVP team/roster baseline compat");
+    }
+
+    private static void verifyRosterWireFormat() {
+        var player = new PlayerInfo(UUID.randomUUID(), "alpha", true, 1, 2, 3, false, true, -1);
+        for (boolean live : List.of(false, true)) {
+            var expected = new FriendlyByteBuf(Unpooled.buffer());
+            var actual = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                expected.writeUtf("frontline|test");
+                expected.writeInt(7);
+                expected.writeInt(1);
+                expected.writeUtf("extra");
+                expected.writeInt(1);
+                player.write(expected);
+                if (live) expected.writeBoolean(false); // Only live rosters have a nullable viewer frame.
+                var input = new FriendlyByteBuf(expected.duplicate());
+                if (live) TeamPlayerListPacket.decode(input).encode(actual);
+                else RoomPreviewRosterPacket.decode(input).encode(actual);
+                requireFalse(input.isReadable(), "roster decoder consumed its whole packet");
+                requireEquals(expected, actual, "roster wire format, live=" + live);
+            } finally {
+                expected.release();
+                actual.release();
+            }
+        }
     }
 
     private static void verifyOfflineSettlementMember() {

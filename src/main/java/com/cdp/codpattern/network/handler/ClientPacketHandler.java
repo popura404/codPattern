@@ -156,7 +156,7 @@ public class ClientPacketHandler {
     }
 
     public static void handleRoomListSync(long snapshotVersion, Map<RoomId, ? extends RoomSyncInfo> rooms) {
-        Minecraft.getInstance().execute(() -> {
+        applyRoomPacket(Minecraft.getInstance(), () -> {
             Screen screen = Minecraft.getInstance().screen;
             if (screen instanceof ModeRoomScreen modeRoomScreen) {
                 Map<String, ModeRoomData> roomDataMap = new HashMap<>();
@@ -239,10 +239,21 @@ public class ClientPacketHandler {
     }
 
     public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
-        handleGamePhase(phase, remainingTicks, roomView, null);
+        handleGamePhase(phase, remainingTicks, roomView, "");
     }
 
-    public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, MinimapArea minimap) {
+    public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView,
+                                       String forcedWinnerTeam) {
+        handleGamePhase(phase, remainingTicks, roomView, forcedWinnerTeam, null);
+    }
+
+    public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView,
+                                       MinimapArea minimap) {
+        handleGamePhase(phase, remainingTicks, roomView, "", minimap);
+    }
+
+    public static void handleGamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView,
+                                       String forcedWinnerTeam, MinimapArea minimap) {
         Minecraft minecraft = Minecraft.getInstance();
         applyRoomPacket(minecraft, () -> {
             if (roomView != null) {
@@ -260,7 +271,7 @@ public class ClientPacketHandler {
                     minecraft.setScreen(null);
                 }
             }
-            ClientMatchState.updatePhase(phase, remainingTicks);
+            ClientMatchState.updatePhase(phase, remainingTicks, forcedWinnerTeam);
             TdmMinimap.update(roomView, minimap);
         });
     }

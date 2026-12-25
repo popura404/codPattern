@@ -135,7 +135,8 @@ public final class AttachmentPresetRequestService {
             if (!TaczGatewayProvider.gateway().canAttach(gunStack, candidate)) {
                 continue;
             }
-            candidates.add(candidate.copy());
+            // The gateway builds fresh candidates. The session inventory takes the defensive copy.
+            candidates.add(candidate);
             existingAttachmentIds.add(attachmentIdOpt.get());
         }
         return candidates;

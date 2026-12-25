@@ -91,11 +91,14 @@ public final class ModeSplitPacketSendRouteCompatTest {
 
         String manager = source("com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager");
         requireTokens(manager,
-                "lobbySubscribers.add(player.getUUID());",
+                "lobbySubscribers.put(player.getUUID(), player.connection);",
                 "syncRoomListToClient(player);",
-                "lobbySubscribers.remove(player.getUUID());",
-                "lobbySubscribers.retainAll(onlinePlayers.keySet());",
-                "for (UUID subscriberId : lobbySubscribers)",
+                "lobbySubscribers.remove(player.getUUID(), player.connection)",
+                "lobbySubscribers.entrySet().removeIf(",
+                "online == null || online.connection != subscriber.getValue()",
+                "instance.unsubscribeLobbySummary(player);",
+                "instance.clear();",
+                "for (UUID subscriberId : lobbySubscribers.keySet())",
                 "ModNetworkChannel.sendToPlayer(packet, player);");
     }
 
@@ -119,7 +122,7 @@ public final class ModeSplitPacketSendRouteCompatTest {
         String source = source("com.cdp.codpattern.compat.fpsmatch.map.CodTdmClientSyncCoordinator");
         requireTokens(source,
                 "rosterCoordinator.requestResync(player);",
-                "return currentRecipients().stream().anyMatch(player -> player.getUUID().equals(requesterId));",
+                "return currentRecipients().containsKey(requester.getUUID());",
                 "rosterCoordinator.requestPreview(player);",
                 "new RoomPreviewRosterPacket(roomKey, version, snapshot)",
                 "for (ServerPlayer player : port.getJoinedPlayers())",
@@ -128,7 +131,7 @@ public final class ModeSplitPacketSendRouteCompatTest {
                 "new RoomPlayerDeltaPacket(roomKey, version, updates)");
 
         int previewMethod = source.indexOf("void requestRosterPreview(ServerPlayer player)");
-        int recipientsMethod = source.indexOf("private Collection<ServerPlayer> currentRecipients", previewMethod);
+        int recipientsMethod = source.indexOf("private Map<UUID, ServerPlayer> currentRecipients", previewMethod);
         require(previewMethod >= 0 && recipientsMethod > previewMethod,
                 "TDM preview method boundary must remain discoverable");
         String previewBody = source.substring(previewMethod, recipientsMethod);

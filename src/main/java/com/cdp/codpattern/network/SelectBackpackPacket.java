@@ -44,18 +44,8 @@ public class SelectBackpackPacket {
                     String uuid = player.getUUID().toString();
                     BackpackConfig.PlayerBackpackData playerData = BackpackConfigRepository.loadOrCreatePlayer(uuid, path);
 
-                    // 检查背包是否存在
-                    if (playerData.getBackpacks_MAP().containsKey(backpackId)) {
-                        // 更新选中的背包
-                        int previousSelected = playerData.getSelectedBackpack();
-                        playerData.setSelectedBackpack(backpackId);
-                        try {
-                            BackpackConfigRepository.save();
-                        } catch (BackpackConfigRepository.RepositoryException failure) {
-                            playerData.setSelectedBackpack(previousSelected);
-                            throw failure;
-                        }
-
+                    // Re-selecting the same bag still notifies the player and the active mode.
+                    if (BackpackConfigRepository.selectBackpack(playerData, backpackId)) {
                         // 获取背包名称
                         Component backpackName = BackpackNameHelper.displayNameComponent(
                                 playerData.getBackpacks_MAP().get(backpackId),

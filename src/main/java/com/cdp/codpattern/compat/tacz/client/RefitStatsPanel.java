@@ -1,11 +1,11 @@
 package com.cdp.codpattern.compat.tacz.client;
 
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.tacz.guns.api.GunProperties;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.item.IGun;
-import com.tacz.guns.api.item.attachment.AttachmentType;
 import com.tacz.guns.api.modifier.IAttachmentModifier.DiagramsData;
 import com.tacz.guns.resource.modifier.AttachmentCacheProperty;
 import com.tacz.guns.resource.modifier.AttachmentPropertyManager;
@@ -36,8 +36,8 @@ final class RefitStatsPanel {
     private static final int GAP = 2;
     private static final int INSET = 7;
     private static final int SCROLLBAR_SPACE = 5;
-    private static final int GOOD = 0xFF8FD9BE;
-    private static final int BAD = 0xFFE8A093;
+    private static final int GOOD = BackpackUi.MINT;
+    private static final int BAD = 0xFFFF958D;
 
     record Row(Component title, Component value, double baseBar, double changeBar, int changeColor) {}
     private record Stat(Row row, boolean common, boolean changed) {}
@@ -45,21 +45,14 @@ final class RefitStatsPanel {
 
     private RefitStatsPanel() {}
 
-    static List<Row> rows(ItemStack gun, boolean detailed, AttachmentType slot, @Nullable ItemStack candidate) {
-        IGun item = IGun.getIGunOrNull(gun);
+    static List<Row> rows(ItemStack current, boolean detailed, @Nullable ItemStack previewModel) {
+        IGun item = IGun.getIGunOrNull(current);
         if (item == null) return List.of();
-        var index = TimelessAPI.getCommonGunIndex(item.getGunId(gun)).orElse(null);
+        var index = TimelessAPI.getCommonGunIndex(item.getGunId(current)).orElse(null);
         if (index == null) return List.of();
         GunData data = index.getGunData();
-        boolean comparing = candidate != null && slot != AttachmentType.NONE;
-        // Run both sides of a hover comparison through the same TaCZ calculation, on private stacks.
-        ItemStack current = comparing ? gun.copy() : gun;
-        ItemStack preview = current;
-        if (comparing && !ItemStack.isSameItemSameTags(item.getAttachment(current, slot), candidate)) {
-            preview = current.copy();
-            if (candidate.isEmpty()) item.unloadAttachment(preview, slot);
-            else item.installAttachment(preview, candidate.copy());
-        }
+        boolean comparing = previewModel != null;
+        ItemStack preview = comparing ? previewModel : current;
         AttachmentCacheProperty before = properties(current, data);
         AttachmentCacheProperty after = preview == current ? before : properties(preview, data);
 
@@ -229,8 +222,11 @@ final class RefitStatsPanel {
     }
 
     static int maxScroll(List<Row> rows, int width, int height) {
-        int content = rows.stream().mapToInt(row -> rowHeight(row, width) + GAP).sum() - GAP;
-        return Math.max(0, content - height);
+        return Math.max(0, contentHeight(rows, width) - height);
+    }
+
+    private static int contentHeight(List<Row> rows, int width) {
+        return rows.stream().mapToInt(row -> rowHeight(row, width) + GAP).sum() - GAP;
     }
 
     static void renderSummary(GuiGraphics g, List<Row> rows, int x, int y, int width, int height, float scale) {
@@ -246,18 +242,27 @@ final class RefitStatsPanel {
             g.pose().translate(x, y, 0);
             g.pose().scale(scale, scale, 1);
             int w = (int) (width / scale), h = (int) (height / scale);
-            BackpackUi.horizontalGradient(g, 0, 0, w, h, 0xE81B2A2D, 0xE8293A3D);
+            // Keep the same left-to-right reading order as the expanded comparison.
+            int rowHeight = Math.max(2, h / rows.size());
+            int inset = 5;
+            int labelWidth = w / 3;
+            int valueWidth = w / 4;
+            int barStart = inset + labelWidth + 4;
+            int barEnd = w - inset - valueWidth - 4;
             for (int i = 0; i < rows.size(); i++) {
                 Row row = rows.get(i);
-                int cell = i * w / rows.size();
-                int left = cell + 5, right = (i + 1) * w / rows.size() - 5;
-                int textWidth = right - left;
-                if (i > 0) g.fill(cell, 3, cell + 1, h - 3, 0xFF425456);
-                float labelScale = Math.min(.88f, textWidth / (float) Math.max(1, BackpackUi.textWidth(row.title(), 1f)));
-                float valueScale = Math.min(1.18f, textWidth / (float) Math.max(1, BackpackUi.textWidth(row.value(), 1f)));
-                BackpackUi.text(g, row.title(), left, 2, textWidth, labelScale, BackpackUi.MUTED);
-                BackpackUi.text(g, row.value(), left, h - 5 - BackpackUi.lineHeight(valueScale), textWidth, valueScale, BackpackUi.INK);
-                drawBar(g, row, left, right, h - 3);
+                int mid = (2 * i + 1) * h / (2 * rows.size());
+                float fit = (rowHeight - 1f) / BackpackUi.lineHeight(1f);
+                float labelScale = Math.min(fit, Mth.clamp(labelWidth / (float) Math.max(1,
+                        BackpackUi.textWidth(row.title(), 1f)), .8f, .95f));
+                float valueScale = Math.min(fit, Mth.clamp(valueWidth / (float) Math.max(1,
+                        BackpackUi.textWidth(row.value(), 1f)), .8f, 1.04f));
+                int value = Math.min(valueWidth, BackpackUi.textWidth(row.value(), valueScale));
+                BackpackUi.text(g, row.title(), inset, mid - BackpackUi.lineHeight(labelScale) / 2,
+                        labelWidth, labelScale, BackpackUi.MUTED);
+                BackpackUi.text(g, row.value(), w - inset - value, mid - BackpackUi.lineHeight(valueScale) / 2,
+                        value, valueScale, BackpackUi.INK);
+                drawBar(g, row, barStart, barEnd, mid - 1);
             }
         } finally {
             g.pose().popPose();
@@ -272,12 +277,14 @@ final class RefitStatsPanel {
             return;
         }
 
-        int max = maxScroll(rows, width, height);
+        int content = contentHeight(rows, width);
+        int max = Math.max(0, content - height);
         int offset = Mth.clamp(scroll, 0, max);
         int bottom = y + height;
         int top = y - offset;
-        g.enableScissor(x, y, x + width, bottom);
+        LoadoutScale.scissor(g, x, y, x + width, bottom);
         try {
+            panelFace(g, x, y, width - SCROLLBAR_SPACE, Math.min(content, height));
             for (Row row : rows) {
                 int rowHeight = rowHeight(row, width);
                 if (top + rowHeight > y) renderRow(g, row, x, top, width, rowHeight);
@@ -291,8 +298,8 @@ final class RefitStatsPanel {
             int thumb = Math.min(height, Math.max(8, (int) ((double) height * height / (height + max))));
             int thumbY = y + (int) Math.round((height - thumb) * (double) offset / max);
             int right = x + width;
-            g.fill(right - 2, y, right, bottom, 0xFF394F50);
-            g.fill(right - 2, thumbY, right, thumbY + thumb, 0xFF87B8AF);
+            g.fill(right - 1, y, right, bottom, 0x663A4856);
+            g.fill(right - 1, thumbY, right, thumbY + thumb, BackpackUi.INFO);
         }
     }
 
@@ -314,10 +321,17 @@ final class RefitStatsPanel {
         int titleWidth = wrap ? textWidth : textWidth - valueWidth - 8;
         int textY = y + 3;
         int valueY = wrap ? textY + BackpackUi.lineHeight(TEXT_SCALE) : textY;
-        BackpackUi.horizontalGradient(g, x, y, bodyWidth, height, 0xED1C2A2D, 0xE82B3D40);
         BackpackUi.text(g, row.title(), left, textY, titleWidth, TEXT_SCALE, BackpackUi.MUTED);
         BackpackUi.text(g, row.value(), right - valueWidth, valueY, valueWidth, TEXT_SCALE, BackpackUi.INK);
         drawBar(g, row, left, right, y + height - 4);
+    }
+
+    private static void panelFace(GuiGraphics g, int x, int y, int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        // Keep the text legible over a close-up while the backing fades into the stage.
+        int feather = Math.min(INSET, w / 2);
+        BackpackUi.horizontalGradient(g, x, y, feather, h, 0x00111720, 0xEB111720);
+        BackpackUi.horizontalGradient(g, x + feather, y, w - feather, h, 0xEB111720, 0x80111720);
     }
 
     private static void drawBar(GuiGraphics g, Row row, int left, int right, int y) {
@@ -325,8 +339,8 @@ final class RefitStatsPanel {
         double base = Mth.clamp(row.baseBar(), 0, 1);
         int baseline = left + (int) Math.round((right - left) * base);
         int current = left + (int) Math.round((right - left) * Mth.clamp(row.baseBar() + row.changeBar(), 0, 1));
-        g.fill(left, y, right, y + 2, 0xFF364A4C);
-        g.fill(left, y, baseline, y + 2, 0xFF719A94);
+        g.fill(left, y, right, y + 2, 0xFF3A4856);
+        if (baseline > left) BackpackUi.horizontalGradient(g, left, y, baseline - left, 2, 0xFF6B98D8, 0xFF9BD9FF);
         if (current != baseline) g.fill(Math.min(current, baseline), y, Math.max(current, baseline), y + 2, row.changeColor());
     }
 }

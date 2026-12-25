@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.state;
 
+import com.cdp.codpattern.app.match.team.TeamRules;
+import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
 import com.cdp.codpattern.app.tdm.service.TdmSettlementTiming;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 
@@ -10,8 +12,8 @@ import java.util.UUID;
 
 /** The final roster and pause-aware monotonic clock for a single match presentation. */
 public final class TdmSettlementState {
-    private final int kortacScore;
-    private final int specgruScore;
+    private final TeamStandings standings;
+    private final String winningTeam;
     private final Map<String, List<PlayerInfo>> rosters;
     private final Map<UUID, String> teamByPlayer = new HashMap<>();
     private long startNanos;
@@ -20,8 +22,20 @@ public final class TdmSettlementState {
 
     TdmSettlementState(int kortacScore, int specgruScore, Map<String, List<PlayerInfo>> players,
                        int remainingTicks, long nowNanos) {
-        this.kortacScore = kortacScore;
-        this.specgruScore = specgruScore;
+        this(kortacScore, specgruScore, players, remainingTicks, nowNanos, "");
+    }
+
+    TdmSettlementState(int kortacScore, int specgruScore, Map<String, List<PlayerInfo>> players,
+                       int remainingTicks, long nowNanos, String forcedWinnerTeam) {
+        this(TeamStandings.legacy(kortacScore, specgruScore), players, remainingTicks, nowNanos, forcedWinnerTeam);
+    }
+
+    TdmSettlementState(TeamStandings standings, Map<String, List<PlayerInfo>> players,
+                       int remainingTicks, long nowNanos, String forcedWinnerTeam) {
+        this.standings = standings;
+        this.winningTeam = TeamRules.TIE.equals(forcedWinnerTeam) ? ""
+                : forcedWinnerTeam != null && standings.scores().containsKey(forcedWinnerTeam)
+                ? forcedWinnerTeam : TeamRules.highestScore(standings.scores());
         Map<String, List<PlayerInfo>> snapshot = new HashMap<>();
         players.forEach((team, members) -> {
             snapshot.put(team, List.copyOf(members));
@@ -37,12 +51,26 @@ public final class TdmSettlementState {
         return rosters;
     }
 
+    public TeamStandings standings() {
+        return standings;
+    }
+
     public int kortacScore() {
-        return kortacScore;
+        return standings.score(TdmTeamNames.KORTAC);
     }
 
     public int specgruScore() {
-        return specgruScore;
+        return standings.score(TdmTeamNames.SPECGRU);
+    }
+
+    /** Empty only for a draw. The winning team can have fewer points. */
+    public String winningTeam() {
+        return winningTeam;
+    }
+
+    public static String winnerFromScores(int kortacScore, int specgruScore) {
+        if (kortacScore == specgruScore) return "";
+        return kortacScore > specgruScore ? TdmTeamNames.KORTAC : TdmTeamNames.SPECGRU;
     }
 
     public String teamOf(UUID player) {

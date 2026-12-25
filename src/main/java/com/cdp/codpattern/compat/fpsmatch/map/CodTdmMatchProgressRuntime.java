@@ -16,7 +16,8 @@ final class CodTdmMatchProgressRuntime {
                 matchState.phase(),
                 matchState.gameTimeTicks(),
                 matchState.teamScores(),
-                CodTdmConfig.getConfig()
+                CodTdmConfig.getConfig(),
+                matchState.rules
         );
     }
 

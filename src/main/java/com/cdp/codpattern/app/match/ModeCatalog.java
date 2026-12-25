@@ -11,6 +11,9 @@ import com.cdp.codpattern.app.match.extension.ModeObjectInteractionBypassContrib
 import com.cdp.codpattern.app.match.extension.ModePlayerLoginContributor;
 import com.cdp.codpattern.app.match.model.ClientModePresentation;
 import com.cdp.codpattern.app.match.model.GameModeDefinition;
+import com.cdp.codpattern.app.match.model.TeamDescriptor;
+import com.cdp.codpattern.app.match.team.TeamDefinition;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceProvider;
 import net.minecraft.resources.ResourceLocation;
 
@@ -33,6 +36,7 @@ public final class ModeCatalog {
             .thenComparing(module -> module.id().toString());
 
     private final List<ModeModule> modules;
+    private final TeamRegistry teams;
     private final List<GameModeDefinition> definitions;
     private final Map<String, GameModeDefinition> definitionsByType;
     private final Map<String, String> aliases;
@@ -48,6 +52,7 @@ public final class ModeCatalog {
 
     private ModeCatalog(
             List<ModeModule> modules,
+            TeamRegistry teams,
             List<GameModeDefinition> definitions,
             Map<String, GameModeDefinition> definitionsByType,
             Map<String, String> aliases,
@@ -62,6 +67,7 @@ public final class ModeCatalog {
             List<DamageDirectionResolver> damageDirectionResolvers
     ) {
         this.modules = modules;
+        this.teams = teams;
         this.definitions = definitions;
         this.definitionsByType = definitionsByType;
         this.aliases = aliases;
@@ -94,24 +100,24 @@ public final class ModeCatalog {
             }
         }
 
-        List<GameModeDefinition> definitions = new ArrayList<>();
         Map<String, GameModeDefinition> byType = new LinkedHashMap<>();
+        Map<String, ResourceLocation> owners = new LinkedHashMap<>();
         for (ModeModule module : modules) {
             List<GameModeDefinition> declared = requireList(module.definitions(), module.id(), "definitions");
             for (GameModeDefinition definition : declared) {
-                GameModeDefinition normalized = normalizeDefinition(
-                        Objects.requireNonNull(definition, "definition in " + module.id()));
+                Objects.requireNonNull(definition, "definition in " + module.id());
+                GameModeDefinition normalized = normalizeDefinition(definition, definition.teams());
                 GameModeDefinition previous = byType.putIfAbsent(normalized.gameType(), normalized);
                 if (previous != null) {
                     throw new IllegalStateException("Duplicate game mode: " + normalized.gameType());
                 }
-                definitions.add(normalized);
+                owners.put(normalized.gameType(), module.id());
             }
         }
 
         Map<String, String> aliases = new LinkedHashMap<>();
         byType.keySet().forEach(gameType -> aliases.put(gameType, gameType));
-        for (GameModeDefinition definition : definitions) {
+        for (GameModeDefinition definition : byType.values()) {
             for (String rawAlias : definition.aliases()) {
                 String alias = normalize(rawAlias);
                 if (alias.isBlank()) {
@@ -127,6 +133,10 @@ public final class ModeCatalog {
             }
         }
 
+        TeamRegistry teams = TeamRegistry.collect(modules, byType, owners, aliases);
+        byType.replaceAll((mode, definition) -> normalizeDefinition(definition,
+                teams.forMode(mode).stream().map(TeamDefinition::descriptor).toList()));
+        List<GameModeDefinition> definitions = List.copyOf(byType.values());
         List<GameModeRuntimeProvider> runtimeProviders = new ArrayList<>();
         List<ModeMapPersistenceProvider> persistenceProviders = new ArrayList<>();
         for (GameModeDefinition definition : definitions) {
@@ -143,7 +153,8 @@ public final class ModeCatalog {
 
         return new ModeCatalog(
                 List.copyOf(modules),
-                List.copyOf(definitions),
+                teams,
+                definitions,
                 Map.copyOf(byType),
                 Map.copyOf(aliases),
                 List.copyOf(runtimeProviders),
@@ -169,6 +180,10 @@ public final class ModeCatalog {
 
     public List<ModeModule> modules() {
         return modules;
+    }
+
+    public TeamRegistry teams() {
+        return teams;
     }
 
     public List<DamageDirectionResolver> damageDirectionResolvers() {
@@ -228,18 +243,19 @@ public final class ModeCatalog {
         return findDefinition(gameType).flatMap(GameModeDefinition::clientPresentation);
     }
 
-    private static GameModeDefinition normalizeDefinition(GameModeDefinition definition) {
+    private static GameModeDefinition normalizeDefinition(GameModeDefinition definition, List<TeamDescriptor> teams) {
         String gameType = normalize(definition.gameType());
         if (gameType.isBlank()) {
             throw new IllegalStateException("Game mode id must not be blank");
         }
+        if (gameType.equals(definition.gameType()) && teams.equals(definition.teams())) return definition;
         return new GameModeDefinition(
                 gameType,
                 definition.aliases(),
                 definition.displayNameKey(),
                 definition.roomHeaderKey(),
                 definition.createCommand(),
-                definition.teams(),
+                teams,
                 definition.family(),
                 definition.teamPolicy(),
                 definition.joinPolicy(),

@@ -109,6 +109,19 @@ public final class MapStorageMigrationCompatTest {
         require(Files.exists(f.migration.markerPath()), "old-root marker exists");
         require(!f.migration.detect().pending() && !f.migration.detect().uncertain(), "empty old roots and marker do not warn");
         require(f.migration.inspect().units().isEmpty(), "repeated command is no-op");
+        var restarted = engine(f.paths, false);
+        require(!restarted.blocksMap("frontline", "Arena") && restarted.inspect().problems().isEmpty(),
+                "same-path migration restart remains usable");
+        var moved = new MapStoragePaths(f.base.resolve("copy"), f.base.resolve("game"));
+        Path copy = moved.metadata().resolve("migration.json");
+        Files.createDirectories(copy.getParent());
+        Files.copy(f.migration.journalPath(), copy);
+        var relocated = engine(moved, false);
+        require(relocated.blocksMap("frontline", "Arena") && relocated.commonRulesPending()
+                        && relocated.inspect().problems().stream().anyMatch(p -> p.contains("relocated migration journal")),
+                "copying migration metadata cannot rebind it to another world");
+        require(Files.mismatch(f.migration.journalPath(), copy) == -1 && Files.readString(target).equals(bytes),
+                "relocation protection leaves both journals and source world intact");
     }
     private static void testConflict() throws Exception {
         Fixture f = fixture(); Path source = oldMap(f, "frontline", "arena", "arena");

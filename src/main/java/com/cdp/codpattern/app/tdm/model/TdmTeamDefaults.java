@@ -4,5 +4,5 @@ public final class TdmTeamDefaults {
     private TdmTeamDefaults() {
     }
 
-    public static final int DEFAULT_TEAM_LIMIT = 6;
+    public static final int DEFAULT_TEAM_LIMIT = com.cdp.codpattern.app.match.team.TeamDefinition.DEFAULT_LIMIT;
 }

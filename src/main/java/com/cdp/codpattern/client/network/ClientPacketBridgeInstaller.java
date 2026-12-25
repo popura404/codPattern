@@ -126,6 +126,12 @@ public final class ClientPacketBridgeInstaller {
             }
 
             @Override
+            public boolean acceptsRoomList(net.minecraft.network.Connection source) {
+                var current = Minecraft.getInstance().getConnection();
+                return current != null && current.getConnection() == source && source.isConnected();
+            }
+
+            @Override
             public void roomListSync(long snapshotVersion, Map<RoomId, ? extends RoomSyncInfo> rooms) {
                 ClientPacketHandler.handleRoomListSync(snapshotVersion, rooms);
             }
@@ -186,8 +192,9 @@ public final class ClientPacketBridgeInstaller {
             }
 
             @Override
-            public void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, MinimapArea minimap) {
-                ClientPacketHandler.handleGamePhase(phase, remainingTicks, roomView, minimap);
+            public void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView,
+                                  String forcedWinnerTeam, MinimapArea minimap) {
+                ClientPacketHandler.handleGamePhase(phase, remainingTicks, roomView, forcedWinnerTeam, minimap);
             }
 
             @Override

@@ -5,15 +5,22 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.function.Function;
 
 final record CodTdmClientSyncMapPortAdapter(
+        BooleanSupplier hasMembersSupplier,
         Supplier<String> roomKeySupplier,
         Function<Boolean, Map<String, List<PlayerInfo>>> teamPlayersSupplier,
         Supplier<List<ServerPlayer>> joinedPlayersSupplier,
         Supplier<List<ServerPlayer>> spectatorPlayersSupplier
 ) implements CodTdmClientSyncPort {
+
+    @Override
+    public boolean hasMembers() {
+        return hasMembersSupplier.getAsBoolean();
+    }
 
     @Override
     public String roomKey() {

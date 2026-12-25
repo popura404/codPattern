@@ -1,5 +1,6 @@
 package com.cdp.codpattern.config.backpack;
 
+import com.cdp.codpattern.config.storage.StorageFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
@@ -43,6 +44,12 @@ public final class BackpackConfigRepository {
     private BackpackConfigRepository() {
     }
 
+    public static void clear() {
+        serverConfig = null;
+        serverConfigPath = null;
+        loadFailure = null;
+    }
+
     public static BackpackConfig loadOrCreate(Path path) {
         try {
             BackpackConfig loaded = readOrCreate(path);
@@ -62,10 +69,11 @@ public final class BackpackConfigRepository {
     private static BackpackConfig readOrCreate(Path path) {
         String json;
         try {
+            StorageFiles.checkPath(path);
             json = Files.readString(path);
         } catch (NoSuchFileException missing) {
             BackpackConfig created = new BackpackConfig();
-            write(path, created);
+            write(path, created, true);
             return created;
         } catch (IOException | SecurityException failure) {
             throw failure(Operation.READ, path, failure);
@@ -79,10 +87,12 @@ public final class BackpackConfigRepository {
                 if (player == null || player.getBackpacks_MAP() == null) {
                     throw new JsonParseException("Player backpack data must contain a backpack map");
                 }
+                player.changes = loaded.changes;
                 for (BackpackConfig.Backpack backpack : player.getBackpacks_MAP().values()) {
                     if (backpack == null || backpack.getItem_MAP() == null) {
                         throw new JsonParseException("Backpack data must contain an item map");
                     }
+                    backpack.changes = loaded.changes;
                     backpack.migrateSlots();
                 }
             }
@@ -94,9 +104,26 @@ public final class BackpackConfigRepository {
 
     public static BackpackConfig.PlayerBackpackData loadOrCreatePlayer(String uuid, Path path) {
         ensureLoaded(path);
+        boolean created = !serverConfig.getPlayerData().containsKey(uuid);
         BackpackConfig.PlayerBackpackData playerData = serverConfig.getOrCreatePlayerData(uuid);
-        save();
+        if (serverConfig.changes.pending || !isWritableFile(path)) {
+            try {
+                save();
+            } catch (RepositoryException failure) {
+                if (created) serverConfig.getPlayerData().remove(uuid, playerData);
+                throw failure;
+            }
+        }
         return playerData;
+    }
+
+    // A cached read used to restore a removed file or report WRITE for an invalid destination.
+    private static boolean isWritableFile(Path path) {
+        try {
+            return Files.isRegularFile(path) && Files.isWritable(path);
+        } catch (SecurityException ignored) {
+            return false; // Let the actual write report its original cause.
+        }
     }
 
     public static BackpackConfig getConfig() {
@@ -111,10 +138,42 @@ public final class BackpackConfigRepository {
 
     public static void setConfig(BackpackConfig config) {
         serverConfig = config;
+        if (config != null) config.changes.pending = true;
     }
 
     public static BackpackConfig.PlayerBackpackData getOrCreatePlayerData(String uuid) {
         return getConfig().getOrCreatePlayerData(uuid);
+    }
+
+    /** Selecting an existing loadout succeeds even when it is already equipped. */
+    public static boolean selectBackpack(BackpackConfig.PlayerBackpackData player, int id) {
+        if (!player.getBackpacks_MAP().containsKey(id)) return false;
+        int previous = player.getSelectedBackpack();
+        if (previous == id) return true;
+        player.setSelectedBackpack(id);
+        try {
+            save();
+        } catch (RepositoryException failure) {
+            player.setSelectedBackpack(previous);
+            throw failure;
+        }
+        return true;
+    }
+
+    /** The packet validates and trims the requested name before loading player data. */
+    public static boolean renameBackpack(BackpackConfig.PlayerBackpackData player, int id, String name) {
+        BackpackConfig.Backpack backpack = player.getBackpacks_MAP().get(id);
+        if (backpack == null) return false;
+        String previous = backpack.getName();
+        if (name.equals(previous)) return true;
+        backpack.setName(name);
+        try {
+            save();
+        } catch (RepositoryException failure) {
+            backpack.setName(previous);
+            throw failure;
+        }
+        return true;
     }
 
     public static int addCustomBackpack(String uuid) {
@@ -144,6 +203,7 @@ public final class BackpackConfigRepository {
         return -1;
     }
 
+    /** Always flush explicit edits, including direct map writes by addons. */
     public static void save() {
         if (loadFailure != null) {
             throw loadFailure;
@@ -152,18 +212,16 @@ public final class BackpackConfigRepository {
             throw failure(Operation.WRITE, serverConfigPath,
                     new IllegalStateException("Backpack configuration has not been loaded"));
         }
-        write(serverConfigPath, serverConfig);
+        serverConfig.changes.pending = true;
+        write(serverConfigPath, serverConfig, false);
+        serverConfig.changes.pending = false;
     }
 
-    private static void write(Path path, BackpackConfig config) {
+    private static void write(Path path, BackpackConfig config, boolean create) {
         try {
-            // Serialize before opening the destination so encoding failures cannot truncate it.
             String json = GSON.toJson(config);
-            Path parent = path.toAbsolutePath().getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            Files.writeString(path, json);
+            if (create) StorageFiles.create(path, json);
+            else StorageFiles.write(path, json);
         } catch (IOException | RuntimeException failure) {
             throw failure(Operation.WRITE, path, failure);
         }

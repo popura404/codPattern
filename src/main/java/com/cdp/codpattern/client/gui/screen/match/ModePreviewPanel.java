@@ -10,8 +10,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 public final class ModePreviewPanel {
-    private static final ResourceLocation SHARED_PREVIEW =
-            new ResourceLocation("codpattern", "textures/gui/modes/shared_preview.png");
     private static final ResourceLocation LOBBY_SHADE =
             new ResourceLocation("codpattern", "textures/gui/modes/lobby_shade.png");
     private static final int[] FALLBACK_ACCENTS = {0xFF88D6FF, 0xFFFFB347, 0xFF78F2BE, 0xFFE685FF};
@@ -23,7 +21,7 @@ public final class ModePreviewPanel {
         if (alpha <= 0.0f || width <= 0 || height <= 0) {
             return;
         }
-        drawPhoto(graphics, SHARED_PREVIEW, 3840, 2160, width, height, alpha);
+        drawPhoto(graphics, ClientModePresentation.SHARED_PREVIEW, 3840, 2160, width, height, alpha);
         float opacity = Math.min(alpha, 1.0f);
         graphics.fillGradient(0, 0, width, height, (Math.round(52 * opacity) << 24) | 0x040608,
                 (Math.round(156 * opacity) << 24) | 0x090A0C);

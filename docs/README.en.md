@@ -2,7 +2,7 @@
 
 [Repository README](../README.md) | [中文文档](README.md) | [Detailed Guide (Chinese)](GUIDE.md) | [Q&A (Chinese)](QANDA.md) | [Changelog](CHANGES.md)
 
-> Release status: Beta. This document covers `0.8.6b`. Before upgrading an existing world, back up the world save and the game directory's `fpsmatch/` folder. See [GUIDE.md](GUIDE.md) for migration steps.
+> This document covers `0.10.5b` (Beta). Before upgrading an existing world, back up the world save and the game directory's `fpsmatch/` folder. See [GUIDE.md](GUIDE.md) for migration steps.
 
 ## Overview
 
@@ -27,6 +27,7 @@ Loadouts, weapon filters, room state, map edits, and match phases are validated 
 
 - The server validates equipment slots, item IDs, NBT, weapon categories, and blacklists.
 - Primary and secondary weapons support attachment refit. Presets are saved with the loadout in `attachmentPreset`.
+- Hover over an attachment in the gunsmith or focus it with the keyboard to preview the model and stat changes together. Focus the empty slot option to preview removal. Previewing leaves the current loadout unchanged.
 - Attachment blacklists apply to candidate lists, installed attachment cleanup, and save validation.
 - Use TaCZ's native refit screen to edit your held gun outside a room, while waiting, or during the start vote. It closes when the match countdown begins and becomes available again when you leave or return to the lobby. Edit loadout presets in COD Pattern's gunsmith.
 - Attachment candidates combine attachments held by the player with compatible `tacz-addon` candidates. The server makes the final installation decision.
@@ -35,8 +36,10 @@ Loadouts, weapon filters, room state, map edits, and match phases are validated 
 
 - The pause menu provides a room entry for browsing maps, joining rooms, choosing a team, and readying up.
 - FTL/TDM rooms accept joins only during `WAITING`, with start votes, end votes, and synchronized match phases.
+- Players already in a room can switch to another room that supports transfers. Once the target passes validation, a three-second countdown starts. Click again to cancel. The server handles leaving the current room, restoring player state, and joining the target.
 - FTL and TDM use their respective respawn rules. TDM supports dynamic candidate spawn points and candidate merging.
 - Features include warmup, a pre-game countdown, scores and kill feed, death cam, respawn invincibility, combat regeneration, ally/enemy highlights, world-space enemy health bars, and a results screen.
+- The FTL and TDM HUD shows each team's progress toward the score limit. During play, addons can call [`forceVictory(teamName)`](GUIDE.md#附属模组指定胜方) to award a win. The results screen and JSON export retain the actual scores and player stats.
 - Before a start vote, the room checks that an end point is configured. An unusable destination produces a failure message when the teleport is attempted.
 - Force End restores players and cleans up mode resources. Rooms with unfinished recovery show the corresponding status.
 
@@ -153,6 +156,7 @@ The table lists code defaults for active settings in `builtin/rules/config.json`
 - Java: `17`.
 - Required dependency: TaCZ `1.1.6+` on both client and server.
 - Embedded component: The FPSM-compatible core requires no separate `fpsmatch.jar`.
+- The main mod's distribution JAR bundles Modern UI `3.12.0.1` for Forge. Clients load it from that JAR.
 - Optional integration: LR Tactical `0.3.0+`. FTL/TDM remain available without LR.
 - Optional mode: The `codpattern_zombies` addon. Main-mod metadata accepts `0.2.0b+`; the addon's own dependency requirements must also be satisfied. The main mod and addon are built and installed separately.
 - Physics Mod and `tacz-addon` appear in the client development runtime configuration. Neither is declared as a required dependency of the main mod.

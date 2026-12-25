@@ -38,7 +38,7 @@ interface CodTdmTeamMembershipPort {
 
     Map<UUID, Integer> disconnectedGraceTimers();
 
-    void removePlayerById(UUID playerId);
+    boolean expireDisconnectedMember(UUID playerId);
 
     boolean hasTeam(String teamName);
 
@@ -47,8 +47,6 @@ interface CodTdmTeamMembershipPort {
     Optional<String> findTeamNameByPlayer(ServerPlayer player);
 
     boolean canSwitchWithBalance(String currentTeam, String targetTeam, int maxTeamDiff);
-
-    void leaveTeam(ServerPlayer player);
 
     void joinTeam(String teamName, ServerPlayer player);
 

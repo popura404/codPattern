@@ -6,7 +6,6 @@ import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
@@ -34,6 +33,7 @@ public final class WeaponCatalog {
         }
 
         var catalog = new LinkedHashMap<String, List<ItemStack>>();
+        var blocked = BackpackNamespaceFilter.snapshotBlockedWeapons(filter);
         for (String tab : tabs) {
             List<ItemStack> raw = switch (tab) {
                 case "melee" -> LrTacticalClientApi.fillLrItemCategory(true);
@@ -41,8 +41,7 @@ public final class WeaponCatalog {
                 default -> TaczClientApi.fillGunItemCategory(tab);
             };
             List<ItemStack> items = raw.stream().filter(stack -> !stack.isEmpty())
-                    .filter(stack -> !BackpackNamespaceFilter.isBlocked(filter, stack,
-                            BuiltInRegistries.ITEM.getKey(stack.getItem())))
+                    .filter(blocked.negate())
                     .toList();
             if (!items.isEmpty()) catalog.put(tab, items);
         }
@@ -64,7 +63,7 @@ public final class WeaponCatalog {
 
     public record CardColumn(int left, int width) {
         public static CardColumn forCanvas(int width) {
-            return new CardColumn(Math.round(width * .038f),
+            return new CardColumn(BackpackUi.sideMargin(width),
                     BackpackUi.loadoutCardWidth(BackpackUi.loadoutColumnWidth(width), BackpackSlot.PRIMARY));
         }
     }
@@ -79,11 +78,23 @@ public final class WeaponCatalog {
         public int left() { return Mth.floor(canvas.left() * scale); }
 
         public int width() { return Mth.ceil((canvas.left() + canvas.width()) * scale) - left(); }
+
+        /** Shared horizontal button edges in picker canvas units. Refit rows supply their own native Y and height. */
+        public ScreenRectangle buttonFrame(int top, int rowHeight) {
+            return LoadoutScale.cardBounds(canvas.left(), top, canvas.width(), rowHeight);
+        }
+
+        public ScreenRectangle nativeButtonBounds(int top, int rowHeight) {
+            var frame = buttonFrame(top, rowHeight);
+            int left = Mth.floor(frame.left() * scale);
+            int right = Mth.ceil(frame.right() * scale);
+            return new ScreenRectangle(left, frame.top(), right - left, frame.height());
+        }
     }
 
     public static Header header(int width, int height, int categoryCount, WeaponFilterConfig filter) {
         int margin = CardColumn.forCanvas(width).left();
-        int titleY = Math.round(height * .035f);
+        int titleY = BackpackUi.topMargin(height);
         int tabY = titleY + Math.max(22, height / 15);
         if (categoryCount <= 1) return new Header(margin, titleY, tabY, 0, 0, 1, tabY);
 

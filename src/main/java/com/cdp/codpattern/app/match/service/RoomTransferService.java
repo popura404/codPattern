@@ -56,6 +56,12 @@ public final class RoomTransferService {
         SERVICES.remove(server);
     }
 
+    /** Late logout during shutdown must not reopen the world and resume its recovery ledger. */
+    public static void logoutIfPresent(ServerPlayer player) {
+        var service = SERVICES.get(player.server);
+        if (service != null) service.logout(player);
+    }
+
     /** A duplicate BEGIN must neither reset the cancel timer nor reject the original request. */
     public boolean knownRequest(ServerPlayer player, UUID id) {
         UUID member = player.getUUID();

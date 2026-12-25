@@ -29,13 +29,19 @@ group = mod_group_id
 def hasZombiesAddon = false
 ext.hasZombiesAddon = false
 def withDirectionFixture = providers.gradleProperty('withDamageDirectionFixture').map { it.toBoolean() }.getOrElse(false)
-def gameTestDirectory = project.file(findProperty('gameTestRunDir') ?: (withDirectionFixture ? 'build/direction-qa/game' : 'run'))
+def withTeamFixture = providers.gradleProperty('withTeamFixture').map { it.toBoolean() }.getOrElse(false)
+def defaultGameTestDirectory = withTeamFixture ? 'build/team-qa/game' : withDirectionFixture ? 'build/direction-qa/game' : 'run'
+def gameTestDirectory = project.file(findProperty('gameTestRunDir') ?: defaultGameTestDirectory)
+def gameTestModRoot = layout.buildDirectory.dir(withTeamFixture ? 'team-qa/gametestMod/codpattern' : 'gametestMod/codpattern')
 
 base {
     archivesName = mod_id
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+jarJar.enable()
+def modernUiRevision = "${minecraft_version}-${modernui_version}"
 
 println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
 minecraft {
@@ -68,8 +74,8 @@ minecraft {
 
         gameTestServer {
             workingDirectory gameTestDirectory
-            property 'forge.enabledGameTestNamespaces', findProperty('gameTestNamespaces') ?: mod_id
-            environment 'MOD_CLASSES', "${mod_id}%%${layout.buildDirectory.dir('gametestMod/codpattern').get().asFile.absolutePath}"
+            property 'forge.enabledGameTestNamespaces', findProperty('gameTestNamespaces') ?: (withTeamFixture ? 'team_fixture' : mod_id)
+            environment 'MOD_CLASSES', "${mod_id}%%${gameTestModRoot.get().asFile.absolutePath}"
         }
 
         data {
@@ -79,14 +85,64 @@ minecraft {
     }
 }
 
+def mainRefmap = 'codpattern.refmap.json'
 mixin {
-    add sourceSets.main, "codpattern.refmap.json"
+    add sourceSets.main, mainRefmap
     config "codpattern.mixins.json"
+}
+
+tasks.named('compileJava', JavaCompile) {
+    // MixinGradle clears the refmap before javac runs. When switching between
+    // server and client classpaths, incremental javac can skip every processor.
+    // Keep task-level up-to-date checks and regenerate the complete map on a build.
+    options.incremental = false
+    outputs.file(new File(temporaryDir, mainRefmap))
 }
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 repositories {
+    // JarJar needs the signed player distribution. Upstream's development Maven
+    // artifact omits the libraries that are present in the universal JAR.
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'ModernUIRelease'
+                url = 'https://cdn.modrinth.com/data/3sjzyvGR/versions/6ksT8CWg/'
+                patternLayout { artifact '[artifact]-[revision]-universal.[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule 'icyllis.modernui', 'ModernUI-Forge' }
+    }
+    // The developer and player JARs share an upstream GAV but have different
+    // contents. This local group alias keeps Gradle's cache and FG remapping
+    // separate while the player JAR retains its official JarJar identifier.
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'ModernUIForgeDevelopment'
+                url = 'https://maven.izzel.io/releases/icyllis/modernui/'
+                patternLayout { artifact '[module]/[revision]/[artifact]-[revision](-[classifier]).[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        // ForgeGradle supplies the generated _mapped_ revision from its own repository.
+        filter { includeVersion 'icyllis.modernui.development', 'ModernUI-Forge', modernUiRevision }
+    }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'ModernUIDevelopmentLibraries'
+                url = 'https://maven.izzel.io/releases/'
+            }
+        }
+        filter {
+            includeModule 'icyllis.modernui', 'ModernUI-Core'
+            includeModule 'icyllis.modernui', 'ModernUI-Markflow'
+        }
+    }
+    mavenCentral { content { includeGroup 'org.commonmark' } }
     maven {
         name = "Curse Maven"
         url = "https://www.cursemaven.com"
@@ -113,6 +169,18 @@ def withLrTactical = (findProperty('withLrTactical') ?: 'false').toString().toBo
 def withTaczAddon = (findProperty('withTaczAddon') ?: (!dedicatedServerRunRequested).toString()).toString().toBoolean()
 
 dependencies {
+    jarJar("icyllis.modernui:ModernUI-Forge:${modernUiRevision}") {
+        jarJar.ranged(it, "[${modernUiRevision}]")
+        transitive = false
+    }
+    add(dedicatedServerRunRequested ? 'compileOnly' : 'implementation',
+            fg.deobf("icyllis.modernui.development:ModernUI-Forge:${modernUiRevision}"))
+    // Core contains Arc3D. CommonMark is the single runtime dependency
+    // absent from both the framework JARs and Minecraft's own libraries.
+    def frameworkScope = dedicatedServerRunRequested ? 'compileOnly' : 'minecraftLibrary'
+    add(frameworkScope, "icyllis.modernui:ModernUI-Core:${modernui_framework_version}@jar")
+    add(frameworkScope, "icyllis.modernui:ModernUI-Markflow:${modernui_framework_version}@jar")
+    add(frameworkScope, 'org.commonmark:commonmark:0.25.0')
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     implementation fg.deobf("curse.maven:timeless-and-classics-zero-1028108:6654541-sources-6654543")
     compileOnly fg.deobf("maven.modrinth:lr-tactical:0.3.0")
@@ -138,6 +206,7 @@ tasks.named('processResources', ProcessResources).configure {
             loader_version_range: loader_version_range,
             mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version,
             mod_authors: mod_authors, mod_description: mod_description,
+            modernui_version: modernui_version,
     ]
     inputs.properties replaceProperties
 
@@ -159,7 +228,7 @@ def legacyMergedGameTestModRoot = layout.buildDirectory.dir('gametestMod/main')
 tasks.register('syncGameTestModClasses', Sync) {
     group = 'verification'
     description = 'Build the main-only exploded mod root used by Forge GameTest.'
-    into layout.buildDirectory.dir('gametestMod/codpattern')
+    into gameTestModRoot
     from(sourceSets.main.output.resourcesDir) {
         into '.'
     }
@@ -195,7 +264,25 @@ if (withDirectionFixture) {
     tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn directionFixtureJar }
 }
 
+// This addon changes the built-in TDM roster. Keep its world and tests separate from the two-team baseline.
+if (withTeamFixture) {
+    def teamFixtureJar = tasks.register('teamTestAddon', Jar) {
+        dependsOn tasks.named('testClasses')
+        archiveFileName = 'team-test-addon.jar'
+        destinationDirectory = new File(gameTestDirectory, 'mods')
+        from(sourceSets.test.output.classesDirs) {
+            include 'com/cdp/codpattern/fixture/team/**'
+            if (!project.hasProperty('measureRooms')) exclude '**/RoomPerformanceGameTests*.class'
+            if (!project.hasProperty('measureRecovery')) exclude '**/RecoveryPerformanceGameTests*.class'
+        }
+        from 'src/test/fixtures/team-addon'
+        from('src/main/resources/data/codpattern_refit/structures/empty.nbt') { into 'data/team_fixture/structures' }
+    }
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn teamFixtureJar }
+}
+
 tasks.named('jar', Jar).configure {
+    archiveClassifier.set('slim')
     manifest {
         attributes([
                 'Specification-Title'     : mod_id,
@@ -211,10 +298,15 @@ tasks.named('jar', Jar).configure {
     finalizedBy 'reobfJar'
 }
 
+tasks.named('jarJar').configure {
+    archiveClassifier.set('')
+    finalizedBy 'reobfJarJar'
+}
+
 publishing {
     publications {
         register('mavenJava', MavenPublication) {
-            artifact jar
+            artifact(tasks.named('jarJar')) { builtBy 'reobfJarJar' }
         }
     }
     repositories {

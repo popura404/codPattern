@@ -202,6 +202,19 @@ def main():
         f"{MC}-{FORGE}_mapped_parchment_*/*.jar"), "named Forge compile JAR")
     compile_classpath = [named] + [path for path in classpath if path not in (mc_srg, mc_extra, forge_client)]
     compile_classpath.extend(mods / source.name for source in source_mods)
+    # javac must resolve the MUI screen interface from the same nested JAR Forge loads.
+    for source in source_mods:
+        if not declares_mod(source, "codpattern"):
+            continue
+        with zipfile.ZipFile(source) as archive:
+            metadata = "META-INF/jarjar/metadata.json"
+            if metadata not in archive.namelist():
+                continue
+            for entry in json.loads(archive.read(metadata))["jars"]:
+                if entry["identifier"] == {"group": "icyllis.modernui", "artifact": "ModernUI-Forge"}:
+                    library = output / "modernui-compile.jar"
+                    library.write_bytes(archive.read(entry["path"]))
+                    compile_classpath.append(library)
     (output / "named-compile-classpath.txt").write_text(os.pathsep.join(map(str, compile_classpath)) + "\n")
     (output / "client-manifest.json").write_text(json.dumps({
         "preparationOnly": True, "testOnly": True, "readyToLaunch": True, "naming": "srg", "launchTarget": "forgeclient",

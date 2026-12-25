@@ -1,5 +1,6 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
 import net.minecraft.world.item.ItemStack;
 
@@ -37,6 +38,8 @@ final class CodTdmMapSetupState {
     }
 
     void setMatchEndTeleportPoint(SpawnPointData matchEndTeleportPoint) {
+        boolean hadEndpoint = hasMatchEndTeleportPoint();
         this.matchEndTeleportPoint = matchEndTeleportPoint;
+        if (hadEndpoint != hasMatchEndTeleportPoint()) CodTdmRoomManager.getInstance().markRoomListDirty();
     }
 }

@@ -2,10 +2,9 @@ package com.cdp.codpattern.app.tdm;
 
 import com.cdp.codpattern.app.match.extension.ModeHeldToolPreviewContributor;
 import com.cdp.codpattern.app.match.extension.ModeModule;
-import com.cdp.codpattern.app.match.extension.ModePlayerLoginContributor;
 import com.cdp.codpattern.app.match.model.GameModeDefinition;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.app.tdm.model.TdmGameModeDefinitions;
-import com.cdp.codpattern.compat.fpsmatch.map.CodTdmLoginRecoveryContributor;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
 import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
 import net.minecraft.resources.ResourceLocation;
@@ -18,8 +17,6 @@ import java.util.List;
 public final class TdmModeModule implements ModeModule {
     public static final TdmModeModule INSTANCE = new TdmModeModule();
     private static final ResourceLocation ID = new ResourceLocation("codpattern", "team_modes");
-    private static final List<ModePlayerLoginContributor> LOGIN_CONTRIBUTORS =
-            List.of(new CodTdmLoginRecoveryContributor());
     private static final List<ModeHeldToolPreviewContributor> TOOL_PREVIEWS = List.of(
             new MapCreatorPreviewContributor(),
             new SpawnPointPreviewContributor());
@@ -38,8 +35,8 @@ public final class TdmModeModule implements ModeModule {
     }
 
     @Override
-    public List<ModePlayerLoginContributor> playerLoginContributors() {
-        return LOGIN_CONTRIBUTORS;
+    public void registerTeams(TeamRegistry.Registrar teams) {
+        TdmGameModeDefinitions.registerTeams(teams);
     }
 
     @Override

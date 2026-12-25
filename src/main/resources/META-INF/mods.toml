@@ -44,6 +44,14 @@ versionRange="[1.1.6,)"
 ordering="AFTER"
 side="BOTH"
 
+# CDP's client screens implement the API supplied by the embedded Modern UI mod.
+[[dependencies."${mod_id}"]]
+modId="modernui"
+mandatory=true
+versionRange="[${modernui_version}]"
+ordering="NONE"
+side="CLIENT"
+
 [[dependencies."${mod_id}"]]
 modId="lrtactical"
 mandatory=false

@@ -44,7 +44,11 @@ public class PlayerLoggedInEventHandler {
         });
 
         if (com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(server)
-                .ownsRecovery(serverPlayer.getUUID())) return;
+                .ownsRecovery(serverPlayer.getUUID())) {
+            serverPlayer.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                    "screen.codpattern.map_admin.disabled.recovery_pending"));
+            return;
+        }
         if (ModePlayerLoginContributors.route(serverPlayer)
                 == ModePlayerLoginContributor.LoginDisposition.STOP_SHARED_LOGIN) {
             return;

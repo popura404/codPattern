@@ -3,6 +3,9 @@ package com.cdp.codpattern.client.gui.screen.match;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
+import java.util.Arrays;
+import java.util.List;
+
 public final class ModeRoomButtonStateBinder {
     private ModeRoomButtonStateBinder() {
     }
@@ -11,8 +14,8 @@ public final class ModeRoomButtonStateBinder {
             Button readyButton,
             Button voteStartButton,
             Button voteEndButton,
-            Button kortacButton,
-            Button specgruButton,
+            Button firstTeam,
+            Button secondTeam,
             boolean hasJoinedRoom,
             boolean hasPendingAction,
             String currentRoomState,
@@ -23,7 +26,7 @@ public final class ModeRoomButtonStateBinder {
             boolean hasEndVote
     ) {
         boolean available = hasJoinedRoom && !hasPendingAction;
-        apply(readyButton, voteStartButton, voteEndButton, kortacButton, specgruButton, localPlayerReady,
+        apply(readyButton, voteStartButton, voteEndButton, firstTeam, secondTeam, localPlayerReady,
                 available && hasTeamSelection && ModeRoomStateEvaluator.isTeamSwitchAllowed(currentRoomState),
                 available && hasReadyState && "WAITING".equals(currentRoomState),
                 available && hasStartVote && ModeRoomStateEvaluator.canStartVote(currentRoomState),
@@ -31,7 +34,14 @@ public final class ModeRoomButtonStateBinder {
     }
 
     public static void apply(Button readyButton, Button voteStartButton, Button voteEndButton,
-                             Button kortacButton, Button specgruButton, boolean localPlayerReady,
+                             Button firstTeam, Button secondTeam, boolean localPlayerReady,
+                             boolean team, boolean ready, boolean start, boolean end) {
+        apply(readyButton, voteStartButton, voteEndButton, Arrays.asList(firstTeam, secondTeam),
+                localPlayerReady, team, ready, start, end);
+    }
+
+    public static void apply(Button readyButton, Button voteStartButton, Button voteEndButton,
+                             List<Button> teamButtons, boolean localPlayerReady,
                              boolean team, boolean ready, boolean start, boolean end) {
 
         if (readyButton != null) {
@@ -48,12 +58,8 @@ public final class ModeRoomButtonStateBinder {
             voteEndButton.active = end;
         }
 
-        if (kortacButton != null) {
-            kortacButton.active = team;
-        }
-
-        if (specgruButton != null) {
-            specgruButton.active = team;
+        for (Button button : teamButtons) {
+            if (button != null) button.active = team;
         }
     }
 }

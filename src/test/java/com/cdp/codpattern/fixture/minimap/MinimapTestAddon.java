@@ -1,5 +1,6 @@
 package com.cdp.codpattern.fixture.minimap;
 
+import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.gui.minimap.MinimapClient;
 import com.cdp.codpattern.client.gui.minimap.MinimapData;
@@ -19,7 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
 
-/** Install only in an isolated test client. No mod in the distribution requests display by default. */
+/** Install only in an isolated test client. Team modes may already own a display request. */
 @Mod("minimap_test")
 public final class MinimapTestAddon {
     @Mod.EventBusSubscriber(modid = "minimap_test", value = Dist.CLIENT)
@@ -29,6 +30,7 @@ public final class MinimapTestAddon {
         private static boolean registered;
         private static MinimapClient.Session session;
         private static MinimapData.Arena arena;
+        private static boolean visibleBeforeRequests;
         private static int ticks, draws;
 
         @SubscribeEvent
@@ -64,10 +66,13 @@ public final class MinimapTestAddon {
             }
             switch (++ticks) {
                 case 2 -> {
+                    // Older servers send no arena bounds, even for a built-in team mode.
+                    visibleBeforeRequests = isVisible(mc);
+                    if (!BuiltInGameModes.isTeamMatchRoom(session.room())) check(mc, false, "default-hidden");
                     var marker = new MinimapData.Marker(NPC, mc.player.getX() + 7, mc.player.getZ(), 0,
                             Component.literal("NPC"), new MinimapData.Style(0xFF35E5AA, 1, 8, false, false));
                     MinimapClient.submit(DATA, session, new MinimapData.Layer(false, List.of(marker), null));
-                    check(mc, false, "data-only");
+                    check(mc, visibleBeforeRequests, "data-only");
                 }
                 case 6, 33 -> MinimapClient.show(MODE, session, arena);
                 case 10 -> capture(mc, true, "open");
@@ -75,7 +80,7 @@ public final class MinimapTestAddon {
                 case 18 -> MinimapClient.hide(MODE, session);
                 case 22 -> capture(mc, true, "event-only");
                 case 25 -> MinimapClient.hide(EVENT, session);
-                case 30 -> capture(mc, false, "closed");
+                case 30 -> capture(mc, visibleBeforeRequests, "closed");
                 case 45 -> MinimapClient.submit(EVENT, session, new MinimapData.Layer(true, List.of(), null));
                 case 51 -> capture(mc, true, "jammed");
                 case 55 -> MinimapClient.clearLayer(EVENT, session);
@@ -93,8 +98,12 @@ public final class MinimapTestAddon {
             return dir == null ? null : Path.of(dir);
         }
 
+        private static boolean isVisible(Minecraft mc) {
+            return MinimapClient.visibleBounds(mc.getWindow().getGuiScaledHeight()).isPresent();
+        }
+
         private static void check(Minecraft mc, boolean expected, String stage) {
-            boolean visible = MinimapClient.visibleBounds(mc.getWindow().getGuiScaledHeight()).isPresent();
+            boolean visible = isVisible(mc);
             String result = stage + " visible=" + visible + " customDraws=" + draws;
             if (visible != expected) throw new AssertionError(result);
             Path dir = evidence();

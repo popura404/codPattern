@@ -18,6 +18,7 @@ import com.cdp.codpattern.app.match.runtime.vote.RoomVoteEngineCompatTest;
 import com.cdp.codpattern.app.match.runtime.Phase3RuntimePrimitivesCompatTest;
 import com.cdp.codpattern.app.match.runtime.Phase5ContributionPrimitivesCompatTest;
 import com.cdp.codpattern.app.match.runtime.object.ModeObjectRuntimeCompatTest;
+import com.cdp.codpattern.app.match.runtime.player.PlayerStateRulesCompatTest;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
@@ -43,6 +44,14 @@ public final class CommonCompatTestSuite {
         ModeRegistryConflictBaselineCompatTest.main(args);
         ModeRoomHandleBuilderCompatTest.main(args);
         ModeDefinitionContributorCompatTest.main(args);
+        com.cdp.codpattern.app.backpack.service.BackpackNamespaceFilterCompatTest.main(args);
+        com.cdp.codpattern.app.backpack.service.KitFilterBatchCompatTest.main(args);
+        com.cdp.codpattern.app.match.team.TeamRegistryCompatTest.main(args);
+        com.cdp.codpattern.app.match.team.FreeForAllCompatTest.main(args);
+        com.cdp.codpattern.client.gui.screen.match.ModeRoomTeamsCompatTest.main(args);
+        com.cdp.codpattern.client.gui.screen.match.LobbySummaryCompatTest.main(args);
+        com.cdp.codpattern.client.gui.screen.match.SelectedRoomPreviewCompatTest.main(args);
+        com.cdp.codpattern.network.match.PreviewRequestCompatTest.main(args);
         DamageDirectionPacketCompatTest.main(args);
         ClientRoomViewsCompatTest.main(args);
         RoomPacketDispatchCompatTest.main(args);
@@ -52,8 +61,9 @@ public final class CommonCompatTestSuite {
         RoomRosterSyncCoordinatorCompatTest.main(args);
         Phase3RuntimePrimitivesCompatTest.main(args);
         ModeObjectRuntimeCompatTest.main(args);
+        PlayerStateRulesCompatTest.main(args);
         Phase5ContributionPrimitivesCompatTest.main(args);
         GameModeFpsRegistrationCompatTest.main(args);
-        System.out.println("PASS future-main common compatibility suite (18/18)");
+        System.out.println("PASS future-main common compatibility suite");
     }
 }

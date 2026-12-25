@@ -481,7 +481,8 @@ final class RefitScreenProbe {
         var rows = visibleCandidates(screen);
         if (rows.isEmpty()) return false;
         AbstractWidget middle = rows.get(rows.size() / 2);
-        return screen.mouseScrolled(middle.getX() + 2, middle.getY() + middle.getHeight() / 2.0, delta);
+        return screen.mouseScrolled(ClientProbeMod.screenX(screen, middle.getX() + 2),
+                ClientProbeMod.screenY(screen, middle.getY() + middle.getHeight() / 2.0), delta);
     }
 
     static ItemStack candidate(InventoryAttachmentSlot slot) throws Exception {

@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 interface CodTdmClientSyncPort {
+    boolean hasMembers();
+
     String roomKey();
 
     Map<String, List<PlayerInfo>> getTeamPlayers(boolean includeOffline);

@@ -8,6 +8,7 @@ import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import com.cdp.codpattern.network.match.RoomSyncInfo;
+import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -89,6 +90,11 @@ public final class ClientPacketBridge {
         handler.roomListSync(snapshotVersion, rooms);
     }
 
+    public static void roomListSync(Connection source, long version, Map<RoomId, ? extends RoomSyncInfo> rooms) {
+        Handler target = handler;
+        if (target.acceptsRoomList(source)) target.roomListSync(version, rooms);
+    }
+
     public static void teamPlayerList(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
         handler.teamPlayerList(roomKey, rosterVersion, teamPlayers);
     }
@@ -131,11 +137,20 @@ public final class ClientPacketBridge {
     }
 
     public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
-        gamePhase(phase, remainingTicks, roomView, null);
+        gamePhase(phase, remainingTicks, roomView, "", null);
+    }
+
+    public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, String forcedWinnerTeam) {
+        gamePhase(phase, remainingTicks, roomView, forcedWinnerTeam, null);
     }
 
     public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, MinimapArea minimap) {
-        handler.gamePhase(phase, remainingTicks, roomView, minimap);
+        gamePhase(phase, remainingTicks, roomView, "", minimap);
+    }
+
+    public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView,
+                                 String forcedWinnerTeam, MinimapArea minimap) {
+        handler.gamePhase(phase, remainingTicks, roomView, forcedWinnerTeam, minimap);
     }
 
     public static void countdown(int countdown, boolean blackout) {
@@ -212,6 +227,10 @@ public final class ClientPacketBridge {
                 int requiredVotes, int totalVoters) {
         }
 
+        default boolean acceptsRoomList(Connection source) {
+            return source.isConnected();
+        }
+
         default void roomListSync(long snapshotVersion, Map<RoomId, ? extends RoomSyncInfo> rooms) {
         }
 
@@ -248,8 +267,18 @@ public final class ClientPacketBridge {
             gamePhase(phase, remainingTicks);
         }
 
+        default void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, String forcedWinnerTeam) {
+            gamePhase(phase, remainingTicks, roomView);
+        }
+
         default void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, MinimapArea minimap) {
             gamePhase(phase, remainingTicks, roomView);
+        }
+
+        default void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView,
+                               String forcedWinnerTeam, MinimapArea minimap) {
+            if (minimap != null) gamePhase(phase, remainingTicks, roomView, minimap);
+            else gamePhase(phase, remainingTicks, roomView, forcedWinnerTeam);
         }
 
         default void countdown(int countdown, boolean blackout) {

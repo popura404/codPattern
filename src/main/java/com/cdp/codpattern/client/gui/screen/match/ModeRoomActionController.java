@@ -43,6 +43,7 @@ public class ModeRoomActionController {
 
     public void tick() {
         long now = System.currentTimeMillis();
+        if (roomState.lobbySummaryState().needsRenewal(now)) requestRoomList();
         uiState.expireNotice(now);
 
         ModeRoomUiState.ConfirmAction expiredConfirm = uiState.consumeExpiredConfirm(now);
@@ -148,7 +149,9 @@ public class ModeRoomActionController {
                     CodTheme.TEXT_DANGER);
             return;
         }
-        if (teamName == null || teamName.isBlank()) {
+        if (teamName == null || teamName.isBlank()
+                || ModeRoomTextFormatter.roomTeams(roomState.joinedView().room().gameType()).stream()
+                .noneMatch(team -> team.teamName().equals(teamName))) {
             return;
         }
         ModeRoomClientPackets.selectTeam(roomState.joinedRoom(), teamName, roomState.joinedView());
@@ -197,6 +200,16 @@ public class ModeRoomActionController {
     public void updateRoomList(long snapshotVersion, Map<String, ModeRoomData> rooms) {
         long now = System.currentTimeMillis();
         roomState.lobbySummaryState().applySnapshot(rooms, snapshotVersion, now);
+        roomListUpdated(now);
+    }
+
+    public boolean flushPendingRoomList(long now) {
+        if (!roomState.applyPendingRoomList(now)) return false;
+        roomListUpdated(now);
+        return true;
+    }
+
+    private void roomListUpdated(long now) {
         roomState.selectedRoomPreviewState().syncFromLobby(roomState.lobbySummaryState(), now);
         if (switchRequest != null && !roomState.rooms().containsKey(switchTargetRoom)) {
             cancelSwitch();
@@ -234,6 +247,7 @@ public class ModeRoomActionController {
     }
 
     public void updatePreviewPlayerList(String roomKey, int rosterVersion, Map<String, List<PlayerInfo>> teamPlayers) {
+        if (roomKey == null || !roomKey.equals(roomState.selectedRoom()) || roomKey.equals(roomState.joinedRoom())) return;
         roomState.updateSelectedRoomPreviewRoster(roomKey, rosterVersion, teamPlayers);
         buttonStateUpdater.run();
     }
@@ -297,7 +311,6 @@ public class ModeRoomActionController {
         }
         if (success) {
             roomState.setJoinedRoom(null);
-            roomState.clearTeamPlayers();
 
             showRoomNotice(Component.translatable("screen.codpattern.room.notice.left_room").getString(),
                     CodTheme.TEXT_SECONDARY);
@@ -474,7 +487,7 @@ public class ModeRoomActionController {
                 PREVIEW_ROSTER_RETRY_MS)) {
             return;
         }
-        roomState.beginSelectedRoomPreviewRosterLoad();
+        previewState.beginRosterLoading(now);
         ModeRoomClientPackets.requestRoomPreviewRoster(selectedRoom);
     }
 

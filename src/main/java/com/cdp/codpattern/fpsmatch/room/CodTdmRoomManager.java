@@ -10,43 +10,54 @@ import com.cdp.codpattern.compat.fpsmatch.FpsMatchGatewayProvider;
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.network.match.RoomSyncInfo;
 import com.cdp.codpattern.network.match.RoomListSyncPacket;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 
-/**
- * 房间管理器（单例）
- * 从 FPSMCore 获取已注册模式的房间摘要
- */
+/** Server-thread only. Lobby summaries are global, unlike room-specific player data. */
 @Mod.EventBusSubscriber(modid = CodPatternConstants.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class CodTdmRoomManager {
     private static final long ROOM_PUSH_DIRTY_THROTTLE_MS = 350L;
     private static final long ROOM_PUSH_STEADY_REFRESH_MS = 1000L;
-    private static CodTdmRoomManager INSTANCE = null;
-    private boolean roomListDirty = true;
-    private long lastRoomPushAtMs = 0L;
-    private long snapshotVersion = 0L;
-    private final Set<UUID> lobbySubscribers = new HashSet<>();
+    private static CodTdmRoomManager instance;
 
-    private CodTdmRoomManager() {
+    private final MinecraftServer server;
+    private final LongSupplier clock;
+    private final Map<UUID, ServerGamePacketListenerImpl> lobbySubscribers = new HashMap<>();
+    private Map<RoomId, Entry> entries = Map.of();
+    private RoomListSyncPacket packet;
+    private boolean roomListDirty;
+    private boolean hasUntrackedPorts;
+    private long lastCheckAt;
+    private long lastPushAt;
+    private long snapshotVersion;
+    private long broadcastVersion;
+
+    private record Entry(Object key, RoomSummarySnapshot summary, boolean endPoint, boolean joinable) {}
+
+    CodTdmRoomManager(MinecraftServer server, LongSupplier clock) {
+        this.server = server;
+        this.clock = clock;
     }
 
-    /**
-     * 获取单例实例
-     */
     public static CodTdmRoomManager getInstance() {
-        if (INSTANCE == null) {
-            INSTANCE = new CodTdmRoomManager();
+        MinecraftServer current = ServerLifecycleHooks.getCurrentServer();
+        if (instance == null || instance.server != current) {
+            if (instance != null) instance.clear();
+            instance = new CodTdmRoomManager(current, net.minecraft.Util::getMillis);
         }
-        return INSTANCE;
+        return instance;
     }
 
     public void markRoomListDirty() {
@@ -54,103 +65,114 @@ public class CodTdmRoomManager {
     }
 
     public void subscribeLobbySummary(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
-        lobbySubscribers.add(player.getUUID());
+        if (player == null || player.server != server) return;
+        boolean first = lobbySubscribers.isEmpty();
+        lobbySubscribers.put(player.getUUID(), player.connection);
         syncRoomListToClient(player);
+        if (first) {
+            lastCheckAt = lastPushAt = clock.getAsLong();
+            broadcastVersion = snapshotVersion;
+        }
     }
 
     public void unsubscribeLobbySummary(ServerPlayer player) {
-        if (player == null) {
-            return;
+        if (player != null && lobbySubscribers.remove(player.getUUID(), player.connection)
+                && lobbySubscribers.isEmpty()) {
+            discardSnapshot();
         }
-        lobbySubscribers.remove(player.getUUID());
     }
 
-    /**
-     * 向客户端同步房间列表
-     */
     public void syncRoomListToClient(ServerPlayer player) {
-        ModNetworkChannel.sendToPlayer(new RoomListSyncPacket(snapshotVersion, buildRoomInfos()), player);
+        if (player == null || player.server != server) return;
+        // Explicit requests also observe changes earlier in this same tick. Updating the
+        // cache must not acknowledge a pending broadcast to the other subscribers.
+        refreshSnapshot();
+        ModNetworkChannel.sendToPlayer(packet, player);
     }
 
-    private Map<RoomId, RoomSyncInfo> buildRoomInfos() {
-        Map<RoomId, RoomSyncInfo> roomInfos = new HashMap<>();
-
-        for (ModeRoomSummaryPort summaryPort : FpsMatchGatewayProvider.gateway().listRoomSummaryPorts()) {
-            RoomSummarySnapshot snapshot = RoomSummarySnapshots.fromSummaryPort(summaryPort);
-            RoomSyncInfo info = RoomSyncInfo.fromSnapshot(
-                    snapshot,
-                    hasMatchEndTeleportPoint(summaryPort));
-            roomInfos.put(snapshot.roomId(), info);
-        }
-        return roomInfos;
-    }
-
-    private boolean hasMatchEndTeleportPoint(ModeRoomSummaryPort summaryPort) {
-        if (summaryPort instanceof ModeRoomReadPort readPort) {
-            return readPort.hasMatchEndTeleportPoint();
-        }
-        return true;
-    }
-
-    /**
-     * 同步房间列表到客户端（重载方法）
-     */
     public void syncToClient(ServerPlayer player) {
         syncRoomListToClient(player);
     }
 
-    private void pushRoomListToAllPlayers() {
-        if (ServerLifecycleHooks.getCurrentServer() == null) {
-            return;
+    private void refreshSnapshot() {
+        Map<RoomId, Entry> next = new HashMap<>();
+        boolean untracked = false;
+        for (ModeRoomSummaryPort port : FpsMatchGatewayProvider.gateway().listRoomSummaryPorts()) {
+            RoomId id = port.roomId();
+            Object key = port instanceof RoomSummarySnapshots.Keyed keyed ? keyed.summaryKey() : null;
+            untracked |= key == null;
+            Entry old = entries.get(id);
+            RoomSummarySnapshot summary = old != null && key != null && key.equals(old.key())
+                    ? old.summary() : RoomSummarySnapshots.fromSummaryPort(port);
+            boolean endPoint = !(port instanceof ModeRoomReadPort read) || read.hasMatchEndTeleportPoint();
+            next.put(id, new Entry(key, summary, endPoint, port.isJoinable()));
         }
-        Map<UUID, ServerPlayer> onlinePlayers = new HashMap<>();
-        for (ServerPlayer player : ServerLifecycleHooks.getCurrentServer().getPlayerList().getPlayers()) {
-            onlinePlayers.put(player.getUUID(), player);
-        }
-        lobbySubscribers.retainAll(onlinePlayers.keySet());
-        if (lobbySubscribers.isEmpty()) {
-            return;
-        }
+        hasUntrackedPorts = untracked;
+        roomListDirty = false;
+        if (packet != null && entries.equals(next)) return;
 
-        RoomListSyncPacket packet = new RoomListSyncPacket(snapshotVersion, buildRoomInfos());
-        for (UUID subscriberId : lobbySubscribers) {
-            ServerPlayer player = onlinePlayers.get(subscriberId);
-            if (player != null) {
-                ModNetworkChannel.sendToPlayer(packet, player);
-            }
+        Map<RoomId, RoomSyncInfo> rooms = new HashMap<>();
+        next.forEach((id, entry) -> rooms.put(id, RoomSyncInfo.fromSnapshot(entry.summary(), entry.endPoint())));
+        entries = next;
+        packet = new RoomListSyncPacket(++snapshotVersion, rooms);
+    }
+
+    void flushPendingRoomPush() {
+        if (lobbySubscribers.isEmpty()) return;
+        long now = clock.getAsLong();
+        boolean heartbeat = now - lastPushAt >= ROOM_PUSH_STEADY_REFRESH_MS;
+        if (!heartbeat && ((!roomListDirty && !hasUntrackedPorts && broadcastVersion == snapshotVersion)
+                || now - lastCheckAt < ROOM_PUSH_DIRTY_THROTTLE_MS)) return;
+
+        var players = server.getPlayerList();
+        lobbySubscribers.entrySet().removeIf(subscriber -> {
+            ServerPlayer online = players.getPlayer(subscriber.getKey());
+            return online == null || online.connection != subscriber.getValue();
+        });
+        if (lobbySubscribers.isEmpty()) {
+            discardSnapshot();
+            return;
+        }
+        refreshSnapshot();
+        lastCheckAt = now;
+        if (!heartbeat && broadcastVersion == snapshotVersion) return;
+        for (UUID subscriberId : lobbySubscribers.keySet()) {
+            ServerPlayer player = players.getPlayer(subscriberId);
+            ModNetworkChannel.sendToPlayer(packet, player);
+        }
+        broadcastVersion = snapshotVersion;
+        lastPushAt = now;
+    }
+
+    private void discardSnapshot() {
+        entries = Map.of();
+        packet = null;
+        roomListDirty = hasUntrackedPorts = false;
+    }
+
+    void clear() {
+        lobbySubscribers.clear();
+        discardSnapshot();
+        snapshotVersion = broadcastVersion = lastCheckAt = lastPushAt = 0;
+    }
+
+    @SubscribeEvent
+    public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (instance != null && event.getEntity() instanceof ServerPlayer player && player.server == instance.server) {
+            instance.unsubscribeLobbySummary(player);
         }
     }
 
-    private void flushPendingRoomPush() {
-        if (lobbySubscribers.isEmpty()) {
-            roomListDirty = false;
-            return;
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event) {
+        if (instance != null && instance.server == event.getServer()) {
+            instance.clear();
+            instance = null;
         }
-
-        long now = System.currentTimeMillis();
-        boolean dueForSteadyRefresh = now - lastRoomPushAtMs >= ROOM_PUSH_STEADY_REFRESH_MS;
-        if (!roomListDirty && !dueForSteadyRefresh) {
-            return;
-        }
-        if (roomListDirty && now - lastRoomPushAtMs < ROOM_PUSH_DIRTY_THROTTLE_MS) {
-            return;
-        }
-        if (roomListDirty) {
-            snapshotVersion++;
-        }
-        pushRoomListToAllPlayers();
-        roomListDirty = false;
-        lastRoomPushAtMs = now;
     }
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) {
-            return;
-        }
-        getInstance().flushPendingRoomPush();
+        if (event.phase == TickEvent.Phase.END) getInstance().flushPendingRoomPush();
     }
 }

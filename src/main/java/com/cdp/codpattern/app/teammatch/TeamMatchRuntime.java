@@ -215,6 +215,11 @@ public final class TeamMatchRuntime {
             }
 
             @Override
+            public boolean addScore(String teamName, int amount) {
+                return actionPort.addTeamScore(teamName, amount);
+            }
+
+            @Override
             public boolean isTeamFull(String teamName) {
                 return readPort.isTeamFull(teamName);
             }
@@ -257,6 +262,7 @@ public final class TeamMatchRuntime {
                 }
 
                 actionPort.joinTeam(teamName, player);
+                if (readPort.findTeamNameByPlayer(player).filter(teamName::equals).isEmpty()) return;
                 actionPort.initializeReadyState(player);
                 RoomFoodLockService.enforce(player);
                 actionPort.syncToClient();

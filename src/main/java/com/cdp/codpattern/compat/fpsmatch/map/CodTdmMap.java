@@ -2,6 +2,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.match.ModeRoomBackedMap;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
+import com.cdp.codpattern.app.match.team.RoomTeamManager;
 import com.cdp.codpattern.app.match.editor.ModeMapEditorSchemas;
 import com.cdp.codpattern.app.match.editor.ModeObjectData;
 import com.cdp.codpattern.app.match.editor.ModePointData;
@@ -11,6 +12,7 @@ import com.cdp.codpattern.app.match.port.ModeRoomReadPort;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
 import com.cdp.codpattern.app.teammatch.TeamMatchRuntime;
+import com.cdp.codpattern.app.tdm.model.CodTdmTeamPersistenceSnapshot;
 import com.cdp.codpattern.app.tdm.model.TdmTeamMatchPolicies;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
 import com.cdp.codpattern.app.tdm.port.CodTdmActionPort;
@@ -40,9 +42,20 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
     private final CodTdmActionPort actionPort;
     private final CodTdmReadPort readPort;
     private final TeamMatchRuntime teamMatchRuntime;
+    private ModeRoomHandle roomHandle;
 
     // 地图配置态
     private final CodTdmKitsRuntime kitsRuntime;
+    // Keep profiles from missing addons for the next save, outside the playable roster.
+    private final Map<String, CodTdmTeamPersistenceSnapshot> inactiveTeams = new LinkedHashMap<>();
+
+    void rememberInactiveTeam(CodTdmTeamPersistenceSnapshot team) {
+        inactiveTeams.put(team.name(), team);
+    }
+
+    List<CodTdmTeamPersistenceSnapshot> inactiveTeamProfiles() {
+        return List.copyOf(inactiveTeams.values());
+    }
 
     /**
      * 构造函数
@@ -63,7 +76,6 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
                 this,
                 player -> CodTdmMap.super.leave(player),
                 () -> mapName,
-                () -> isStart,
                 () -> this.isStart = true,
                 () -> this.isStart = false
         );
@@ -143,6 +155,11 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
         lifecycleRuntime.syncToClient();
     }
 
+    /** Only for RoomTickDispatch's immediate continuation of a completed tick on this instance. */
+    public void syncAfterRosterTick() {
+        lifecycleRuntime.syncAfterRosterTick();
+    }
+
     @Override
     public String getGameType() {
         return teamMatchRuntime.gameType();
@@ -166,10 +183,32 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
 
     @Override
     public void victory() {
-        if (lifecycleRuntime.phaseSupplier().get() == TdmGamePhase.ENDED) return;
+        endMatch("");
+    }
+
+    /**
+     * Awards the current match to a registered playing team
+     * without changing the score or player statistics. Call on the server thread.
+     * @return true only when a PLAYING match enters settlement for this request
+     */
+    public boolean forceVictory(String teamName) {
+        if (!getServerLevel().getServer().isSameThread() || !readPort.isPlayingPhase() || recoveryBlocked()) {
+            return false;
+        }
+        String team = teamName == null ? "" : teamName.trim().toLowerCase(Locale.ROOT);
+        return readPort.hasTeam(team) && readPort.teamDescriptors().stream()
+                .anyMatch(descriptor -> descriptor.teamName().equals(team)) && endMatch(team);
+    }
+
+    private boolean endMatch(String forcedWinnerTeam) {
+        if (lifecycleRuntime.phaseSupplier().get() == TdmGamePhase.ENDED) return false;
         var service = RoomTerminationService.get(getServerLevel().getServer());
         var room = RoomTerminationService.id(this);
-        if (service.beginResult(room, service.generation(room), "NORMAL_END")) lifecycleRuntime.transitionToEnded();
+        String reason = forcedWinnerTeam.isEmpty() ? "NORMAL_END" : "FORCED_VICTORY";
+        if (service.terminationContext(room).isPresent()
+                || !service.beginResult(room, service.generation(room), reason)) return false;
+        lifecycleRuntime.transitionToEnded(forcedWinnerTeam);
+        return true;
     }
 
     @Override
@@ -189,19 +228,21 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
      */
     @Override
     public void leave(ServerPlayer player) {
+        if (player.server != getServerLevel().getServer() || !hasRegisteredMember(player)) return;
         lifecycleRuntime.leaveRoom(player);
     }
 
     @Override
     public void onPlayerLoggedOut(ServerPlayer player) {
+        if (player.server != getServerLevel().getServer() || !hasRegisteredMember(player)
+                || RoomTerminationService.get(player.server).playerPending(player.getUUID())) return;
         lifecycleRuntime.handleUnexpectedDisconnect(player);
     }
 
     @Override
     public void onPlayerLoggedIn(ServerPlayer player) {
-        var termination = com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(player.server);
-        if (termination.terminated(com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(this))
-                || termination.playerPending(player.getUUID())) return;
+        var termination = RoomTerminationService.get(player.server);
+        if (!termination.activeMember(this, player.getUUID())) return;
         lifecycleRuntime.handleReconnect(player);
     }
 
@@ -265,10 +306,14 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
     }
 
     @Override
-    public ModeRoomHandle roomHandle() {
-        return teamMatchRuntime.createRoomHandle(
-                new CodTdmCombatEventAdapter(readPort, actionPort),
-                mapEditPort(readPort, actionPort));
+    public synchronized ModeRoomHandle roomHandle() {
+        // Renames create a new map. These ports read live state for this instance across rounds.
+        if (roomHandle == null) {
+            roomHandle = teamMatchRuntime.createRoomHandle(
+                    new CodTdmCombatEventAdapter(readPort, actionPort),
+                    mapEditPort(readPort, actionPort));
+        }
+        return roomHandle;
     }
 
     private ModeMapEditPort mapEditPort(ModeRoomReadPort readPort, ModeRoomActionPort actionPort) {
@@ -391,6 +436,10 @@ public class CodTdmMap extends BaseMap implements GiveStartKitsMap<CodTdmMap>, E
 
     public CodTdmReadPort readPort() {
         return readPort;
+    }
+
+    public RoomTeamManager teams() {
+        return RoomTeamManager.of(this);
     }
 
     public TeamMatchPolicy teamMatchPolicy() {

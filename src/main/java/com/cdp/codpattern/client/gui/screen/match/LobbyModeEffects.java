@@ -1,21 +1,17 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 
 public final class LobbyModeEffects {
     // The approved artwork is a 56-unit-high face with four-unit sculk tiles.
-    private static final ResourceLocation BAG_SCULK =
-            new ResourceLocation("codpattern", "textures/gui/backpack/sculk_row.png");
     private static final int HEIGHT = 56;
     private static final int TILE = 4;
     private static final int RAIL = 3;
@@ -74,49 +70,6 @@ public final class LobbyModeEffects {
         drawSculk(graphics, bounds, accent, joined, motion.growth, ease(motion.glow), motion.hoveredMillis, opacity);
 
         drawRail(graphics, bounds, accent, joined, motion, opacity, railWidth, edge);
-    }
-
-    /** Same face, rail, and animation clock as the lobby, with the bag's soft, pre-baked sculk mask. */
-    public static void drawBagFace(GuiGraphics graphics, ScreenRectangle bounds, int accent, boolean joined,
-                                   Motion motion, int edgeWidth) {
-        int railWidth = Mth.clamp(edgeWidth, 0, bounds.width());
-        int edge = joined ? Math.min(railWidth, bounds.width() / 2) : 0;
-        drawSurface(graphics, bounds, accent, joined, edge, motion.highlight(), 1f);
-        drawRail(graphics, bounds, accent, joined, motion, 1f, railWidth, edge);
-        drawBagSculk(graphics, bounds, accent, joined, motion, edge + railWidth);
-    }
-
-    private static void drawBagSculk(GuiGraphics graphics, ScreenRectangle bounds, int accent, boolean joined,
-                                     Motion motion, int inset) {
-        if (!joined && motion.glow <= 0f && motion.growth <= 0f) return;
-        float scale = bounds.height() / (float) HEIGHT;
-        int available = bounds.width() - inset * 2;
-        if (available <= 0 || scale <= 0f) return;
-        float growth = ease(motion.growth);
-        int sourceWidth = Math.min(Math.round(10 + 30 * growth), (int) (available / scale));
-        if (sourceWidth <= 0) return;
-
-        float glow = ease(motion.glow);
-        int tint = joined ? FastColor.ARGB32.lerp(.21f, 0xFF163C38, accent) : accent;
-        float opacity = joined ? .19f + .22f * glow : .34f * Math.max(glow, growth);
-        int x = bounds.left() + inset, y = bounds.top();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(FastColor.ARGB32.red(tint) / 255f, FastColor.ARGB32.green(tint) / 255f,
-                FastColor.ARGB32.blue(tint) / 255f, opacity);
-        graphics.blit(BAG_SCULK, x, y, Math.max(1, Math.round(sourceWidth * scale)), bounds.height(),
-                2f, 2f, sourceWidth, HEIGHT, 64, 64);
-
-        if (glow > 0f) {
-            int trailWidth = Math.min(available, Math.max(1, Math.round(20 * scale)));
-            float phase = (motion.hoveredMillis % BREATH_PERIOD_MS) / (float) BREATH_PERIOD_MS;
-            float pulse = (float) Math.sin(Math.PI * phase);
-            int travel = Math.round((available - trailWidth) * phase);
-            RenderSystem.setShaderColor(.78f, 1f, .94f, .40f * glow * pulse * pulse);
-            graphics.blit(BAG_SCULK, x + travel, y + bounds.height() / 3, trailWidth,
-                    Math.max(1, Math.round(12 * scale)), 43f, 3f, 20, 12, 64, 64);
-        }
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
     }
 
     private static void drawRail(GuiGraphics graphics, ScreenRectangle bounds, int accent, boolean joined,

@@ -1,16 +1,14 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
-import com.cdp.codpattern.app.tdm.model.TdmTeamDefaults;
-import com.cdp.codpattern.app.tdm.model.TdmTeamNames;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.app.tdm.port.CodTdmActionPort;
 import com.cdp.codpattern.app.tdm.port.CodTdmReadPort;
-import com.cdp.codpattern.config.tdm.CodTdmConfig;
 import com.phasetranscrystal.fpsmatch.core.map.BaseTeam;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.scores.Team;
 
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -31,11 +29,10 @@ final class CodTdmMapRuntimeAssembly {
             CodTdmMap map,
             Consumer<ServerPlayer> leaveFromBaseMapAction,
             Supplier<String> mapNameSupplier,
-            BooleanSupplier startedSupplier,
             Runnable markStartedAction,
             Runnable markStoppedAction
     ) {
-        CodTdmMatchRuntimeState matchState = new CodTdmMatchRuntimeState();
+        CodTdmMatchRuntimeState matchState = new CodTdmMatchRuntimeState(TeamRegistry.current().rules(policy.gameType()));
         CodTdmPlayerRuntimeState playerState = new CodTdmPlayerRuntimeState();
         CodTdmMapSetupState mapSetupState = new CodTdmMapSetupState();
         CodTdmKitsRuntime kitsRuntime = new CodTdmKitsRuntime(mapSetupState, () -> map.getMapTeams().getTeams());
@@ -43,6 +40,8 @@ final class CodTdmMapRuntimeAssembly {
         CodTdmRespawnRuntime respawnRuntime = new CodTdmRespawnRuntime(
                 playerState,
                 map::getServerLevel,
+                player -> map.checkGameHasPlayer(player)
+                        && RoomTerminationService.get(player.server).activeMember(map, player.getUUID()),
                 map::teleportPlayerToReSpawnPoint,
                 map::givePlayerKits,
                 () -> Math.max(1, policy.configuration().respawnDelayTicks()),
@@ -57,7 +56,6 @@ final class CodTdmMapRuntimeAssembly {
                 endTeleportRuntime,
                 leaveFromBaseMapAction,
                 mapNameSupplier,
-                startedSupplier,
                 markStartedAction,
                 markStoppedAction
         );
@@ -78,7 +76,6 @@ final class CodTdmMapRuntimeAssembly {
             CodTdmEndTeleportRuntime endTeleportRuntime,
             Consumer<ServerPlayer> leaveFromBaseMapAction,
             Supplier<String> mapNameSupplier,
-            BooleanSupplier startedSupplier,
             Runnable markStartedAction,
             Runnable markStoppedAction
     ) {
@@ -99,7 +96,10 @@ final class CodTdmMapRuntimeAssembly {
                 respawnRuntime,
                 components
         );
-        initializeDefaultTeamsAndScores(map, matchState);
+        for (BaseTeam team : map.getMapTeams().createRegisteredTeams()) {
+            applyDefaultNameTagRule(team);
+            matchState.putTeamScore(team.name, 0);
+        }
         return CodTdmMapAssemblyOutputBuilder.build(
                 policy,
                 map,
@@ -108,19 +108,9 @@ final class CodTdmMapRuntimeAssembly {
                 endTeleportRuntime,
                 runtimeBundle,
                 mapNameSupplier,
-                startedSupplier,
                 markStartedAction,
                 markStoppedAction
         );
-    }
-
-    private static void initializeDefaultTeamsAndScores(CodTdmMap map, CodTdmMatchRuntimeState matchState) {
-        BaseTeam kortac = map.addTeam(TdmTeamNames.KORTAC, TdmTeamDefaults.DEFAULT_TEAM_LIMIT);
-        BaseTeam specgru = map.addTeam(TdmTeamNames.SPECGRU, TdmTeamDefaults.DEFAULT_TEAM_LIMIT);
-        applyDefaultNameTagRule(kortac);
-        applyDefaultNameTagRule(specgru);
-        matchState.putTeamScore(TdmTeamNames.KORTAC, 0);
-        matchState.putTeamScore(TdmTeamNames.SPECGRU, 0);
     }
 
     private static void applyDefaultNameTagRule(BaseTeam team) {

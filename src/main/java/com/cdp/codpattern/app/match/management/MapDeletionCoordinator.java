@@ -7,6 +7,7 @@ import com.cdp.codpattern.app.match.port.ModeRoomEvictionPort;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.cdp.codpattern.config.storage.StorageFiles;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.mojang.logging.LogUtils;
@@ -167,6 +168,7 @@ public final class MapDeletionCoordinator {
         try { op.identity = identity(room); persist(op); }
         catch (IOException failure) { throw new IllegalStateException("Cannot save deletion intent", failure); }
         operations.put(op.id, op); // gate follows durable intent, before any mode callback
+        CodTdmRoomManager.getInstance().markRoomListDirty();
         advance(op);
         return view(op);
     }
@@ -296,8 +298,8 @@ public final class MapDeletionCoordinator {
             MapManagementService.invalidateRevision(op.instance);
             MapManagementService.invalidateRevision(resolve(op.room()));
             op.instance = null;
+            CodTdmRoomManager.getInstance().markRoomListDirty();
         }
-        com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager.getInstance().markRoomListDirty();
         if (stage == Stage.DELETED || stage == Stage.FAILED || stage == Stage.RECONFIRM_REQUIRED
                 || stage == Stage.DELETING && !reason.isEmpty()) {
             Component message = Component.translatable("screen.codpattern.map_admin.deletion_notification", op.name, op.id.toString(),

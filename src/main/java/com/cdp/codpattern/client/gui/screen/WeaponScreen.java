@@ -5,6 +5,8 @@ import com.cdp.codpattern.client.gui.BackNavigation;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackCanvasScreen;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
+import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponPreview;
 import com.cdp.codpattern.compat.tacz.TaczGatewayProvider;
@@ -19,6 +21,7 @@ import net.minecraft.client.InputType;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -39,8 +42,7 @@ import static com.cdp.codpattern.client.gui.screen.backpack.BackpackUi.textWidth
 
 public class WeaponScreen extends BackpackCanvasScreen {
     private static final Component EQUIPPED_LABEL = Component.translatable("screen.codpattern.backpack.chip.equipped");
-    private static final int CATALOG_RULE = 0xFF485E5E;
-    private static final int SOFT_ACCENT = 0xFF8CB9B4;
+    private static final int CATALOG_RULE = 0x55506988;
     private static final int SCROLL_DURATION_MS = 160;
     private final Screen parent;
     private final BackpackConfig.Backpack backpack;
@@ -63,6 +65,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
     private int listY;
     private int listBottom;
     private int rowHeight;
+    private ScreenRectangle cardBounds;
     private double lastPointerX, lastPointerY;
 
     public WeaponScreen(Screen parent, BackpackConfig.Backpack backpack, int bagId, BackpackSlot slot) {
@@ -89,16 +92,17 @@ public class WeaponScreen extends BackpackCanvasScreen {
         loadCatalog();
         var header = WeaponCatalog.header(canvasWidth, canvasHeight, catalog.size(), filter);
         margin = header.margin();
+        cardBounds = LoadoutScale.cardBounds(margin, 0, listWidth, rowHeight);
         titleY = header.titleY();
         previewStage = WeaponPreview.layout(canvasWidth, canvasHeight, header);
         if (catalog.size() > 1) {
             addTabs(header);
         }
         listY = header.headingY() + lineHeight(1f) + px(7);
-        var backBounds = BackNavigation.bounds(canvasWidth, canvasHeight);
+        var backBounds = BackNavigation.loadoutBounds(canvasWidth, canvasHeight);
         listBottom = backBounds.top() - px(4);
         chooseCategory(category);
-        addRenderableWidget(BackNavigation.button(backBounds, this::onClose));
+        addRenderableWidget(BackNavigation.loadoutButton(backBounds, this::onClose));
     }
 
     private void loadCatalog() {
@@ -131,36 +135,23 @@ public class WeaponScreen extends BackpackCanvasScreen {
     private void addTabs(WeaponCatalog.Header header) {
         int index = 0;
         for (String tab : catalog.keySet()) {
-            var bounds = header.tabBounds(index++);
-            addRenderableWidget(BackpackUi.button(bounds.left(), bounds.top(), bounds.width(), bounds.height(), categoryName(tab),
-                    () -> chooseCategory(tab), (g, b) -> drawCategoryTab(g, b, category.equals(tab))));
+            var cell = header.tabBounds(index++);
+            addRenderableWidget(BackpackUi.insetButton(cell.left(), cell.top(), cell.width(), cell.height(), categoryName(tab),
+                    () -> chooseCategory(tab), (g, b) -> drawCategoryTab(g, b, cell.width(), category.equals(tab))));
         }
     }
 
-    private void drawCategoryTab(GuiGraphics g, Button b, boolean selected) {
+    private void drawCategoryTab(GuiGraphics g, Button b, int cellWidth, boolean selected) {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
-        boolean keyboard = minecraft.getLastInputType().isKeyboard();
-        boolean hovered = !keyboard && b.isHovered();
-        if (selected) {
-            BackpackUi.horizontalGradient(g, x, y, w, h, 0xFFA5D8CF, 0xFF82BFB8);
-            int center = x + w / 2;
-            g.fill(center - 6, y + h - 3, center + 6, y + h - 1, 0xFF325A56);
-        } else {
-            BackpackUi.horizontalGradient(g, x, y, w, h, 0xFF243236, 0xFF2D4043);
-            g.fill(x, y + h - 1, x + w, y + h, 0xFF52686A);
-        }
-        if (hovered) g.renderOutline(x, y, w, h, selected ? 0xFFE0FAF3 : 0xFF8FB6B3);
-        if (keyboard && b.isFocused()) {
-            g.renderOutline(x + 2, y + 2, w - 4, h - 4, selected ? 0xFF355E59 : 0xFFB7E5DE);
-        }
-
+        boolean hot = LoadoutFeedback.hot(b);
+        BackpackUi.choiceFace(g, b, x, y, w, h, b.active, selected, hot);
         Component label = b.getMessage();
         int naturalWidth = textWidth(label, 1f);
         // Only an individual caption wider than the entire window needs smaller type.
-        float scale = WeaponCatalog.tabLabelScale(w, naturalWidth);
+        float scale = WeaponCatalog.tabLabelScale(cellWidth, naturalWidth);
         int labelX = x + (w - textWidth(label, scale)) / 2;
         BackpackUi.text(g, label, labelX, y + (h - lineHeight(scale)) / 2,
-                x + w - labelX, scale, selected ? BackpackUi.PRIMARY_INK : BackpackUi.INK);
+                x + w - labelX, scale, selected ? BackpackUi.ACTIVE_INK : hot ? BackpackUi.INK : BackpackUi.MUTED);
     }
 
     private void chooseCategory(String tab) {
@@ -235,7 +226,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
             }
         } else {
             for (CandidateButton row : rows) {
-                row.setY(listY + row.index * step - pixels);
+                row.setY(listY + row.index * step - pixels + cardBounds.top());
             }
         }
     }
@@ -244,7 +235,8 @@ public class WeaponScreen extends BackpackCanvasScreen {
         private final int index;
 
         private CandidateButton(int index, int y) {
-            super(margin, y, listWidth, rowHeight, BackpackEquipmentRenderer.displayName(candidates.get(index)),
+            super(cardBounds.left(), y + cardBounds.top(), cardBounds.width(), cardBounds.height(),
+                    BackpackEquipmentRenderer.displayName(candidates.get(index)),
                     button -> equip(candidates.get(index)), DEFAULT_NARRATION);
             this.index = index;
         }
@@ -262,24 +254,31 @@ public class WeaponScreen extends BackpackCanvasScreen {
         @Override
         public void renderWidget(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             boolean selected = preview == index;
-            BackpackUi.candidateRow(graphics, getX(), getY(), getWidth(), getHeight(), slot, index, selected);
+            int cellY = getY() - cardBounds.top();
             int padX = px(8);
             int padY = px(4);
-            float nameScale = getWidth() >= px(145) ? 1.25f : 1f;
+            float nameScale = listWidth >= px(145) ? 1.25f : 1f;
             int nameHeight = lineHeight(nameScale);
-            int captionY = getY() + getHeight() - padY - nameHeight;
+            int captionY = cellY + rowHeight - padY - nameHeight;
             int nameWidth = getWidth() - 2 * padX;
             int badgeWidth = index == equippedIndex ? Math.min(nameWidth / 2, textWidth(EQUIPPED_LABEL, 1f)) : 0;
+            // Leave breathing room around the equipped check, even beside a truncated name.
+            if (badgeWidth > 0) nameWidth -= badgeWidth + padX + (nameHeight + padY) / 2 + 5;
+            int nameEnd = getX() + padX + Math.min(textWidth(getMessage(), nameScale), nameWidth);
+            BackpackUi.equipmentFace(graphics, this, slot, index, selected, true, captionY, nameEnd);
             int artWidthPercent = slot.isGunSlot() ? 58 : 48;
-            BackpackEquipmentRenderer.renderCardIcon(graphics, candidates.get(index), getX(), getY(),
-                    getWidth(), getHeight(), artWidthPercent, nameHeight + padY);
+            // Keep the artwork at its original size and center it in the space above the name.
+            int artCenter = (getY() + captionY) / 2;
+            int artHeight = BackpackUi.WEAPON_ART_CELL_HEIGHT;
+            int artX = getX() + (getWidth() - listWidth) / 2;
+            BackpackEquipmentRenderer.renderCardIcon(graphics, candidates.get(index), artX, artCenter - artHeight / 2,
+                    listWidth, artHeight, artWidthPercent, nameHeight + padY);
             if (badgeWidth > 0) {
-                nameWidth -= badgeWidth + padX;
                 int badgeY = captionY + nameHeight - lineHeight(1f);
-                BackpackUi.text(graphics, EQUIPPED_LABEL, getX() + getWidth() - padX - badgeWidth,
-                        badgeY, badgeWidth, 1f, BackpackUi.JOINED_MINT);
+                int badgeX = getX() + getWidth() - padX - badgeWidth;
+                BackpackUi.checkedLabel(graphics, EQUIPPED_LABEL, badgeX - 9, badgeY, badgeWidth + 9);
             }
-            BackpackUi.text(graphics, getMessage(), getX() + padX, captionY, nameWidth, nameScale, BackpackUi.INK);
+            BackpackUi.itemName(graphics, getMessage(), getX() + padX, captionY, nameWidth, nameScale, selected);
         }
     }
 
@@ -288,6 +287,11 @@ public class WeaponScreen extends BackpackCanvasScreen {
         String nbt = stack.hasTag() ? stack.getTag().toString() : "";
         ModNetworkChannel.sendToServer(new UpdateWeaponPacket(bagId, slot.key(), item, nbt));
         onClose();
+    }
+
+    @Override
+    public Screen getPreviousScreen() {
+        return parent;
     }
 
     @Override
@@ -308,31 +312,31 @@ public class WeaponScreen extends BackpackCanvasScreen {
     @Override
     protected void renderCanvas(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         advanceScroll(Util.getMillis());
+        if (!candidates.isEmpty()) drawPreview(graphics);
         BackpackUi.title(graphics, margin, titleY, canvasWidth - margin * 2, title);
         int headingY = listY - lineHeight(1f) - px(7);
-        int right = margin + listWidth;
-        int headingWidth = listWidth;
+        int right = cardBounds.right();
+        int headingWidth = right - margin;
         if (!candidates.isEmpty()) {
             Component count = Component.translatable("screen.codpattern.weapon.count", candidates.size());
             int countWidth = Math.min(listWidth / 2, textWidth(count, 1f));
             headingWidth -= countWidth + px(6);
-            BackpackUi.text(graphics, count, right - countWidth, headingY, countWidth, 1f, BackpackUi.MUTED);
-            drawPreview(graphics);
+            BackpackUi.text(graphics, count, right - countWidth, headingY, countWidth, 1f, BackpackUi.INFO);
         } else {
             BackpackUi.text(graphics, Component.translatable("screen.codpattern.weapon.empty"),
                     margin + px(4), listY + px(6), listWidth - px(6), 1f, BackpackUi.MUTED);
         }
         BackpackUi.text(graphics, categoryName(category), margin, headingY, headingWidth, 1f, BackpackUi.INK);
         int ruleY = headingY + lineHeight(1f) + px(4);
-        graphics.fill(margin, ruleY, right, ruleY + 1, CATALOG_RULE);
+        BackpackUi.headingRule(graphics, margin, ruleY, right - margin);
         int max = maxScroll();
         if (max > 0) {
             int track = listBottom - listY;
             int thumb = Math.max(px(5), (int) Math.round((double) track * track / (max + track)));
             int top = listY + (int) Math.round((track - thumb) * scrollPosition / max);
             int scrollX = right + LOADOUT_CARD_GAP;
-            graphics.fill(scrollX, listY, scrollX + LOADOUT_CARD_GAP, listBottom, CATALOG_RULE);
-            graphics.fill(scrollX, top, scrollX + LOADOUT_CARD_GAP, top + thumb, SOFT_ACCENT);
+            graphics.fill(scrollX, listY, scrollX + 1, listBottom, CATALOG_RULE);
+            graphics.fill(scrollX, top, scrollX + 1, top + thumb, BackpackUi.INFO);
         }
         if (!rows.isEmpty()) {
             int hoverY = mouseY >= listY && mouseY < listBottom ? mouseY : -1;
@@ -368,7 +372,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
 
     @Override
     protected boolean canvasMouseScrolled(double x, double y, double delta) {
-        int right = margin + listWidth + 2 * LOADOUT_CARD_GAP;
+        int right = cardBounds.right() + 2 * LOADOUT_CARD_GAP;
         if (x >= margin && x <= right && y >= listY && y < listBottom && maxScroll() > 0 && delta != 0) {
             double target = Mth.clamp(scrollTarget - delta * rowStep(), 0, maxScroll());
             if (target != scrollTarget) {

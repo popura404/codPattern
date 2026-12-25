@@ -1,12 +1,15 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
+import com.cdp.codpattern.app.backpack.service.KitFilter;
 import com.cdp.codpattern.app.tdm.service.WarmupMovementLockService;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 final class CodTdmRoundLifecycleCoordinator {
     private final CodTdmRoundLifecyclePort port;
@@ -60,20 +63,18 @@ final class CodTdmRoundLifecycleCoordinator {
     }
 
     void giveAllPlayersKits() {
-        port.getJoinedPlayers().forEach(player -> {
-            if (phaseStartRespawningPlayers.contains(player.getUUID())) {
-                return;
-            }
-            port.givePlayerKits(player);
-        });
+        distribute(port::givePlayerKits);
     }
 
     void giveAllPlayersKitsSilently() {
-        port.getJoinedPlayers().forEach(player -> {
-            if (phaseStartRespawningPlayers.contains(player.getUUID())) {
-                return;
+        distribute(port::givePlayerKitsSilently);
+    }
+
+    private void distribute(Consumer<ServerPlayer> give) {
+        KitFilter.inBatch(() -> {
+            for (var player : port.getJoinedPlayers()) {
+                if (!phaseStartRespawningPlayers.contains(player.getUUID())) give.accept(player);
             }
-            port.givePlayerKitsSilently(player);
         });
     }
 

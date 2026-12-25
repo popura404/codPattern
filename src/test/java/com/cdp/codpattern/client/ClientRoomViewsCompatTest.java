@@ -6,6 +6,7 @@ import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.app.match.model.RoomViewFrame;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
+import com.cdp.codpattern.app.tdm.model.TdmScoreGoal;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomStateEvaluator;
 import com.cdp.codpattern.client.gui.screen.match.ModeRoomUiState;
 import com.cdp.codpattern.network.match.DeathCamPacket;
@@ -16,12 +17,14 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.Map;
 import java.util.List;
 
 public final class ClientRoomViewsCompatTest {
     public static void main(String[] args) {
+        ClientRosterCompatTest.main(args);
         checkRoomTransfers();
         checkNativeRefitPhases();
         UUID viewer = UUID.randomUUID();
@@ -235,9 +238,49 @@ public final class ClientRoomViewsCompatTest {
                                 && actions.equals(wire.readMap(buf -> buf.readEnum(ModeCapability.class), FriendlyByteBuf::readBoolean)),
                         "minimap broke previous phase reader");
                 require(area.equals(MinimapArea.read(wire)) && !wire.isReadable(), "phase lost minimap bounds");
+                checkScoreAndMinimapWire(wire, frame, actions, area);
             }
         } finally {
             wire.release();
+        }
+    }
+
+    private static void checkScoreAndMinimapWire(FriendlyByteBuf wire, RoomViewFrame frame,
+                                                  Map<ModeCapability, Boolean> actions, MinimapArea area) {
+        // Two empty winner strings and a one-byte dimension length can mimic a legacy map-only tail.
+        int collision = area.dimension().toString().getBytes(StandardCharsets.UTF_8).length + 3;
+        for (int limit : List.of(0, 120, 128, collision)) {
+            wire.clear();
+            wire.writeUtf("PLAYING").writeInt(41);
+            wire.writeNullable(frame, (buf, value) -> value.write(buf));
+            wire.writeMap(actions, FriendlyByteBuf::writeEnum, FriendlyByteBuf::writeBoolean);
+            wire.writeVarInt(limit);
+            wire.writeUtf("").writeUtf("");
+            area.write(wire);
+            var packet = GamePhasePacket.decode(wire);
+            var view = packet.roomView();
+            require(!wire.isReadable() && frame.equals(packet.frame()) && area.equals(packet.minimap())
+                            && packet.forcedWinnerTeam().isEmpty() && view != null
+                            && TdmScoreGoal.limit(view) == (limit == 0 ? TdmScoreGoal.DEFAULT_LIMIT : limit),
+                    "combined phase lost its map or score target at limit " + limit);
+
+            wire.clear();
+            packet.encode(wire);
+            require("PLAYING".equals(wire.readUtf()) && wire.readInt() == 41
+                            && frame.equals(wire.readNullable(RoomViewFrame::read))
+                            && actions.equals(wire.readMap(buf -> buf.readEnum(ModeCapability.class), FriendlyByteBuf::readBoolean)),
+                    "combined phase changed its original controls");
+            // Zero may be omitted entirely when encoding the legacy map-only form.
+            if (limit != 0 || wire.getUnsignedByte(wire.readerIndex()) == 0) {
+                require(wire.readVarInt() == limit && wire.readUtf(16).isEmpty() && wire.readUtf().isEmpty(),
+                        "legacy score reader would consume part of the minimap");
+            }
+            require(area.equals(MinimapArea.read(wire)) && !wire.isReadable(), "combined phase changed map bounds");
+            wire.readerIndex(0);
+            var result = GamePhasePacket.decode(wire);
+            require(!wire.isReadable() && frame.equals(result.frame()) && area.equals(result.minimap())
+                            && result.forcedWinnerTeam().isEmpty() && view.equals(result.roomView()),
+                    "combined phase failed round-trip at limit " + limit);
         }
     }
 
@@ -264,6 +307,40 @@ public final class ClientRoomViewsCompatTest {
             require(wire.readableBytes() == 5 && actions.equals(wire.readMap(
                     buf -> buf.readEnum(ModeCapability.class), FriendlyByteBuf::readBoolean)) && !wire.isReadable(),
                     "compact action hints preserve both enabled and disabled values");
+            require(TdmScoreGoal.limit(current.roomView()) == 75, "older servers retain the default score target");
+            wire.clear();
+            current.encode(wire);
+            wire.writeVarInt(120);
+            var withGoal = GamePhasePacket.decode(wire);
+            require(!wire.isReadable() && TdmScoreGoal.limit(withGoal.roomView()) == 120 && withGoal.forcedWinnerTeam().isEmpty(),
+                    "a custom target travels with the phase");
+            wire.clear();
+            withGoal.encode(wire);
+            var view = GamePhasePacket.decode(wire).roomView();
+            require(!wire.isReadable() && view.actionAvailability(ModeCapability.READY_STATE).orElse(false)
+                    && TdmScoreGoal.limit(view) == 120, "score target preserves room controls on round-trip");
+            require(TdmScoreGoal.progress(30, 120) == 0.25f && TdmScoreGoal.progress(60, 120) == 0.5f
+                    && TdmScoreGoal.progress(-1, 120) == 0 && TdmScoreGoal.progress(121, 120) == 1,
+                    "each score uses the full target and stays inside its own track");
+
+            require(new GamePhasePacket(view, 120, "kortac").forcedWinnerTeam().isEmpty(),
+                    "an award cannot leak into a non-settlement phase");
+            for (String team : List.of("kortac", "specgru", "third_very_long_team", "TIE")) {
+                wire.clear();
+                wire.writeUtf("ENDED").writeInt(250);
+                wire.writeNullable(frame, (buf, value) -> value.write(buf));
+                wire.writeMap(actions, FriendlyByteBuf::writeEnum, FriendlyByteBuf::writeBoolean);
+                wire.writeVarInt(120);
+                if (team.length() > 16) wire.writeUtf("");
+                wire.writeUtf(team);
+                var ended = GamePhasePacket.decode(wire);
+                require(!wire.isReadable() && team.equals(ended.forcedWinnerTeam()), "awarded team decoded");
+                wire.clear();
+                ended.encode(wire);
+                var result = GamePhasePacket.decode(wire);
+                require(!wire.isReadable() && frame.equals(result.frame()) && team.equals(result.forcedWinnerTeam())
+                        && TdmScoreGoal.limit(result.roomView()) == 120, "award survives phase packet round-trip");
+            }
         } finally {
             wire.release();
         }

@@ -113,14 +113,8 @@ public class CodTdmMapData {
                 .isGlobal(false) // 保存到世界文件夹
                 .build();
 
-        event.registerMapData(MapData.class, new com.cdp.codpattern.config.storage.MapStorageRegistration(
-                BuiltInGameModes.FRONTLINE, "codpattern", "builtin/frontline",
-                java.util.List.of("frontline", "cdptdm"), json -> {
-                    saveHolder.decodeFromJson(json);
-                    if (json.has("gameType") && !java.util.List.of("frontline", "cdptdm").contains(json.get("gameType").getAsString())) {
-                        throw new IllegalArgumentException("Wrong map mode");
-                    }
-                }, null), saveHolder);
+        event.registerMapData(MapData.class, CodTdmMapDefinition.registration(
+                BuiltInGameModes.FRONTLINE, BuiltInGameModes.LEGACY_CDP_TDM, saveHolder), saveHolder);
     }
 
     /**
@@ -149,8 +143,10 @@ public class CodTdmMapData {
      * 保存所有地图
      */
     private static void saveAllMaps(FPSMDataManager manager) {
-        FpsMatchMapRegistry.listMaps(BuiltInGameModes.FRONTLINE)
-                .forEach(map -> PERSISTENCE_PROVIDER.save(map, manager));
+        String mode = BuiltInGameModes.FRONTLINE;
+        for (var map : java.util.List.copyOf(FpsMatchMapRegistry.listMaps(mode))) {
+            manager.saveMapInBatch(mode, map.mapName, () -> PERSISTENCE_PROVIDER.save(map, manager));
+        }
     }
 
     /**

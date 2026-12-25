@@ -13,6 +13,14 @@ public final class RoomSummarySnapshots {
     private RoomSummarySnapshots() {
     }
 
+    /**
+     * Optional fast path for viewer-independent ports. Equal keys for a room must imply
+     * equal snapshots. Never retain mutable port state in a key.
+     */
+    public interface Keyed extends ModeRoomSummaryPort {
+        Object summaryKey();
+    }
+
     public static RoomSummarySnapshot fromSummaryPort(ModeRoomSummaryPort summaryPort) {
         if (summaryPort instanceof ModeRoomReadPort readPort) {
             return fromReadPort(readPort);

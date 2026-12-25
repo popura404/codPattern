@@ -1,5 +1,6 @@
 package com.phasetranscrystal.fpsmatch.core.data.save;
 
+import com.cdp.codpattern.config.storage.StorageFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
@@ -7,10 +8,12 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
-import java.io.Reader;
+import java.nio.charset.Charset;
+import java.nio.charset.MalformedInputException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -45,27 +48,43 @@ public interface ISavePort<T> {
         if (!file.exists() || !file.isFile()) {
             return null;
         }
-        try (FileReader reader = new FileReader(file)) {
-            JsonElement element = new Gson().fromJson((Reader) reader, JsonElement.class);
-            return decodeFromJson(element);
+        try {
+            return readFile(file.toPath());
         } catch (Exception ignored) {
             return null;
         }
     }
 
+    private T readFile(Path file) throws IOException {
+        StorageFiles.checkPath(file);
+        String contents;
+        try {
+            contents = Files.readString(file);
+        } catch (MalformedInputException legacy) {
+            // Before UTF-8 saves this port wrote with the JVM's default charset.
+            contents = Files.readString(file, Charset.defaultCharset());
+        }
+        JsonElement json = new Gson().fromJson(contents, JsonElement.class);
+        if (json == null || json.isJsonNull()) throw new IOException("Empty save file " + file);
+        return decodeFromJson(json);
+    }
+
+    private Path destination(File directory, String fileName) {
+        Path root = directory.toPath().toAbsolutePath().normalize();
+        Path file = root.resolve(fileName + "." + getFileType()).normalize();
+        if (!root.equals(file.getParent())) throw new IllegalArgumentException("Unsafe save filename " + fileName);
+        return file;
+    }
+
     default boolean createNewDataFile(File directory, String fileName, T initialData) throws IOException {
-        if (!directory.exists() && !directory.mkdirs()) {
+        Path file = destination(directory, fileName);
+        if (Files.exists(file)) return false;
+        try {
+            StorageFiles.create(file, new GsonBuilder().setPrettyPrinting().create().toJson(encodeToJson(initialData)));
+            return true;
+        } catch (FileAlreadyExistsException exists) {
             return false;
         }
-        File file = new File(directory, fileName + "." + getFileType());
-        if (file.exists() || !file.createNewFile()) {
-            return false;
-        }
-        Gson gson = new GsonBuilder().setPrettyPrinting().create();
-        try (FileWriter writer = new FileWriter(file)) {
-            writer.write(gson.toJson(encodeToJson(initialData)));
-        }
-        return true;
     }
 
     default Consumer<File> getReader() {
@@ -81,10 +100,8 @@ public interface ISavePort<T> {
                 if (!file.isFile() || !file.getName().endsWith("." + getFileType())) {
                     continue;
                 }
-                try (FileReader reader = new FileReader(file)) {
-                    JsonElement element = new Gson().fromJson((Reader) reader, JsonElement.class);
-                    T data = decodeFromJson(element);
-                    readHandler().accept(data);
+                try {
+                    readHandler().accept(readFile(file.toPath()));
                 } catch (Exception ignored) {
                 }
             }
@@ -93,31 +110,17 @@ public interface ISavePort<T> {
 
     default Consumer<File> getWriter(T data, String fileName, boolean overwrite) {
         return directory -> {
-            if (!directory.exists() && !directory.mkdirs()) {
-                throw new RuntimeException("Failed to create save directory " + directory);
-            }
-            if (!directory.isDirectory()) {
-                throw new RuntimeException(directory + " is not a directory");
-            }
-            File file = new File(directory, fileName + "." + getFileType());
+            Path file = destination(directory, fileName);
             try {
-                if (!file.exists() && !file.createNewFile()) {
-                    throw new RuntimeException("Failed to create save file " + file);
+                boolean create = Files.notExists(file);
+                T merged = data;
+                if (!create) {
+                    T oldData = readFile(file);
+                    if (!overwrite) merged = mergeHandler(oldData, data);
                 }
-                Object merged = data;
-                if (!overwrite && file.length() > 0L) {
-                    try (FileReader reader = new FileReader(file)) {
-                        JsonElement element = new Gson().fromJson((Reader) reader, JsonElement.class);
-                        if (element != null) {
-                            T oldData = decodeFromJson(element);
-                            merged = mergeHandler(oldData, data);
-                        }
-                    }
-                }
-                Gson gson = new GsonBuilder().setPrettyPrinting().create();
-                try (FileWriter writer = new FileWriter(file)) {
-                    writer.write(gson.toJson(encodeToJson((T) merged)));
-                }
+                String json = new GsonBuilder().setPrettyPrinting().create().toJson(encodeToJson(merged));
+                if (create) StorageFiles.create(file, json);
+                else StorageFiles.write(file, json);
             } catch (Exception e) {
                 throw new RuntimeException("Failed to write save file " + file, e);
             }

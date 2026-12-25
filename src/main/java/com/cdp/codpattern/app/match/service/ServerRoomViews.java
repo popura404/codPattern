@@ -93,7 +93,7 @@ public final class ServerRoomViews {
         RoomId room = producingRoom;
         if (room == null || !room.mapName().equals(key)) {
             if (!FPSMCore.initialized()) return null;
-            var candidates = FPSMCore.getInstance().registeredMaps().stream().filter(map -> key.equals(map.getMapName()))
+            var candidates = com.cdp.codpattern.compat.fpsmatch.map.FpsMatchMapRegistry.namedMaps(key)
                     .map(RoomTerminationService::id).limit(2).toList();
             if (candidates.size() != 1) return null;
             room = candidates.get(0);

@@ -3,8 +3,10 @@ package com.phasetranscrystal.fpsmatch.core;
 import com.cdp.codpattern.compat.fpsmatch.FpsMatchCoreGateway;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.runtime.player.PlayerStateRuleService;
 import com.cdp.codpattern.app.match.port.ModeRoomLifecyclePort;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.mojang.datafixers.util.Function3;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.save.FPSMDataManager;
@@ -23,7 +25,6 @@ import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.server.ServerLifecycleHooks;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,8 +40,14 @@ public class FPSMCore {
     private final Map<String, List<BaseMap>> games = new LinkedHashMap<>();
     private final Map<String, Function3<ServerLevel, String, AreaData, BaseMap>> registry = new LinkedHashMap<>();
     private final FPSMDataManager fpsmDataManager;
+    private final RoomMembershipIndex index = new RoomMembershipIndex();
+    private final MinecraftServer server;
+    private final PlayerStateRuleService rules = new PlayerStateRuleService(this);
+
+    public PlayerStateRuleService playerStateRules() { return rules; }
 
     private FPSMCore(MinecraftServer server) {
+        this.server = server;
         this.fpsmDataManager = new FPSMDataManager(server);
     }
 
@@ -59,7 +66,7 @@ public class FPSMCore {
         if (map == null) {
             return false;
         }
-        return isRegistered(map.getGameType(), map.getMapName());
+        return index.registered(map);
     }
 
     public boolean isRegistered(String type) {
@@ -67,56 +74,40 @@ public class FPSMCore {
     }
 
     public boolean isRegistered(String type, String name) {
-        return registry.containsKey(type)
-                && games.containsKey(type)
-                && getMapNamesWithType(type).contains(name);
+        return index.find(type, name) != null;
+    }
+
+    public static void membershipChanged(BaseMap map, UUID player) {
+        if (INSTANCE != null) {
+            INSTANCE.index.changed(map, player);
+            INSTANCE.rules.forget(map, player);
+            if (INSTANCE.isRegistered(map)) CodTdmRoomManager.getInstance().markRoomListDirty();
+        }
     }
 
     public Optional<BaseMap> getMapByPlayer(Player player) {
-        for (List<BaseMap> maps : games.values()) {
-            for (BaseMap map : maps) {
-                if (map.checkGameHasPlayer(player)) {
-                    return Optional.of(map);
-                }
-            }
-        }
-        return Optional.empty();
+        return lookup(player, false);
     }
 
     public Optional<BaseMap> getMapByPlayer(UUID playerId) {
-        for (List<BaseMap> maps : games.values()) {
-            for (BaseMap map : maps) {
-                if (map.checkGameHasPlayer(playerId)) {
-                    return Optional.of(map);
-                }
-            }
-        }
-        return Optional.empty();
+        return Optional.ofNullable(index.find(playerId, null, false));
     }
 
     public Optional<BaseMap> getMapByPlayerWithSpec(Player player) {
-        for (List<BaseMap> maps : games.values()) {
-            for (BaseMap map : maps) {
-                if (map.checkGameHasPlayer(player) || map.checkSpecHasPlayer(player)) {
-                    return Optional.of(map);
-                }
-            }
-        }
-        return Optional.empty();
+        return lookup(player, true);
+    }
+
+    private Optional<BaseMap> lookup(Player player, boolean includeSpectators) {
+        if (player == null || player.getServer() != server) return Optional.empty();
+        return Optional.ofNullable(index.find(player.getUUID(), player, includeSpectators));
     }
 
     public record RegisteredRoom(RoomId id, BaseMap map) { }
 
     /** Finds roster ownership from registration keys and FPSMatch teams even when a mode cannot build its handle. */
     public Optional<RegisteredRoom> registeredRoomOf(Player player) {
-        for (var group : games.entrySet()) {
-            for (var map : group.getValue()) {
-                if (map.hasRegisteredMember(player)) {
-                    return Optional.of(new RegisteredRoom(RoomId.of(group.getKey(), map.mapName), map));
-                }
-            }
-        }
-        return Optional.empty();
+        if (player == null || player.getServer() != server) return Optional.empty();
+        return Optional.ofNullable(index.owner(player.getUUID()));
     }
 
     /** Low-level admission must never detach a player from another registered room. */
@@ -126,7 +117,8 @@ public class FPSMCore {
     }
 
     public void registerMap(String type, BaseMap map) {
-        if (!registry.containsKey(type) || map == null || isRegistered(type, map.getMapName())) {
+        if (!registry.containsKey(type) || map == null || map.getServerLevel().getServer() != server
+                || isRegistered(type, map.getMapName())) {
             return;
         }
         try { java.util.Objects.requireNonNull(map.forceEndHandler(), "forceEndHandler"); }
@@ -136,6 +128,8 @@ public class FPSMCore {
         com.cdp.codpattern.app.match.editor.ModeEndTeleportSupport.requireHandle(type,
                 map instanceof com.cdp.codpattern.app.match.ModeRoomBackedMap backed ? backed.roomHandle() : null);
         games.computeIfAbsent(type, key -> new ArrayList<>()).add(map);
+        index.rebuild(games);
+        CodTdmRoomManager.getInstance().markRoomListDirty();
     }
 
     public boolean unregisterMap(BaseMap map) {
@@ -143,16 +137,15 @@ public class FPSMCore {
             return false;
         }
         List<BaseMap> maps = games.get(map.getGameType());
-        return maps != null && maps.remove(map);
+        if (maps == null || !maps.removeIf(stored -> stored == map)) return false;
+        rules.retired(map);
+        index.rebuild(games);
+        CodTdmRoomManager.getInstance().markRoomListDirty();
+        return true;
     }
 
     public Optional<BaseMap> getMapByTypeWithName(String type, String name) {
-        if (!checkGameType(type)) {
-            return Optional.empty();
-        }
-        return games.getOrDefault(type, List.of()).stream()
-                .filter(map -> map.getMapName().equals(name))
-                .findFirst();
+        return Optional.ofNullable(index.find(type, name));
     }
 
     public Optional<BaseMap> getMapByName(String name) {
@@ -213,11 +206,13 @@ public class FPSMCore {
 
     public void onServerTick() {
         // A cleanup callback can unregister a map while the remaining rooms are still due.
-        for (BaseMap map : registeredMaps()) map.mapTick();
+        for (BaseMap map : registeredMaps()) if (index.registered(map)) map.mapTick();
     }
 
+    public boolean needsViewerScan(BaseMap map) { return index.needsViewerScan(map); }
+
     public List<BaseMap> registeredMaps() {
-        return games.values().stream().flatMap(List::stream).toList();
+        return index.ordered();
     }
 
     public static void checkAndLeaveTeam(ServerPlayer player) {
@@ -232,6 +227,7 @@ public class FPSMCore {
             return;
         }
         getInstance().getMapByPlayerWithSpec(player).ifPresent(map -> {
+            INSTANCE.rules.forget(map, player.getUUID());
             var lifecycle = lifecyclePort(map);
             if (lifecycle.isPresent()) {
                 var port = lifecycle.get();
@@ -261,7 +257,7 @@ public class FPSMCore {
     }
 
     public MinecraftServer getServer() {
-        return ServerLifecycleHooks.getCurrentServer();
+        return server;
     }
 
     public Optional<ServerPlayer> getPlayerByUUID(UUID uuid) {
@@ -297,13 +293,23 @@ public class FPSMCore {
 
     @SubscribeEvent
     public static void onServerStoppingEvent(ServerStoppingEvent event) {
-        if (!initialized()) {
-            return;
+        FPSMCore core = INSTANCE;
+        try {
+            if (core == null) return;
+            var report = core.fpsmDataManager.saveAll();
+            if (!report.failures().isEmpty()) {
+                com.mojang.logging.LogUtils.getLogger().error("Server stopped with {} failed saves. "
+                        + "Check the paths above before editing affected maps.", report.failures().size());
+            }
+        } finally {
+            if (core != null) {
+                core.rules.close();
+                core.index.clear();
+                core.games.clear();
+                core.registry.clear();
+                INSTANCE = null;
+            }
+            com.cdp.codpattern.config.storage.ServerMapStorage.close(event.getServer());
         }
-        INSTANCE.fpsmDataManager.saveData();
-        INSTANCE.games.clear();
-        INSTANCE.registry.clear();
-        INSTANCE = null;
-        com.cdp.codpattern.config.storage.ServerMapStorage.close(event.getServer());
     }
 }

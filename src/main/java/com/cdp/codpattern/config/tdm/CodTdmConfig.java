@@ -1,6 +1,7 @@
 package com.cdp.codpattern.config.tdm;
 
 import com.cdp.codpattern.app.match.runtime.MatchOpeningTiming;
+import com.cdp.codpattern.app.tdm.model.TdmScoreGoal;
 import com.cdp.codpattern.config.path.ConfigPath;
 import com.cdp.codpattern.config.storage.StorageFiles;
 import com.google.gson.Gson;
@@ -21,13 +22,15 @@ import java.nio.file.Path;
 public class CodTdmConfig {
     public static final int DEFAULT_MARKER_FOCUS_REQUIRED_TICKS = 8;
     private static final Logger LOGGER = LoggerFactory.getLogger(CodTdmConfig.class);
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Gson GSON = new GsonBuilder().serializeNulls().setPrettyPrinting().create();
     private static CodTdmConfig INSTANCE = new CodTdmConfig();
+    private static Path loadedPath;
+    private static boolean pendingWrite;
 
     // 游戏配置参数
     private int rulesVersion = 1;
     private int timeLimitSeconds = 420; // 7分钟
-    private int scoreLimit = 75; // 75击杀获胜
+    private int scoreLimit = TdmScoreGoal.DEFAULT_LIMIT;
     private int invincibilityTicks = 30; // 1.5秒无敌
     private int respawnDelayTicks = 40; // 2秒复活延迟
     private int warmupTimeTicks = MatchOpeningTiming.afterTeleportTicks();
@@ -195,69 +198,88 @@ public class CodTdmConfig {
         this.markerVisibleGraceTicks = value;
     }
 
-    /**
-     * 加载配置文件
-     */
-    public static void load(MinecraftServer server) {
+    public static void clear() {
         INSTANCE = new CodTdmConfig();
-        if (com.cdp.codpattern.config.storage.ServerMapStorage.get(server).migration().commonRulesPending()) {
+        loadedPath = null;
+        pendingWrite = false;
+    }
+
+    public static boolean pendingWrite() {
+        return pendingWrite;
+    }
+
+    public static void load(MinecraftServer server) {
+        var storage = com.cdp.codpattern.config.storage.ServerMapStorage.get(server);
+        if (storage.migration().commonRulesPending()) {
+            clear();
             LOGGER.warn("Legacy common rules detected; use /cdp map migrate check before starting matches");
             return;
         }
+        storage.requireAvailable("frontline");
+        Path file = ConfigPath.SERVER_TDM_CONFIG.getPath(server).resolve("config.json");
         try {
-            Path configDir = ConfigPath.SERVER_TDM_CONFIG.getPath(server);
-            Path configFile = configDir.resolve("config.json");
-
-            // 创建目录
-            if (!Files.exists(configDir)) {
-                Files.createDirectories(configDir);
-            }
-
-            // 读取配置
-            if (Files.exists(configFile)) {
-                JsonObject json = GSON.fromJson(Files.readString(configFile), JsonObject.class);
-                CodTdmConfig loaded = GSON.fromJson(json, CodTdmConfig.class);
-                INSTANCE = loaded == null ? new CodTdmConfig() : loaded;
-                if (json != null && !json.has("rulesVersion")) {
-                    // Older saves always wrote the former default. Stamp once so owners can select 20 again.
-                    if (INSTANCE.markerFocusRequiredTicks == 20) {
-                        INSTANCE.markerFocusRequiredTicks = DEFAULT_MARKER_FOCUS_REQUIRED_TICKS;
-                        json.addProperty("markerFocusRequiredTicks", INSTANCE.markerFocusRequiredTicks);
-                    }
-                    json.addProperty("rulesVersion", INSTANCE.rulesVersion);
-                    StorageFiles.write(configFile, GSON.toJson(json));
-                }
-                LOGGER.info("TDM配置已加载: {}", configFile);
-            } else {
-                // 首次创建默认配置
-                save(server);
-                LOGGER.info("TDM配置文件不存在，已创建默认配置: {}", configFile);
-            }
+            loadFile(file);
+            LOGGER.info("TDM配置已加载: {}", file);
         } catch (IOException e) {
-            LOGGER.error("加载TDM配置失败", e);
+            LOGGER.error("TDM配置{}失败: {}", pendingWrite ? "写入" : "加载", file, e);
         }
     }
 
-    /**
-     * 保存配置文件
-     */
+    private static JsonObject read(Path file) throws IOException {
+        StorageFiles.checkPath(file);
+        JsonObject json = GSON.fromJson(Files.readString(file), JsonObject.class);
+        if (json == null) throw new IOException("Empty TDM rules " + file);
+        return json;
+    }
+
+    static void loadFile(Path file) throws IOException {
+        clear();
+        StorageFiles.checkPath(file);
+        if (Files.notExists(file)) {
+            loadedPath = file;
+            pendingWrite = true;
+            StorageFiles.create(file, GSON.toJson(INSTANCE));
+            pendingWrite = false;
+            return;
+        }
+        JsonObject json = read(file);
+        INSTANCE = GSON.fromJson(json, CodTdmConfig.class);
+        loadedPath = file;
+        if (!json.has("rulesVersion")) {
+            // Older saves always wrote the former default. Stamp once so owners can select 20 again.
+            if (INSTANCE.markerFocusRequiredTicks == 20) {
+                INSTANCE.markerFocusRequiredTicks = DEFAULT_MARKER_FOCUS_REQUIRED_TICKS;
+                json.addProperty("markerFocusRequiredTicks", INSTANCE.markerFocusRequiredTicks);
+            }
+            json.addProperty("rulesVersion", INSTANCE.rulesVersion);
+            pendingWrite = true;
+            StorageFiles.write(file, GSON.toJson(json));
+            pendingWrite = false;
+        }
+    }
+
     public static void save(MinecraftServer server) {
         com.cdp.codpattern.config.storage.ServerMapStorage.get(server).requireAvailable("frontline");
+        Path file = ConfigPath.SERVER_TDM_CONFIG.getPath(server).resolve("config.json");
         try {
-            Path configDir = ConfigPath.SERVER_TDM_CONFIG.getPath(server);
-            Path configFile = configDir.resolve("config.json");
-
-            // 创建目录
-            if (!Files.exists(configDir)) {
-                Files.createDirectories(configDir);
-            }
-
-            // 写入配置
-            String json = GSON.toJson(INSTANCE);
-            Files.writeString(configFile, json);
-            LOGGER.info("TDM配置已保存: {}", configFile);
-        } catch (IOException e) {
-            LOGGER.error("保存TDM配置失败", e);
+            saveFile(file);
+            LOGGER.info("TDM配置已保存: {}", file);
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalStateException("保存TDM配置失败: " + file, e);
         }
+    }
+
+    static void saveFile(Path file) throws IOException {
+        if (!file.equals(loadedPath)) throw new IllegalStateException("TDM rules were not loaded from " + file);
+        pendingWrite = true;
+        if (Files.notExists(file)) {
+            StorageFiles.create(file, GSON.toJson(INSTANCE));
+        } else {
+            JsonObject json = read(file);
+            GSON.fromJson(json, CodTdmConfig.class);
+            GSON.toJsonTree(INSTANCE).getAsJsonObject().entrySet().forEach(e -> json.add(e.getKey(), e.getValue()));
+            StorageFiles.write(file, GSON.toJson(json));
+        }
+        pendingWrite = false;
     }
 }

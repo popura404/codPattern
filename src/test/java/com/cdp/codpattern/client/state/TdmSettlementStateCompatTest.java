@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.state;
 
+import com.cdp.codpattern.app.match.model.TeamDescriptor;
+import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.service.TdmSettlementTiming;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.verification.phase7.MainOnlyVerificationBootstrap;
@@ -11,6 +13,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class TdmSettlementStateCompatTest {
@@ -36,7 +39,93 @@ public final class TdmSettlementStateCompatTest {
         TdmSettlementState rejoined = new TdmSettlementState(75, 67, Map.of(), 120, start);
         check(6.5, rejoined.elapsedSeconds(start, false));
         verifyPacketLifecycle();
-        System.out.println("PASS TDM settlement clock and roster");
+        verifyForcedWinner();
+        verifyTeamStandings();
+        verifyCustomResults();
+        System.out.println("PASS TDM settlement clock, roster and winner");
+    }
+
+    private static void verifyTeamStandings() {
+        TeamDescriptor blue = new TeamDescriptor("blue", "team.blue", "team.b", 0xFF4566CC);
+        TeamDescriptor amber = new TeamDescriptor("amber", "team.amber", "team.a", 0xFFCC9933);
+        List<TeamDescriptor> registered = List.of(blue, amber, new TeamDescriptor("absent", "", "", 0));
+        TeamStandings standings = new TeamStandings(registered, Map.of("blue", 9, "amber", 4, "green", 9),
+                Set.of("amber", "empty", "spectator"));
+        if (!standings.teams().equals(List.of("blue", "amber", "empty", "green"))
+                || standings.descriptor("blue") != blue || standings.score("empty") != 0
+                || standings.lead("blue") != 0 || standings.lead("amber") >= 0 || standings.lead("spectator") != 0) {
+            throw new AssertionError("HUD ordering, missing teams or comparison against best opponent is wrong");
+        }
+        TeamStandings legacy = new TeamStandings(registered, Map.of("kortac", 9, "specgru", 4), Set.of());
+        if (!legacy.teams().equals(List.of("kortac", "specgru")) || legacy.lead("kortac") <= 0) {
+            throw new AssertionError("registered defaults must not replace the teams sent by an older server");
+        }
+        if (!new TeamStandings(registered, Map.of(), Set.of()).teams().isEmpty()) {
+            throw new AssertionError("empty room has phantom teams");
+        }
+    }
+
+    private static void verifyCustomResults() {
+        ClientMatchStateStore store = new ClientMatchStateStore();
+        PlayerInfo player = new PlayerInfo(UUID.randomUUID(), "Player", false, 10, 2, 5, true, false, 20);
+        store.updateTeamPlayers("frontline|custom", 1, Map.of("blue", List.of(player)));
+        store.updateScore(Map.of("blue", 4, "amber", 1, "green", 8), 0, 0, 500);
+        store.updatePhase("ENDED", 250);
+        TdmSettlementState result = store.settlement();
+        if (!"green".equals(result.winningTeam()) || !"blue".equals(result.teamOf(player.uuid()))
+                || result.standings().teams().size() != 3) throw new AssertionError("third team lost its win");
+        store.updatePhase("PLAYING", 400);
+        store.updatePhase("ENDED", 250, "amber");
+        if (!"amber".equals(store.settlement().winningTeam()) || store.settlement().standings().score("amber") != 1) {
+            throw new AssertionError("forced winner must not overwrite scores");
+        }
+        store.updatePhase("PLAYING", 400);
+        store.updatePhase("ENDED", 250, TeamRules.TIE);
+        if (!store.settlement().winningTeam().isEmpty()) throw new AssertionError("server draw ignored");
+        store.updatePhase("PLAYING", 400);
+        store.updateScore(Map.of("blue", 8, "amber", 1, "green", 8), 0, 0, 600);
+        store.updatePhase("ENDED", 250, "unknown");
+        if (!store.settlement().winningTeam().isEmpty()) throw new AssertionError("tie for first was not a draw");
+        if (result.standings().score("blue") != 4) throw new AssertionError("final scores mutated");
+        store.updatePhase("WAITING", 0);
+        store.setRoomContext("frontline|other");
+        if (!store.teamStandings().teams().isEmpty()) throw new AssertionError("previous room leaked into HUD");
+    }
+
+    private static void verifyForcedWinner() {
+        ClientMatchStateStore store = new ClientMatchStateStore();
+        store.setRoomContext("frontline|first");
+        store.updateScore(8, 19, 400);
+        store.updatePhase("ENDED", 250, "kortac");
+        TdmSettlementState result = store.settlement();
+        if (!"kortac".equals(result.winningTeam()) || result.kortacScore() != 8 || result.specgruScore() != 19) {
+            throw new AssertionError("awarding the trailing team must preserve both scores");
+        }
+        store.updateScore(0, 0, 0);
+        store.updatePhase("ENDED", 120);
+        if (store.settlement() != result || !"kortac".equals(result.winningTeam())) {
+            throw new AssertionError("duplicate phase lost the awarded win");
+        }
+
+        store.updatePhase("WAITING", 0);
+        store.updatePhase("ENDED", 250);
+        if (!store.settlement().winningTeam().isEmpty()) throw new AssertionError("new draw inherited winner");
+
+        store.setRoomContext("teamdeathmatch|second");
+        store.updateScore(7, 7, 200);
+        store.updatePhase("ENDED", 100, "specgru");
+        TdmSettlementState tied = store.settlement();
+        if (!"specgru".equals(tied.winningTeam()) || tied.kortacScore() != 7 || tied.specgruScore() != 7) {
+            throw new AssertionError("tied scores overrode the awarded win on rejoin");
+        }
+        store.setRoomContext("frontline|third");
+        store.updateScore(13, 12, 100);
+        store.updatePhase("ENDED", 250, "");
+        if (!"kortac".equals(store.settlement().winningTeam())) throw new AssertionError("room retained old winner");
+        store.updatePhase("PLAYING", 500);
+        store.updateScore(3, 4, 120);
+        store.updatePhase("ENDED", 250, "spectator");
+        if (!"specgru".equals(store.settlement().winningTeam())) throw new AssertionError("invalid winner accepted");
     }
 
     private static void verifyPacketLifecycle() {

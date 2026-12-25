@@ -21,10 +21,7 @@ public final class RoomFoodLockEventHandler {
                 || !(event.player instanceof ServerPlayer player)) {
             return;
         }
-        if (!RoomFoodLockService.isRoomPlayer(player)) {
-            return;
-        }
-        RoomFoodLockService.enforce(player);
+        RoomFoodLockService.tick(player);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

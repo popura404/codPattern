@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.service.RoomTransferRecord;
 import com.cdp.codpattern.app.match.runtime.RoomStartCoordinator;
 import com.cdp.codpattern.app.match.runtime.ModeEntityOwnershipRegistry;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
@@ -26,6 +27,8 @@ public final class RoomTerminationService {
     private final MinecraftServer server;
     private final RoomRecoveryStore store;
     private final RoomRecoveryStore.Data data;
+    // A removed entity cannot fire another leave event if the checkpoint fails.
+    private final Map<UUID, RoomRecoveryStore.EntityRecord> confirmedRemovals = new HashMap<>();
     private final ForceEndCoordinator coordinator = new ForceEndCoordinator();
     private final RoomStartCoordinator starts = new RoomStartCoordinator((room, generation) -> {
         thread();
@@ -46,8 +49,12 @@ public final class RoomTerminationService {
     private final Map<String, String> lastDiagnostic = new HashMap<>();
 
     private RoomTerminationService(MinecraftServer server) {
+        this(server, new RoomRecoveryStore(server.getWorldPath(LevelResource.ROOT).resolve("data/codpattern/room-recovery.json")));
+    }
+
+    RoomTerminationService(MinecraftServer server, RoomRecoveryStore store) {
         this.server = server;
-        store = new RoomRecoveryStore(server.getWorldPath(LevelResource.ROOT).resolve("data/codpattern/room-recovery.json"));
+        this.store = store;
         RoomRecoveryStore.Data loaded;
         try { loaded = store.read(); }
         catch (Exception failure) {
@@ -93,7 +100,18 @@ public final class RoomTerminationService {
     }
     private void save() throws Exception {
         if (loadFailure != null) throw new IllegalStateException(loadFailure);
-        store.write(data);
+        if (confirmedRemovals.isEmpty()) {
+            store.write(data);
+            return;
+        }
+        confirmedRemovals.forEach(data.entities::remove);
+        try {
+            store.write(data);
+            confirmedRemovals.clear();
+        } finally {
+            // Publish the deletion only on success. A later checkpoint retries the same evidence.
+            confirmedRemovals.forEach(data.entities::putIfAbsent);
+        }
     }
     private void checkpoint() {
         try { save(); }
@@ -177,7 +195,7 @@ public final class RoomTerminationService {
 
     public boolean ownsRecovery(UUID player) {
         var record = data.players.get(player);
-        return record != null && record.armed && record.recoveryPending;
+        return record != null && record.armed && record.recoveryPending && !record.recovered;
     }
     public boolean playerPending(UUID player) {
         var record = data.players.get(player);
@@ -187,6 +205,38 @@ public final class RoomTerminationService {
         return !com.cdp.codpattern.app.match.management.MapDeletionCoordinator.get(server).blocks(room)
                 && !com.cdp.codpattern.config.storage.ServerMapStorage.get(server).managementUnavailable(room.gameType())
                 && !blocked(room) && !playerPending(player);
+    }
+
+    /** A reconnect or scheduled respawn belongs to this live registration and attempt only. */
+    public boolean activeMember(BaseMap map, UUID player) {
+        thread();
+        var record = data.players.get(player);
+        RoomId room = id(map);
+        return map.getServerLevel().getServer() == server && record != null && record.armed
+                && !record.recovered && !record.recoveryPending && room.encode().equals(record.room)
+                && valid(room, record.generation) && resolve(room) == map;
+    }
+
+    /** Keep the slot until the departure has a durable owner. Retrying a failed write cannot re-arm another match. */
+    public boolean prepareOfflineDeparture(BaseMap map, UUID player) {
+        thread();
+        var record = data.players.get(player);
+        RoomId room = id(map);
+        if (map.getServerLevel().getServer() != server || resolve(room) != map || record == null
+                || !record.armed || record.recovered || !room.encode().equals(record.room)
+                || !valid(room, record.generation) || (record.recoveryPending && !record.offlineDeparture)) {
+            LogUtils.getLogger().warn("Cannot confirm disconnected member {} in {}", player, room);
+            return false;
+        }
+        record.recoveryPending = true;
+        record.offlineDeparture = true;
+        try {
+            save();
+            return true;
+        } catch (Exception failure) {
+            LogUtils.getLogger().error("Cannot save disconnected member {} in {}. Retaining seat for retry", player, room, failure);
+            return false;
+        }
     }
     public boolean executing(RoomId room) { return state(room).executing; }
 
@@ -259,7 +309,7 @@ public final class RoomTerminationService {
         thread();
         if (!canJoin(room, player.getUUID())) throw new IllegalStateException("Player or room recovery pending");
         var old = data.players.get(player.getUUID());
-        if (old != null && old.room.equals(room.encode()) && !old.recovered) return;
+        if (old != null && old.room.equals(room.encode()) && !old.recovered && valid(room, old.generation)) return;
         if (old != null && old.armed && !old.recovered) throw new IllegalStateException("Conflicting player ownership");
         var state = state(room);
         if (state.complete) {
@@ -323,11 +373,14 @@ public final class RoomTerminationService {
         if (!record.clearInventory) return;
         if (!player.getInventory().isEmpty()) throw new IllegalStateException("Round inventory was not cleared");
         try {
+            record.recordInventoryClear(player);
             PlayerRecoveryPersistence.save(player);
             record.completed.add("inventory");
+            record.failures.remove("inventory");
             save();
+            record.releaseInventoryReceipt(player);
         } catch (Exception failure) {
-            record.completed.remove("inventory");
+            record.failures.put("inventory", failure.toString());
             throw new IllegalStateException("Cannot acknowledge inventory cleanup", failure);
         }
     }
@@ -376,39 +429,96 @@ public final class RoomTerminationService {
         thread();
         if (entity instanceof net.minecraft.world.entity.player.Player)
             throw new IllegalArgumentException("Players require recovery records, not entity reclamation");
-        var state = state(room);
-        if (state.terminated) { entity.discard(); throw new IllegalStateException("Spawn for terminated match"); }
+        if (entity.getServer() != server || entity.isRemoved())
+            throw new IllegalArgumentException("Cannot register removed or foreign entity");
+        String key = room.encode();
+        UUID id = entity.getUUID();
+        var existing = data.rooms.get(key);
+        var state = existing == null ? new ForceEndCoordinator.State() : existing;
+        var previous = data.entities.get(id);
+        var tags = entity.getPersistentData();
+        if (state.terminated || confirmedRemovals.containsKey(id)
+                || tags.hasUUID("codpattern_match_generation")
+                && !state.generation.equals(tags.getUUID("codpattern_match_generation"))
+                || previous != null && (!previous.room().equals(key) || !previous.generation().equals(state.generation))) {
+            if (!entity.isAddedToWorld()) entity.discard();
+            throw new IllegalStateException("Spawn for terminated match or conflicting entity identity");
+        }
+        boolean active = state.active;
+        data.rooms.put(key, state);
         state.active = true; // Explicitly registered resources are work even in a waiting room.
-        data.entities.put(entity.getUUID(), new RoomRecoveryStore.EntityRecord(entity.getUUID(), room.encode(),
+        data.entities.put(id, new RoomRecoveryStore.EntityRecord(id, key,
                 state.generation, entity.level().dimension().location().toString()));
-        entity.getPersistentData().putUUID("codpattern_match_generation", state.generation);
         try { checkpoint(); }
-        catch (RuntimeException failure) {
-            // Registration must succeed before spawning; never leave an untracked live entity.
-            entity.discard();
+        catch (RuntimeException | LinkageError failure) {
+            state.active = active;
+            if (existing == null) data.rooms.remove(key);
+            if (previous == null) data.entities.remove(id);
+            else data.entities.put(id, previous);
+            if (previous == null || !entity.isAddedToWorld()) entity.discard();
             throw failure;
         }
+        entity.getPersistentData().putUUID("codpattern_match_generation", state.generation);
     }
     public void acknowledgeEntity(UUID id) {
         thread();
-        if (data.entities.remove(id) != null) checkpoint();
+        var record = data.entities.get(id);
+        if (record == null) return;
+        confirmedRemovals.put(id, record);
+        checkpoint();
+    }
+    private static boolean matchesRecord(Entity entity, RoomRecoveryStore.EntityRecord record) {
+        var tags = entity.getPersistentData();
+        String room = tags.getString("codpattern_room_key");
+        return (room.isEmpty() || record.room().equals(room))
+                && (!tags.hasUUID("codpattern_match_generation")
+                || record.generation().equals(tags.getUUID("codpattern_match_generation")));
     }
     public boolean entityMustBeReclaimed(Entity entity) {
         var record = data.entities.get(entity.getUUID());
-        if (record != null) return terminated(RoomId.decode(record.room()));
-        String key = entity.getPersistentData().getString("codpattern_room_key");
-        if (!entity.getPersistentData().hasUUID("codpattern_match_generation")) return false;
+        if (record != null) {
+            var state = data.rooms.get(record.room());
+            return loadFailure != null || state == null || state.terminated
+                    || !record.generation().equals(state.generation) || !matchesRecord(entity, record)
+                    || confirmedRemovals.containsKey(entity.getUUID());
+        }
+        // A generation-bearing entity without its registration cannot act in a later match.
+        // Legacy room-only tags are still accepted unless that room is terminated.
+        var tags = entity.getPersistentData();
+        if (tags.hasUUID("codpattern_match_generation")) return true;
+        String key = tags.getString("codpattern_room_key");
+        if (key.isEmpty()) return false;
         var state = data.rooms.get(key);
-        return state != null && (state.terminated || !state.generation.equals(entity.getPersistentData().getUUID("codpattern_match_generation")));
+        return loadFailure != null || state != null && state.terminated;
+    }
+    public void entityLoaded(Entity entity) {
+        thread();
+        var record = data.entities.get(entity.getUUID());
+        if (record == null || !matchesRecord(entity, record)) return;
+        String dimension = entity.level().dimension().location().toString();
+        if (!dimension.equals(record.dimension())) {
+            data.entities.put(record.entity(), new RoomRecoveryStore.EntityRecord(
+                    record.entity(), record.room(), record.generation(), dimension));
+            try { checkpoint(); }
+            catch (RuntimeException failure) {
+                // Keep the durable identity. Reclamation can also find a moved entity by UUID.
+                data.entities.put(record.entity(), record);
+                LogUtils.getLogger().warn("Cannot checkpoint entity {} dimension change", record.entity(), failure);
+            }
+        }
+    }
+    public void acknowledgeRemovedEntity(Entity entity) {
+        var reason = entity.getRemovalReason();
+        if (reason != Entity.RemovalReason.KILLED && reason != Entity.RemovalReason.DISCARDED) return;
+        var record = data.entities.get(entity.getUUID());
+        if (record != null && matchesRecord(entity, record)) acknowledgeEntity(record.entity());
     }
     public void reclaimLoadedEntity(Entity entity) {
         if (!entityMustBeReclaimed(entity)) return;
         try {
             discardOwnedEntity(entity);
-            if (entity.isRemoved()) {
-                ModeEntityOwnershipRegistry.instance().unregister(entity);
-                acknowledgeEntity(entity.getUUID());
-            }
+            ModeEntityOwnershipRegistry.forServer(server).detach(entity);
+            acknowledgeRemovedEntity(entity);
         } catch (Exception | LinkageError failure) {
             // EntityJoinLevelEvent is already cancelled; retain evidence without aborting world loading.
             LogUtils.getLogger().warn("Loaded entity {} reclamation remains pending", entity.getUUID(), failure);
@@ -428,11 +538,21 @@ public final class RoomTerminationService {
             try {
                 var level = PlayerRecoveryExecutor.level(server, record.dimension());
                 Entity entity = level == null ? null : level.getEntity(record.entity());
-                if (entity == null) { pending.add(record.entity().toString()); continue; }
+                if (entity == null) {
+                    for (var other : server.getAllLevels()) {
+                        if (other == level) continue;
+                        entity = other.getEntity(record.entity());
+                        if (entity != null) break;
+                    }
+                }
+                if (entity == null || !matchesRecord(entity, record)) {
+                    pending.add(record.entity().toString());
+                    continue;
+                }
                 discardOwnedEntity(entity);
-                if (!entity.isRemoved()) throw new IllegalStateException("Removal not confirmed");
-                ModeEntityOwnershipRegistry.instance().unregister(entity);
-                data.entities.remove(record.entity());
+                ModeEntityOwnershipRegistry.forServer(server).detach(entity);
+                acknowledgeRemovedEntity(entity);
+                if (data.entities.containsKey(record.entity())) throw new IllegalStateException("Removal not confirmed");
             } catch (Exception | LinkageError failure) { pending.add(record.entity() + ": " + failure); }
         }
         if (!pending.isEmpty()) throw new IllegalStateException("Pending entities: " + String.join(", ", pending));
@@ -449,6 +569,7 @@ public final class RoomTerminationService {
         if (!state.active && !state.terminated) return reply(source, room, ForceEndCoordinator.report(state, ForceEndCoordinator.Outcome.NOTHING_TO_END));
         if (!state.terminated) {
             state.startCleanup(source.getTextName(), "ADMIN_FORCE_END");
+            CodTdmRoomManager.getInstance().markRoomListDirty();
             notifyRoom(room, "message.codpattern.force_end.started", source.getTextName());
         }
         var report = execute(room, map);
@@ -500,6 +621,7 @@ public final class RoomTerminationService {
         if (!state.generation.equals(expectedGeneration)) return ForceEndCoordinator.report(state, ForceEndCoordinator.Outcome.STALE);
         if (!state.active || state.terminated || state.complete) return status(room);
         state.startCleanup("server", reason);
+        CodTdmRoomManager.getInstance().markRoomListDirty();
         return execute(room, map);
     }
     /** Called synchronously by the rule dispatcher. A null token means the invocation began in an unrecorded room. */
@@ -510,6 +632,7 @@ public final class RoomTerminationService {
         if ((expectedGeneration != null && !state.generation.equals(expectedGeneration)) || state.terminated || state.complete) return;
         state.active = true;
         state.startCleanup("server", "MODE_FAILURE");
+        CodTdmRoomManager.getInstance().markRoomListDirty();
         state.failures.put("tick." + stage, error.toString());
         execute(room, map);
     }
@@ -538,6 +661,7 @@ public final class RoomTerminationService {
             if (!cancellations.getOrDefault(room.encode(), Map.of()).isEmpty()) throw new IllegalStateException("Task cancellation pending");
         }, () -> reclaimEntities(room, state.generation), () -> recoverRoom(room, state.generation), this::save);
         if (state.complete) {
+            CodTdmRoomManager.getInstance().markRoomListDirty();
             starts.release(room, state.generation);
             releaseLease(room, state.generation);
             notifyRoom(room, message(report), room.mapName());
@@ -589,20 +713,55 @@ public final class RoomTerminationService {
         } catch (Exception | LinkageError failure) { record.failures.put("player", failure.toString()); }
         finally {
             recovering.remove(record.player);
-            int delay = record.recovered ? 100 : Math.min(1200, playerRetryDelay.getOrDefault(record.player, 50) * 2);
-            playerRetryDelay.put(record.player, delay);
-            playerRetryAfter.put(record.player, ticks + delay);
+            if (record.recovered) {
+                playerRetryAfter.remove(record.player);
+                playerRetryDelay.remove(record.player);
+            } else {
+                int delay = Math.min(1200, playerRetryDelay.getOrDefault(record.player, 50) * 2);
+                playerRetryDelay.put(record.player, delay);
+                playerRetryAfter.put(record.player, ticks + delay);
+            }
         }
     }
     public boolean recoverOnLogin(ServerPlayer player) {
         thread();
-        if (!playerPending(player.getUUID())) return false;
+        if (player.server != server || !playerPending(player.getUUID())) return false;
         var record = data.players.get(player.getUUID());
+        if (recovering.contains(record.player)) return true; // vanilla respawn can synchronously re-enter
+        if (record.offlineDeparture) {
+            RoomId room = RoomId.decode(record.room);
+            BaseMap map = resolve(room);
+            // A failed expiry checkpoint retains the slot until its retry releases it.
+            if (map != null && valid(room, record.generation) && map.hasRegisteredMember(player)) return true;
+        }
         recoverPlayer(record, player);
         try { save(); } catch (Exception failure) { record.recovered = false; LogUtils.getLogger().error("Recovery save failed", failure); }
         return true;
     }
+    public void clearDepartureInventory(BaseMap map, ServerPlayer player) {
+        thread();
+        var record = data.players.get(player.getUUID());
+        RoomId room = id(map);
+        boolean sameAdmission = player.server == server && map.getServerLevel().getServer() == server
+                && record != null && record.room.equals(room.encode()) && resolve(room) == map
+                && existingGeneration(room).filter(record.generation::equals).isPresent();
+        // BaseMap removes the membership only after leave() succeeds. A retry can revisit
+        // this callback after the clear, including after recovery from an older checkpoint.
+        if (sameAdmission && (record.generation.equals(record.departureClearGeneration)
+                || record.recoveryPending && record.clearInventory
+                && (record.completed.contains("inventory") || record.inventoryCleared(player)))) return;
+        map.clearPlayerInventory(player);
+        if (sameAdmission && player.getInventory().isEmpty()) {
+            // Do not acknowledge the durable inventory step here. The executor still has
+            // to verify the player file before it can save the ledger checkpoint.
+            if (record.clearInventory && !record.completed.contains("inventory")) record.recordInventoryClear(player);
+            record.departureClearGeneration = record.generation;
+        }
+    }
+
     public void leave(ServerPlayer player) {
+        thread();
+        if (player.server != server) throw new IllegalArgumentException("Player belongs to another server");
         var record = data.players.get(player.getUUID());
         if (record == null) return;
         if (record.armed && !record.recovered) {
@@ -614,7 +773,11 @@ public final class RoomTerminationService {
             if (!record.recovered) throw new IllegalStateException("Player recovery incomplete: " + record.failures);
         }
         data.players.remove(player.getUUID());
-        checkpoint();
+        try { checkpoint(); }
+        catch (RuntimeException failure) {
+            data.players.put(player.getUUID(), record);
+            throw failure;
+        }
     }
     private String message(ForceEndCoordinator.Report report) {
         return switch (report.outcome()) {
@@ -637,6 +800,10 @@ public final class RoomTerminationService {
     public void tick() {
         thread();
         if (loadFailure != null || ++ticks % 100 != 0 || !FPSMCore.initialized()) return;
+        if (!confirmedRemovals.isEmpty()) {
+            try { save(); }
+            catch (Exception failure) { LogUtils.getLogger().warn("Cannot persist confirmed entity removals", failure); }
+        }
         for (var entry : List.copyOf(data.rooms.entrySet())) {
             var state = entry.getValue();
             if (!state.terminated || state.complete || state.executing || ticks < retryAfter.getOrDefault(entry.getKey(), 0)) continue;
@@ -650,6 +817,7 @@ public final class RoomTerminationService {
             if (playerPending(player.getUUID()) && ticks >= playerRetryAfter.getOrDefault(player.getUUID(), 0)) recoverOnLogin(player);
     }
     public static synchronized void close(MinecraftServer server) {
+        ModeEntityOwnershipRegistry.close(server);
         var service = SERVICES.remove(server);
         if (service != null) {
             try { service.save(); } catch (Exception failure) { LogUtils.getLogger().error("Cannot save room recovery at shutdown", failure); }

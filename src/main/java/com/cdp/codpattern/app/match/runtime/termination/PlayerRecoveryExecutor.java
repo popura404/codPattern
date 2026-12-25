@@ -2,7 +2,6 @@ package com.cdp.codpattern.app.match.runtime.termination;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.tdm.service.WarmupMovementLockService;
-import com.cdp.codpattern.compat.fpsmatch.map.RoomRespawnStateRegistry;
 import com.cdp.codpattern.core.throwable.ThrowableInventoryService;
 import com.cdp.codpattern.network.match.CountdownPacket;
 import com.cdp.codpattern.network.match.DeathCamPacket;
@@ -68,20 +67,29 @@ public final class PlayerRecoveryExecutor {
             }
         });
         step(record, player, "respawn", () -> {
-            RoomRespawnStateRegistry.restore(player);
             var target = record.respawnTarget;
             player.setRespawnPosition(target == null ? Level.OVERWORLD : dimension(target.dimension()),
                     target == null ? null : BlockPos.containing(target.x(), target.y(), target.z()),
                     target == null ? 0 : target.yaw(), record.respawnForced, false);
         });
         step(record, player, "inventory", () -> {
+            // A restart may load player NBT newer than the room checkpoint. Preserve items
+            // obtained since the verified clear, still save and verify before confirming it.
             if (record.clearInventory) {
-                player.getInventory().clearContent();
-                ThrowableInventoryService.clearRuntime(player, true);
+                if (!record.inventoryCleared(player)) {
+                    player.getInventory().clearContent();
+                    ThrowableInventoryService.clearRuntime(player);
+                    record.recordInventoryClear(player);
+                }
                 player.inventoryMenu.broadcastChanges();
                 ThrowableInventoryService.sync(player);
-                if (!player.getInventory().isEmpty()) throw new IllegalStateException("Round inventory remains");
             }
+        });
+        if (record.offlineDeparture) step(record, player, "vitals", () -> {
+            if (!player.isAlive()) throw new IllegalStateException("Player must respawn before restoring health");
+            player.setHealth(player.getMaxHealth());
+            player.getFoodData().setFoodLevel(20);
+            player.removeAllEffects();
         });
         step(record, player, "teleport", () -> {
             if (!player.isAlive()) throw new IllegalStateException("Player must respawn before teleport");
@@ -114,16 +122,19 @@ public final class PlayerRecoveryExecutor {
         record.recovered = record.failures.isEmpty();
     }
     private void step(PlayerRecoveryRecord record, ServerPlayer player, String key, ForceEndCoordinator.SharedCleanup action) {
-        if (record.completed.contains(key)) return;
+        if (record.completed.contains(key) && !record.failures.containsKey(key)) return;
         try {
-            action.run();
+            if (!record.completed.contains(key)) {
+                action.run();
+                // Persist player state before acknowledging durable progress in the room ledger.
+                PlayerRecoveryPersistence.save(player);
+                record.completed.add(key);
+            }
+            // If only the ledger write failed, retry the checkpoint, never the verified player mutation.
             record.failures.remove(key);
-            // Persist player state before acknowledging durable progress in the room ledger.
-            PlayerRecoveryPersistence.save(player);
-            record.completed.add(key);
             checkpoint.save();
+            if (key.equals("inventory")) record.releaseInventoryReceipt(player);
         } catch (Exception | LinkageError failure) {
-            record.completed.remove(key);
             record.failures.put(key, failure.toString());
         }
     }

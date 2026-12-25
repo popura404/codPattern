@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="team_fixture"
+version="1"
+displayName="CDP Team API Test Fixture"
+
+[[dependencies.team_fixture]]
+modId="codpattern"
+mandatory=true
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

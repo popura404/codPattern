@@ -1,7 +1,9 @@
 package com.cdp.codpattern.event;
 
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.cdp.codpattern.app.match.runtime.ModeEntityOwnershipRegistry;
 import com.cdp.codpattern.app.match.service.RoomTransferService;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
@@ -47,7 +49,7 @@ public final class RoomTerminationEvents {
     }
     @SubscribeEvent
     public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) RoomTransferService.get(player.server).logout(player);
+        if (event.getEntity() instanceof ServerPlayer player) RoomTransferService.logoutIfPresent(player);
     }
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
@@ -59,37 +61,45 @@ public final class RoomTerminationEvents {
     }
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void entityLoad(EntityJoinLevelEvent event) {
-        if (event.getLevel().isClientSide()) return;
-        RoomTerminationService.current().ifPresent(service -> {
-            if (service.entityMustBeReclaimed(event.getEntity())) {
-                event.setCanceled(true);
-                service.reclaimLoadedEntity(event.getEntity());
-            }
-        });
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        var service = RoomTerminationService.get(level.getServer());
+        Entity entity = event.getEntity();
+        if (service.entityMustBeReclaimed(entity)) {
+            event.setCanceled(true);
+            service.reclaimLoadedEntity(entity);
+            return;
+        }
+        service.entityLoaded(entity);
+        ModeEntityOwnershipRegistry.forServer(level.getServer()).entryOf(entity);
     }
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void suppressTerminatedEntityTick(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
-        if (event.getEntity().level().isClientSide()) return;
-        RoomTerminationService.current().ifPresent(service -> {
-            if (service.entityMustBeReclaimed(event.getEntity())) event.setCanceled(true);
-        });
+        if (event.getEntity().level() instanceof ServerLevel level
+                && RoomTerminationService.get(level.getServer()).entityMustBeReclaimed(event.getEntity())) {
+            event.setCanceled(true);
+        }
     }
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void suppressTerminatedEntityDamage(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
-        if (event.getEntity().level().isClientSide()) return;
-        RoomTerminationService.current().ifPresent(service -> {
-            Entity owner = event.getSource().getEntity();
-            Entity direct = event.getSource().getDirectEntity();
-            if (owner != null && service.entityMustBeReclaimed(owner)
-                    || direct != null && service.entityMustBeReclaimed(direct)) event.setCanceled(true);
-        });
+        if (!(event.getEntity().level() instanceof ServerLevel level)) return;
+        var service = RoomTerminationService.get(level.getServer());
+        Entity owner = event.getSource().getEntity();
+        Entity direct = event.getSource().getDirectEntity();
+        if (owner != null && service.entityMustBeReclaimed(owner)
+                || direct != null && direct != owner && service.entityMustBeReclaimed(direct)) event.setCanceled(true);
     }
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void entityLeave(EntityLeaveLevelEvent event) {
-        if (event.getLevel().isClientSide()) return;
-        var reason = event.getEntity().getRemovalReason();
-        if (reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED)
-            RoomTerminationService.current().ifPresent(service -> service.acknowledgeEntity(event.getEntity().getUUID()));
+        if (!(event.getLevel() instanceof ServerLevel level) || level.getServer().isStopped()) return;
+        var entity = event.getEntity();
+        var reason = entity.getRemovalReason();
+        if (reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED) {
+            try {
+                RoomTerminationService.get(level.getServer()).acknowledgeRemovedEntity(entity);
+            } catch (RuntimeException failure) {
+                com.mojang.logging.LogUtils.getLogger().warn("Entity {} removal checkpoint pending", entity.getUUID(), failure);
+            }
+        }
     }
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void stop(ServerStoppingEvent event) { RoomTransferService.close(event.getServer());

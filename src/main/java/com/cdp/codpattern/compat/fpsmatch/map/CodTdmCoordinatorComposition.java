@@ -3,7 +3,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 import com.cdp.codpattern.app.match.model.MinimapArea;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
-import com.cdp.codpattern.app.tdm.service.TeamBalanceService;
+import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.service.TeamPlayerSnapshotService;
 import com.cdp.codpattern.app.tdm.service.VoteService;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
@@ -31,11 +31,13 @@ final class CodTdmCoordinatorComposition {
     }
 
     interface MapPort {
+        boolean hasMembers();
+
         boolean containsJoinedPlayer(UUID playerId);
 
         void syncToClient();
 
-        List<TeamBalanceService.TeamSnapshot> teamBalanceSnapshots();
+        List<TeamRules.TeamSnapshot> teamBalanceSnapshots();
 
         boolean hasTeam(String teamName);
 
@@ -43,11 +45,11 @@ final class CodTdmCoordinatorComposition {
 
         Optional<String> findTeamNameByPlayer(ServerPlayer player);
 
-        void leaveTeam(ServerPlayer player);
-
         void joinTeam(String teamName, ServerPlayer player);
 
-        void removePlayerById(UUID playerId);
+        void clearDepartureInventory(ServerPlayer player);
+
+        boolean expireDisconnectedMember(UUID playerId);
 
         String gameType();
 
@@ -91,8 +93,8 @@ final class CodTdmCoordinatorComposition {
                 mapPort::syncToClient
         );
         CodTdmTeamSwitchBalanceChecker teamSwitchBalanceChecker =
-                (currentTeam, targetTeam, maxTeamDiff) -> TeamBalanceService.canSwitchWithBalance(
-                        mapPort.teamBalanceSnapshots(),
+                (currentTeam, targetTeam, maxTeamDiff) -> matchState.rules.canSwitch(
+                        List.copyOf(mapPort.teamBalanceSnapshots()),
                         currentTeam,
                         targetTeam,
                         maxTeamDiff
@@ -105,7 +107,7 @@ final class CodTdmCoordinatorComposition {
                         voteCoordinator::removePlayer,
                         hasMatchEndTeleportPointSupplier,
                         teleportToMatchEndPointAction,
-                        clearPlayerInventoryAction,
+                        mapPort::clearDepartureInventory,
                         mapPort::syncToClient,
                         playerState::setSpectatorPreferredJoinTeam,
                         playerState::getSpectatorPreferredJoinTeam,
@@ -115,12 +117,11 @@ final class CodTdmCoordinatorComposition {
                         playerState::markDisconnected,
                         playerState::clearDisconnected,
                         playerState::disconnectedGraceTimers,
-                        mapPort::removePlayerById,
+                        mapPort::expireDisconnectedMember,
                         mapPort::hasTeam,
                         mapPort::isTeamFull,
                         mapPort::findTeamNameByPlayer,
                         teamSwitchBalanceChecker,
-                        mapPort::leaveTeam,
                         mapPort::joinTeam,
                         mapPort::serverLevel,
                         mapNameSupplier
@@ -144,6 +145,7 @@ final class CodTdmCoordinatorComposition {
 
         CodTdmClientSyncCoordinator clientSyncCoordinator = new CodTdmClientSyncCoordinator(
                 new CodTdmClientSyncMapPortAdapter(
+                        mapPort::hasMembers,
                         () -> RoomId.of(mapPort.gameType(), mapNameSupplier.get()).encode(),
                         includeOffline -> TeamPlayerSnapshotService.buildTeamPlayers(
                                 mapPort.teamRosters(),
@@ -168,6 +170,7 @@ final class CodTdmCoordinatorComposition {
                 matchState::phaseTimer,
                 matchState::gameTimeTicks,
                 matchState::teamScores,
+                matchState::forcedWinnerTeam,
                 () -> MinimapArea.fromBlockBounds(mapPort.serverLevel().dimension().location(),
                         mapPort.mapArea().getBlockInclusiveAABB())
         );

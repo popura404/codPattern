@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.minimap;
 
+import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.client.ClientMatchState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -19,10 +20,12 @@ public final class MinimapClient {
     public static final class Session {
         private final String room;
         private final ResourceLocation dimension;
+        final float pixelsPerBlock;
 
         Session(String room, ResourceLocation dimension) {
             this.room = room;
             this.dimension = dimension;
+            this.pixelsPerBlock = BuiltInGameModes.isTeamMatchRoom(room) ? 1.25f : 1f;
         }
 
         public String room() { return room; }
@@ -111,6 +114,7 @@ public final class MinimapClient {
     }
 
     static MinimapData.Arena arena() { return STATE.arena(); }
+    static float pixelsPerBlock() { return STATE.session().pixelsPerBlock; }
     static boolean jammed() { return STATE.jammed(); }
     static Collection<MinimapData.Layer> layers() { return STATE.layers(); }
     static MinimapData.MarkerRenderer renderer(ResourceLocation type) { return RENDERERS.get(type); }

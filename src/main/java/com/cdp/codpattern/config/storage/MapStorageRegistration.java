@@ -1,6 +1,15 @@
 package com.cdp.codpattern.config.storage;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.TypeAdapter;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import java.io.IOException;
+import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Consumer;
@@ -20,6 +29,65 @@ public record MapStorageRegistration(
         for (String folder : legacyFolders) {
             if (!folder.equals(MapStoragePaths.legacyFileName(folder))) throw new IllegalArgumentException("Unsafe legacy folder");
         }
+    }
+
+    /** Opt-in for modes whose runtime codec represents only a subset of the on-disk document. */
+    public interface DefinitionPolicy extends Consumer<JsonObject> {
+        void preserveExtensions(JsonObject previous, JsonObject encoded);
+    }
+
+    public JsonObject readDefinition(String text) throws IOException {
+        JsonObject document;
+        if (validateMap instanceof DefinitionPolicy) {
+            try (var reader = new JsonReader(new StringReader(text))) {
+                document = readUnique(reader, 0).getAsJsonObject();
+                if (reader.peek() != JsonToken.END_DOCUMENT) throw new IOException("Trailing map data");
+            }
+        } else {
+            document = JsonParser.parseString(text).getAsJsonObject();
+        }
+        validateMap.accept(document.deepCopy());
+        return document;
+    }
+
+    /** Both normal writes and rename preparation start from the same validated source identity. */
+    public JsonObject prepareDefinition(String name, JsonObject previous, JsonObject encoded) {
+        if (!name.equals(encoded.get("mapName").getAsString())
+                || previous != null && !name.equals(previous.get("mapName").getAsString())) {
+            throw new IllegalArgumentException("Map filename/identity mismatch: " + name);
+        }
+        JsonObject result = encoded.deepCopy();
+        if (previous != null && validateMap instanceof DefinitionPolicy policy) {
+            policy.preserveExtensions(previous, result);
+        }
+        validateMap.accept(result.deepCopy());
+        return result;
+    }
+
+    private static final TypeAdapter<JsonElement> VALUE = new Gson().getAdapter(JsonElement.class);
+
+    // JsonParser is lenient and silently overwrites duplicate names, including in opaque extensions.
+    private static JsonElement readUnique(JsonReader reader, int depth) throws IOException {
+        if (depth > 256) throw new IOException("Excessive map nesting");
+        if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+            reader.beginObject();
+            var object = new JsonObject();
+            while (reader.hasNext()) {
+                String key = reader.nextName();
+                if (object.has(key)) throw new IOException("Duplicate map key at " + reader.getPath());
+                object.add(key, readUnique(reader, depth + 1));
+            }
+            reader.endObject();
+            return object;
+        }
+        if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+            reader.beginArray();
+            var array = new JsonArray();
+            while (reader.hasNext()) array.add(readUnique(reader, depth + 1));
+            reader.endArray();
+            return array;
+        }
+        return VALUE.read(reader);
     }
 
     public record LegacyRules(String relativeRoot, Function<String, String> legacyMapDirectory,

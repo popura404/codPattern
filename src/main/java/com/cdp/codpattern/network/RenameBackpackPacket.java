@@ -57,20 +57,11 @@ public class RenameBackpackPacket {
                 Path path = ConfigPath.SERVERBACKPACK.getPath(player.server);
                 String uuid = player.getStringUUID();
                 BackpackConfig.PlayerBackpackData playerData = BackpackConfigRepository.loadOrCreatePlayer(uuid, path);
-                BackpackConfig.Backpack backpack = playerData.getBackpacks_MAP().get(backpackId);
-                if (backpack == null) {
+                if (!BackpackConfigRepository.renameBackpack(playerData, backpackId, name)) {
                     player.sendSystemMessage(Component.translatable("message.codpattern.backpack.not_found", backpackId));
                     return;
                 }
 
-                String previousName = backpack.getName();
-                backpack.setName(name);
-                try {
-                    BackpackConfigRepository.save();
-                } catch (BackpackConfigRepository.RepositoryException failure) {
-                    backpack.setName(previousName);
-                    throw failure;
-                }
                 ModNetworkChannel.sendToPlayer(new SyncBackpackConfigPacket(playerData), player);
                 player.sendSystemMessage(Component.translatable("message.codpattern.backpack.renamed", backpackId, name));
             });

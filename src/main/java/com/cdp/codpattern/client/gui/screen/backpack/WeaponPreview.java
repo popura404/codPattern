@@ -5,14 +5,11 @@ import com.cdp.codpattern.compat.tacz.client.RefitPreviewCamera;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterClientCache;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
-import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.locale.Language;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.opengl.GL11;
 
 /** Shared weapon model stage and caption in the backpack canvas coordinate space. */
 public final class WeaponPreview {
@@ -27,16 +24,8 @@ public final class WeaponPreview {
     }
 
     public void render(GuiGraphics g, BackpackSlot slot, ItemStack stack) {
-        drawModel(g, stack, RefitPreviewCamera.Pose.OVERVIEW);
-        drawCaption(g, slot, stack);
-    }
-
-    private void drawModel(GuiGraphics g, ItemStack stack, RefitPreviewCamera.Pose camera) {
-        BackpackEquipmentRenderer.renderModel(g, stack, model.left(), model.top(), model.width(), model.height(), camera);
-    }
-
-    private void drawCaption(GuiGraphics g, BackpackSlot slot, ItemStack stack) {
-        BackpackUi.caption(g, slot, stack, captionX, captionY, captionWidth);
+        BackpackEquipmentRenderer.renderModel(g, stack, model.left(), model.top(), model.width(), model.height());
+        BackpackUi.caption(g, slot, stack, captionX, captionY, captionWidth, false);
     }
 
     public static NativeView nativeView(BackpackSlot slot, NativeView previous) {
@@ -73,23 +62,33 @@ public final class WeaponPreview {
             pose.pushPose();
             try {
                 pose.last().pose().scale(viewport.scale(), viewport.scale(), 1f);
-                BackpackUi.background(g, viewport.width(), viewport.height());
                 if (stack.isEmpty()) return;
-                preview.drawModel(g, stack, camera);
-                // The close-up uses the full framebuffer. Start the caption and controls with fresh depth.
-                RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-                preview.drawCaption(g, slot, stack);
+                var model = preview.model;
+                BackpackEquipmentRenderer.renderRefitModel(g, stack, model.left(), model.top(),
+                        model.width(), model.height(), camera);
+                var caption = captionColumn();
+                // A close-up can extend past the stage. Shade its lower edge behind both text columns.
+                int bleedX = Mth.ceil(viewport.width() * (1f - LoadoutScale.FACTOR));
+                int bleedY = Mth.ceil(viewport.height() * (1f - LoadoutScale.FACTOR));
+                int seam = caption.top() - 8;
+                g.fillGradient(-bleedX, seam - 92, viewport.width() + bleedX, seam, 0x000E1117, 0xB80E1117);
+                g.fillGradient(-bleedX, seam, viewport.width() + bleedX, viewport.height() + bleedY,
+                        0xB80E1117, 0xEF0E1117);
+                BackpackUi.caption(g, slot, stack, caption.left(), caption.top(), caption.width(), true);
             } finally {
                 g.flush();
                 pose.popPose();
             }
         }
 
-        public ScreenRectangle captionBounds(ItemStack stack) {
-            int width = BackpackUi.captionTextWidth(slot, stack, preview.captionWidth);
-            var caption = new ScreenRectangle(preview.captionX + preview.captionWidth - width, preview.captionY,
-                    width, BackpackUi.captionHeight());
-            return toNative(caption, viewport.scale());
+        private ScreenRectangle captionColumn() {
+            // A fixed split keeps the neighbouring stats and their buttons still across name changes.
+            return new ScreenRectangle(preview.captionX, preview.captionY, preview.captionWidth / 2,
+                    BackpackUi.captionHeight());
+        }
+
+        public ScreenRectangle captionBounds() {
+            return toNative(captionColumn(), viewport.scale());
         }
 
         public ScreenRectangle modelBounds() {
@@ -104,15 +103,19 @@ public final class WeaponPreview {
 
     public static WeaponPreview layout(int width, int height, WeaponCatalog.Header header) {
         int margin = header.margin();
-        int x = margin + BackpackUi.loadoutColumnWidth(width) + Math.max(8, Math.round(width * .0125f));
-        int stageWidth = width - x - margin;
-        int stageTop = header.headingY();
-        int footer = BackNavigation.bounds(width, height).top();
-        int stageHeight = footer - stageTop;
+        // Keep the camera framing independent of the tighter margins around the visible UI.
+        int framingMargin = Math.round(width * .038f);
+        int stageWidth = width - 2 * framingMargin - BackpackUi.loadoutColumnWidth(width)
+                - Math.max(8, Math.round(width * .0125f));
+        int x = width - margin - stageWidth;
+        int referenceTop = Math.round(height * .035f) + header.headingY() - header.titleY();
+        int stageHeight = BackNavigation.bounds(width, height).top() - referenceTop;
+        int footer = BackNavigation.loadoutBounds(width, height).top();
         int captionY = footer - BackpackUi.captionHeight();
         int modelInset = Math.max(2, Math.round(stageWidth * .016f));
+        int stageTop = (header.headingY() + footer - stageHeight) / 2;
         int modelY = stageTop + Math.round(stageHeight * .04f);
-        int modelBottom = captionY - Math.max(6, Math.round(stageHeight * .045f));
+        int modelBottom = stageTop + stageHeight - BackpackUi.captionHeight() - Math.max(6, Math.round(stageHeight * .045f));
         var model = new ScreenRectangle(x + modelInset, modelY, stageWidth - 2 * modelInset, modelBottom - modelY);
         return new WeaponPreview(model, x, captionY, stageWidth);
     }
