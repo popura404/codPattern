@@ -39,12 +39,14 @@ public final class DeploymentWorkspaceTest {
         var requests = new ArrayList<MapAdminRequestPacket>();
         var reads = new ArrayList<RoomId>();
         var now = new AtomicLong();
+        var store = new DraftStore(Files.createTempDirectory("cdp-registration-"), UUID.randomUUID(), "local",
+                grant.world(), grant.dimension(), now::get);
         var catalog = new MapCatalogController(new MapSelectionModel("deployment"), requests::add, false);
         var model = new DeploymentWorkspace(grant, catalog, (token, room) -> {
             check(grant.equals(token), "grant");
             reads.add(room);
             return (long) reads.size();
-        }, now::get);
+        }, now::get, store, (token, packet, consumer) -> false);
         model.refresh();
         model.accept(MapAdminResponsePacket.list(requests.get(0), modes, rows, 2, 1, 0));
         check(reads.equals(List.of(ftl)) && requests.size() == 1, "One snapshot without duplicate admin detail");
@@ -76,8 +78,6 @@ public final class DeploymentWorkspaceTest {
         model.accept(MapAdminResponsePacket.list(requests.get(1), modes, List.of(), 0, 2, 0));
         check(catalog.selected() == null && catalog.modes().size() == 2 && reads.size() == 4,
                 "Empty modes without fallback read");
-        var store = new DraftStore(Files.createTempDirectory("cdp-registration-"), UUID.randomUUID(), "local",
-                grant.world(), grant.dimension(), now::get);
         var callbacks = new ArrayList<Consumer<DeploymentResult>>();
         var creation = new DeploymentWorkspace(grant, catalog, (token, id) -> {
             reads.add(id);
@@ -116,7 +116,50 @@ public final class DeploymentWorkspaceTest {
         creation.accept(MapAdminResponsePacket.list(requests.get(3), modes,
                 List.of(new MapAdminData.MapRow(west, "ftl", "idle", true, true, "")), 1, 4, 0));
         check(reads.size() == 5 && west.equals(reads.get(4)), "registration reads the new map once");
-        System.out.println("PASS deployment workspace: isolated replies, layers, timeout, empty modes, idle traffic and creation");
+        check(creation.receive(5, west, new DeploymentSnapshot(west, "revision", dimension, data.first(), data.second(),
+                data.teams(), List.of(), "", true), ""), "new map ready");
+        points(creation, grant, reads);
+        System.out.println("PASS deployment workspace: isolated replies, layers, timeout, empty modes, idle traffic, creation, points and conflicts");
+    }
+
+    private static void points(DeploymentWorkspace editor, ToolGrant grant, List<RoomId> reads) {
+        var baseline = editor.snapshot();
+        check(editor.editable() && editor.place(corner(BlockPos.ZERO)).isEmpty(), "place on first team");
+        check(editor.place(corner(BlockPos.ZERO)).equals("duplicate_point"), "duplicate");
+        check(editor.rotate(90).isEmpty() && editor.selected().yaw() == 90, "adjust selected point");
+        check(editor.move(editor.selected(), corner(new BlockPos(3, 0, 2))).isEmpty(), "move");
+        editor.layer("two", INITIAL);
+        editor.yaw(120);
+        check(editor.place(corner(BlockPos.ZERO)).isEmpty() && editor.selected().yaw() == 120, "independent new yaw");
+        editor.clear();
+        check(editor.layer().isEmpty(), "clear current team");
+        editor.undo();
+        check(editor.layer().size() == 1 && editor.draft().summary().size() == 2, "undo across layers");
+        var replies = new ArrayList<Consumer<DeploymentResult>>();
+        DeploymentWorkspace.Submission submit = (token, data, reply) -> {
+            check(token.equals(grant) && data.room().equals(baseline.room()) && data.layers().size() == 2, "one batch");
+            replies.add(reply);
+            return true;
+        };
+        editor.save(true, submit);
+        editor.save(true, submit);
+        editor.refresh();
+        check(editor.writing() && replies.size() == 1 && !editor.editable(), "freeze writes and selection");
+        replies.get(0).accept(new DeploymentResult(null, "", "save_failed", "two #1"));
+        check(editor.dirty() && editor.target().equals("two #1") && !editor.finish(), "failed writes never exit");
+        editor.save(false, submit);
+        replies.get(1).accept(DeploymentResult.fail("stale"));
+        check(editor.loading() && reads.size() == 6, "conflict fetches current map");
+        var fresh = new DeploymentSnapshot(baseline.room(), "revision2", baseline.dimension(),
+                baseline.first(), baseline.second(), baseline.teams(), List.of(), "", true);
+        check(editor.receive(6, fresh.room(), fresh, "") && editor.draft().conflict() && !editor.editable(), "stale draft");
+        editor.save(false, submit);
+        check(replies.size() == 2 && editor.draft().canReapply(), "no automatic submission");
+        editor.reapply();
+        check(editor.editable() && editor.dirty() && editor.snapshot().points().size() == 2, "explicit reapply");
+        editor.save(false, submit);
+        replies.get(2).accept(new DeploymentResult(fresh.room(), "revision3", ""));
+        check(!editor.dirty() && editor.loading() && reads.size() == 7 && "saved".equals(editor.notice()), "read back");
     }
 
     private static Hit corner(BlockPos position) {

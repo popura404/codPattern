@@ -86,6 +86,18 @@ public final class MapToolsClient {
         return send(id, () -> ModNetworkChannel.sendToServer(packet), done);
     }
 
+    public static boolean save(ToolGrant expected, DeploymentChangeSet data, Consumer<DeploymentResult> done) {
+        if (!active(expected) || writing != null) return false;
+        var id = UUID.randomUUID();
+        try {
+            var fragments = DeploymentUpload.split(expected.session(), id, ++sequence, data);
+            return send(id, () -> fragments.forEach(ModNetworkChannel::sendToServer), done);
+        } catch (IndexOutOfBoundsException | IllegalArgumentException limit) {
+            done.accept(DeploymentResult.fail("too_large"));
+            return true;
+        }
+    }
+
     private static boolean send(UUID id, Runnable sender, Consumer<DeploymentResult> done) {
         writing = new Write(id, sender, done, System.nanoTime() + 10_000_000_000L, false);
         try {

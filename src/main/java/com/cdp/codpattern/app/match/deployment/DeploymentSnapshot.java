@@ -6,6 +6,7 @@ import com.cdp.codpattern.app.match.management.MapManagementService;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.match.team.TeamDefinition;
+import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import net.minecraft.core.BlockPos;
@@ -65,8 +66,10 @@ public record DeploymentSnapshot(RoomId room, String revision, String dimension,
                 .filter(value -> room.equals(value.roomId())).orElseThrow();
         String reason = MapManagementService.editBlockedReason(server, room, detail.summary().status(),
                 RoomTerminationService.get(server).progress(room).offlinePending() > 0);
+        if (reason.isEmpty() && map.getMapTeams().hasMembers()) reason = "occupied";
         if (reason.isEmpty() && (detail.revision().isBlank() || "unsupported".equals(detail.revision())
-                || "unpersisted".equals(detail.revision()))) reason = "storage_unavailable";
+                || "unpersisted".equals(detail.revision()) || ServerMapStorage.get(server).migration()
+                .blocksMap(room.gameType(), room.mapName()))) reason = "storage_unavailable";
         long expected = 0;
         for (var team : detail.teams()) expected += (long) team.initial() + Math.max(0, team.dynamic());
         if (expected > MAX_POINTS || detail.teams().size() > MAX_TEAMS)

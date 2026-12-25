@@ -43,7 +43,7 @@ public final class MainDataFixtureCompatTest {
         configFixturesCharacterizeCurrentReadWriteRules();
     }
 
-    private static void bootstrapRegistriesForPureJvmFixtures() throws ReflectiveOperationException {
+    public static void bootstrapRegistriesForPureJvmFixtures() throws ReflectiveOperationException {
         SharedConstants.tryDetectVersion();
         Field bootstrapFlag = Bootstrap.class.getDeclaredField("isBootstrapped");
         bootstrapFlag.setAccessible(true);

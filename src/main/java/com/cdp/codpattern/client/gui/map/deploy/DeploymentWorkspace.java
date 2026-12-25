@@ -1,6 +1,8 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet;
 import com.cdp.codpattern.app.match.deployment.DeploymentCreation;
+import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
 import com.cdp.codpattern.app.match.deployment.DeploymentResult;
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
@@ -11,6 +13,7 @@ import com.cdp.codpattern.client.gui.map.shared.MapCatalogController;
 import com.cdp.codpattern.client.gui.map.shared.MapToolsClient;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
+import net.minecraft.util.Mth;
 
 import java.util.List;
 import java.util.Objects;
@@ -30,20 +33,27 @@ public final class DeploymentWorkspace {
     private SpawnPointKind kind = SpawnPointKind.INITIAL;
     private List<Point> layer = List.of();
     private Point selected;
-    private DraftStore store;
+    private final DraftStore store;
     private CreationDraft creation;
-    private boolean writing, closed, uncertain;
+    private PointDraft draft;
+    private float yaw;
+    private boolean writing, closed, uncertain, finish;
+    private RoomId created;
+    private String target = "";
     private String notice = "";
     private long noticeVersion;
 
     @FunctionalInterface interface Registration {
         boolean submit(ToolGrant grant, DeploymentCreation data, Consumer<DeploymentResult> done);
     }
+    @FunctionalInterface interface Submission {
+        boolean submit(ToolGrant grant, DeploymentChangeSet changes, Consumer<DeploymentResult> done);
+    }
     private final Registration registration;
 
     public DeploymentWorkspace(ToolGrant grant, MapCatalogController catalog,
                                BiFunction<ToolGrant, RoomId, Long> read, LongSupplier millis) {
-        this(grant, catalog, read, millis, null, MapToolsClient::create);
+        this(grant, catalog, read, millis, DraftStore.forGrant(grant), MapToolsClient::create);
     }
 
     DeploymentWorkspace(ToolGrant grant, MapCatalogController catalog, BiFunction<ToolGrant, RoomId, Long> read,
@@ -66,11 +76,27 @@ public final class DeploymentWorkspace {
     public boolean loading() { return pending != 0 || catalog.loadingList(); }
     public boolean writing() { return writing; }
     public CreationDraft creation() { return creation; }
+    public PointDraft draft() { return draft; }
+    public String target() { return target; }
+    public boolean finish() { return finish; }
+    public boolean dirty() { return draft != null && (draft.dirty() || draft.conflict()); }
+    public float yaw() { return yaw; }
+    public void yaw(float angle) { if (Float.isFinite(angle)) yaw = Mth.wrapDegrees(angle); }
+    boolean beginPlacement() {
+        boolean place = created != null && editable() && created.equals(snapshot.room())
+                && supports(DeploymentSchema.Action.ADD);
+        created = null;
+        return place;
+    }
     public String dimension() { return grant.dimension(); }
     public String notice() {
-        if (writing) return "registering";
-        if (creation == null) return notice;
+        if (writing) return creation == null ? "saving" : "registering";
         if (uncertain) return "unknown_result";
+        if (creation == null) {
+            if (!notice.isEmpty()) return notice;
+            if (draft != null && draft.conflict()) return "conflict";
+            return draft != null && draft.memoryOnly() ? "memory_only" : "";
+        }
         if (noticeVersion == creation.version() && !notice.isEmpty()) return notice;
         return creation.memoryOnly() ? "memory_only" : "";
     }
@@ -115,6 +141,11 @@ public final class DeploymentWorkspace {
     }
 
     private void invalidate() {
+        if (draft != null) {
+            notice(draft.flush() ? "" : "memory_only");
+            draft = null;
+            uncertain = false;
+        }
         pending = 0;
         snapshot = null;
         selected = null;
@@ -148,13 +179,19 @@ public final class DeploymentWorkspace {
             error = failure == null || failure.isBlank() ? "error" : failure;
             return true;
         }
-        snapshot = data;
+        if (!data.revision().isBlank() && data.dimension().equals(grant.dimension())) {
+            draft = store.points(data);
+            if (draft.conflict()) notice("conflict");
+            else if (draft.restored()) notice("restored");
+        }
+        snapshot = draft == null ? data : draft.snapshot();
         if (!data.teams().isEmpty()) layer(data.teams().get(0), SpawnPointKind.INITIAL);
         return true;
     }
 
     public void tick() {
         if (creation != null && !writing) creation.tick();
+        if (draft != null && !writing) draft.tick();
         catalog.tick();
         if (pending != 0 && millis.getAsLong() - started >= 15_000L) {
             pending = 0;
@@ -172,7 +209,6 @@ public final class DeploymentWorkspace {
         if (creation != null && mode.equals(creation.mode())) return true;
         if (creation != null) leave(false);
         invalidate();
-        if (store == null) store = DraftStore.forGrant(grant);
         creation = store.creation(mode);
         notice(creation.restored() ? "restored" : "");
         return true;
@@ -180,6 +216,7 @@ public final class DeploymentWorkspace {
 
     private void notice(String code) {
         notice = code;
+        target = "";
         noticeVersion = creation == null ? 0 : creation.version();
     }
 
@@ -241,6 +278,7 @@ public final class DeploymentWorkspace {
             }
             leave(true);
             invalidate();
+            created = result.room();
             catalog.follow(result.room());
         })) {
             writing = false;
@@ -250,6 +288,7 @@ public final class DeploymentWorkspace {
 
     public void close() {
         if (!closed && creation != null) creation.flush();
+        if (!closed && draft != null) draft.flush();
         closed = true;
     }
 
@@ -264,5 +303,122 @@ public final class DeploymentWorkspace {
 
     public void selectPoint(Point point) {
         if (point == null || layer.contains(point)) selected = point;
+    }
+
+    public boolean editable() {
+        return draft != null && !closed && !writing && !uncertain && !draft.conflict()
+                && snapshot.blocked().isEmpty() && !team.isEmpty();
+    }
+
+    boolean supports(DeploymentSchema.Action action) {
+        return snapshot != null && DeploymentSchema.find(snapshot.room().gameType())
+                .filter(s -> s.supports(kind, action)).isPresent();
+    }
+
+    private String blocked() {
+        if (writing) return "saving";
+        if (uncertain) return "unknown_result";
+        if (draft != null && draft.conflict()) return "conflict";
+        if (snapshot != null && !snapshot.blocked().isEmpty()) return snapshot.blocked();
+        return "invalid_target";
+    }
+
+    private String updated(boolean ok, Point selection) {
+        if (!ok) {
+            notice(draft.error().isEmpty() ? "invalid_target" : draft.error());
+            return notice;
+        }
+        snapshot = draft.snapshot();
+        layer(team, kind);
+        selectPoint(selection);
+        notice("");
+        return "";
+    }
+
+    public String place(Hit hit) {
+        if (!editable()) return blocked();
+        var point = draft.add(team, kind, hit, yaw);
+        return updated(point != null, point);
+    }
+
+    public String move(Point point, Hit hit) {
+        if (!editable()) return blocked();
+        if (point == null || !layer.contains(point)) return "invalid_target";
+        var moved = draft.move(point, hit);
+        return updated(moved != null, moved);
+    }
+
+    public String delete(Point point) {
+        if (!editable()) return blocked();
+        if (point == null || !layer.contains(point)) return "invalid_target";
+        return updated(draft.delete(point), null);
+    }
+
+    public String rotate(float angle) {
+        if (!editable()) return blocked();
+        if (selected == null || !Float.isFinite(angle)) return "invalid_target";
+        var point = draft.yaw(selected, Mth.wrapDegrees(angle));
+        return updated(point != null, point);
+    }
+
+    public void clear() { if (editable() && !layer.isEmpty()) updated(draft.clear(team, kind), null); }
+    public void merge() { if (editable()) updated(draft.merge(), null); }
+    public void undo() { if (editable() && draft.canUndo()) updated(draft.undo(), null); }
+    public void redo() { if (editable() && draft.canRedo()) updated(draft.redo(), null); }
+    public void jump(int step) { if (editable() && step != draft.step()) updated(draft.jump(step), null); }
+    public void reapply() {
+        if (draft != null && !writing && draft.canReapply() && snapshot.blocked().isEmpty())
+            updated(draft.reapply(), null);
+    }
+
+    void keepAndExit() {
+        if (draft == null || writing) return;
+        if (draft.flush()) finish = true;
+        else notice("memory_only");
+    }
+
+    public void discard(boolean exit) {
+        if (draft == null || writing) return;
+        boolean ok = draft.discard();
+        if (ok) {
+            uncertain = false;
+            updated(true, null);
+            finish = exit;
+        } else notice("discard_failed");
+    }
+
+    public void save() { save(false); }
+    public void save(boolean exit) { save(exit, MapToolsClient::save); }
+    void save(boolean exit, Submission submit) {
+        if (!editable() || !draft.dirty()) return;
+        draft.flush();
+        var current = draft;
+        var changes = current.changes();
+        writing = true;
+        notice("");
+        if (!submit.submit(grant, changes, result -> {
+            if (closed || !writing || draft != current) return;
+            writing = false;
+            if (!result.success() || !changes.room().equals(result.room()) || result.revision().isBlank()) {
+                String failure = result.success() ? "unknown_result" : result.error();
+                uncertain = "unknown_result".equals(failure);
+                notice(failure);
+                target = result.target();
+                if ("stale".equals(failure)) {
+                    load();
+                    notice("stale");
+                    target = result.target();
+                }
+                return;
+            }
+            boolean discarded = current.discard();
+            draft = null;
+            finish = exit && discarded;
+            if (!finish) load();
+            notice(discarded ? "saved" : "discard_failed");
+        })) {
+            writing = false;
+            notice("expired");
+        }
     }
 }

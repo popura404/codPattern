@@ -1,0 +1,116 @@
+package com.cdp.codpattern.app.match.deployment;
+
+import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet.Entry;
+import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot.Point;
+import com.phasetranscrystal.fpsmatch.core.data.AreaData;
+import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.*;
+
+import static com.cdp.codpattern.app.match.deployment.DeploymentSchema.Action.*;
+import static com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind.DYNAMIC_CANDIDATE;
+
+/** Validate detached candidates before any port or disk is touched. Historical anomalies are read-only data. */
+public final class DeploymentValidation {
+    private record Key(String team, SpawnPointKind kind) {}
+    private record Position(String dimension, BlockPos block, float yaw) {}
+    private record Surface(String dimension, BlockPos block, float pitch) {}
+    private final DeploymentSnapshot before;
+    private final DeploymentSchema schema;
+    private final AreaData area;
+    private final ServerPlayer player;
+    private final Map<Key, List<Point>> original = new HashMap<>();
+    private final Set<Surface> dynamic = new HashSet<>();
+    private final Map<Float, Set<String>> dynamicPitch = new HashMap<>();
+
+    private DeploymentValidation(ServerPlayer player, DeploymentSnapshot before, DeploymentSchema schema) {
+        this.player = player;
+        this.before = before;
+        this.schema = schema;
+        area = new AreaData(before.first(), before.second());
+        for (var point : before.points()) {
+            original.computeIfAbsent(new Key(point.team(), point.kind()), key -> new ArrayList<>()).add(point);
+            if (point.kind() == DYNAMIC_CANDIDATE && before.dimension().equals(point.dimension())) {
+                dynamic.add(new Surface(point.dimension(), point.pos(), point.pitch()));
+                dynamicPitch.computeIfAbsent(point.pitch(), ignored -> new HashSet<>()).add(point.team());
+            }
+        }
+    }
+
+    public static String check(ServerPlayer player, DeploymentSnapshot base, DeploymentChangeSet changes) {
+        var result = validate(player, base, changes);
+        return result == null ? "" : result.error();
+    }
+
+    public static DeploymentResult validate(ServerPlayer player, DeploymentSnapshot base, DeploymentChangeSet changes) {
+        if (base == null || !base.room().equals(changes.room()) || !base.revision().equals(changes.revision())
+                || base.revision().isBlank()) return DeploymentResult.fail("stale");
+        if (!base.blocked().isEmpty()) return DeploymentResult.fail(base.blocked());
+        if (!player.serverLevel().dimension().location().toString().equals(base.dimension()))
+            return DeploymentResult.fail("wrong_dimension");
+        var schema = DeploymentSchema.find(base.room().gameType()).orElse(null);
+        if (schema == null) return DeploymentResult.fail("unsupported");
+        return new DeploymentValidation(player, base, schema).validate(changes);
+    }
+
+    private DeploymentResult validate(DeploymentChangeSet changes) {
+        var touched = new HashSet<Key>();
+        int total = before.points().size();
+        for (var layer : changes.layers()) {
+            var kind = layer.kind();
+            var key = new Key(layer.team(), kind);
+            if (!before.teams().contains(key.team()) || !schema.supports(kind) || !touched.add(key))
+                return DeploymentResult.fail("invalid_target");
+            var source = original.getOrDefault(key, List.of());
+            total += layer.points().size() - source.size();
+            var indices = new HashSet<Integer>();
+            var seen = new HashMap<Position, Boolean>();
+            int retained = 0;
+            for (int i = 0; i < layer.points().size(); i++) {
+                var entry = layer.points().get(i);
+                var p = entry.point();
+                if (p.source() >= source.size() || !indices.add(p.source())
+                        || !p.team().equals(key.team()) || p.kind() != kind) return DeploymentResult.fail("invalid_target");
+                var old = p.source() < 0 ? null : source.get(p.source());
+                if (old != null) retained++;
+                boolean unchanged = p.equals(old);
+                var previous = seen.put(new Position(p.dimension(), p.pos(), p.yaw()), unchanged);
+                String issue = previous != null && (!unchanged || !previous) ? "duplicate_point"
+                        : unchanged ? "" : validatePoint(entry, old);
+                if (!issue.isEmpty()) return new DeploymentResult(null, "", issue,
+                        p.team() + (kind == DYNAMIC_CANDIDATE ? " +" : " ") + "#" + (i + 1));
+            }
+            if (retained < source.size() && !schema.supports(kind, layer.points().isEmpty() ? CLEAR : DELETE))
+                return DeploymentResult.fail("unsupported");
+        }
+        return total > DeploymentSnapshot.MAX_POINTS ? DeploymentResult.fail("too_large") : null;
+    }
+
+    private String validatePoint(Entry entry, Point old) {
+        var p = entry.point();
+        if (!before.dimension().equals(p.dimension())) return "wrong_dimension";
+        if (old == null && !schema.supports(p.kind(), ADD)) return "unsupported";
+        if (old != null && (!old.dimension().equals(p.dimension()) || old.pitch() != p.pitch())) return "invalid_target";
+        if (old != null && old.yaw() != p.yaw() && !schema.supports(p.kind(), ROTATE)) return "unsupported";
+        if (old == null || !old.pos().equals(p.pos())) {
+            if (old != null && !schema.supports(p.kind(), MOVE)) return "unsupported";
+            boolean shared = old == null && p.kind() == DYNAMIC_CANDIDATE && before.teams().size() >= 2
+                    && schema.supports(p.kind(), MERGE) && dynamic.contains(new Surface(p.dimension(), p.pos(), p.pitch()));
+            if (old == null && p.pitch() != 0 && !shared) {
+                // A merged copy of a moved historical point keeps its pitch. Its new position still needs a ray.
+                var donors = dynamicPitch.getOrDefault(p.pitch(), Set.of());
+                if (p.kind() != DYNAMIC_CANDIDATE || !schema.supports(p.kind(), MERGE)
+                        || donors.isEmpty() || donors.size() == 1 && donors.contains(p.team()))
+                    return "invalid_target";
+            }
+            if (!shared || entry.hit() != null) {
+                if (entry.hit() == null || !entry.hit().block().above().equals(p.pos())) return "miss";
+                var issue = DeploymentPicking.verify(player, entry.hit(), true);
+                if (!issue.isEmpty()) return issue;
+            }
+        }
+        return DeploymentPicking.standing(player.serverLevel(), p.pos(), area);
+    }
+}

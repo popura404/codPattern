@@ -25,6 +25,7 @@ public final class DeploymentScreen extends Screen {
     private DeploymentPanel panel;
     private Language language;
     private boolean closed, escapeHeld, tabHeld, saveHeld, released;
+    private int actionHeld = -1;
     private int canvasWidth, canvasHeight;
     private double scale, unitX, unitY;
 
@@ -69,16 +70,21 @@ public final class DeploymentScreen extends Screen {
     }
 
     public void snapshot(long request, RoomId room, DeploymentSnapshot data, String error) {
-        if (active() && workspace.receive(request, room, data, error)) panel.changed();
+        if (active() && workspace.receive(request, room, data, error)) {
+            if (workspace.beginPlacement()) viewport.tool("place");
+            else if (!workspace.editable() && !"measure".equals(viewport.tool())) viewport.tool("select");
+            panel.changed();
+        }
     }
 
     @Override public void tick() {
-        if (!active()) {
+        if (!active() || workspace.finish()) {
             if (!closed && minecraft.screen == this) minecraft.setScreen(null);
             return;
         }
         if (!minecraft.isWindowActive()) {
             saveHeld = tabHeld = escapeHeld = released = false;
+            actionHeld = -1;
             panel.cancel();
             viewport.cancel();
         }
@@ -142,8 +148,8 @@ public final class DeploymentScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
-        if (key == GLFW.GLFW_KEY_S && hasControlDown() && workspace.creation() != null) {
-            if (!saveHeld) workspace.saveDraft();
+        if (key == GLFW.GLFW_KEY_S && hasControlDown() && (!panel.typing() || workspace.creation() != null)) {
+            if (!saveHeld) panel.submit();
             saveHeld = true;
             panel.changed();
         } else if (closeKey.pressed(key, scan, panel.typing())) onClose();
@@ -154,7 +160,18 @@ public final class DeploymentScreen extends Screen {
         else if (key == GLFW.GLFW_KEY_TAB) {
             if (!tabHeld) panel.toggle();
             tabHeld = true;
-        } else if (!panel.capturing()) viewport.key(key);
+        } else if (!panel.capturing()) {
+            if (hasControlDown() && (key == GLFW.GLFW_KEY_Z || key == GLFW.GLFW_KEY_Y)
+                    || key == GLFW.GLFW_KEY_DELETE) {
+                if (actionHeld != key) {
+                    if (key == GLFW.GLFW_KEY_DELETE) workspace.delete(workspace.selected());
+                    else if (key == GLFW.GLFW_KEY_Z) workspace.undo();
+                    else workspace.redo();
+                    panel.changed();
+                }
+                actionHeld = key;
+            } else viewport.key(key);
+        }
         return true;
     }
 
@@ -163,6 +180,7 @@ public final class DeploymentScreen extends Screen {
         if (key == GLFW.GLFW_KEY_ESCAPE) escapeHeld = false;
         if (key == GLFW.GLFW_KEY_TAB) tabHeld = false;
         if (key == GLFW.GLFW_KEY_S) saveHeld = false;
+        if (key == actionHeld) actionHeld = -1;
         viewport.keyUp(key);
         return true;
     }

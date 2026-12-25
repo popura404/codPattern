@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
+import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.ToolGrant;
 import com.cdp.codpattern.config.storage.StorageFiles;
 import com.google.gson.Gson;
@@ -18,22 +19,22 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
-/** Client-thread storage. No grant, player reference, server address or user-supplied path is saved. */
+/** Local storage. No grant, player reference, server address or user-supplied path is saved. */
 public final class DraftStore {
     private static final Gson JSON = new Gson();
     private static final int VERSION = 1;
     private record Envelope(int version, String target, String checksum, String payload) {}
     private record Recovery(Object value, String expected, boolean blocked) {}
     // Only unsuccessful writes survive closing a screen in memory.
-    private static final Map<Path, Recovery> RECOVERY = new HashMap<>();
+    private static final Map<Path, Recovery> RECOVERY = new ConcurrentHashMap<>();
     private final Path root;
     private final String scope;
     private final LongSupplier millis;
@@ -60,6 +61,11 @@ public final class DraftStore {
         return new CreationDraft(mode, slot("create", mode), millis);
     }
 
+    public PointDraft points(DeploymentSnapshot baseline) {
+        var room = baseline.room();
+        return new PointDraft(baseline, slot("points", room.gameType(), room.mapName()), millis);
+    }
+
     public boolean hasCreation(String mode) {
         var slot = slot("create", mode);
         var saved = RECOVERY.get(slot.path);
@@ -71,7 +77,7 @@ public final class DraftStore {
         return new Slot(root.resolve(key + ".draft"), key);
     }
 
-    private static String digest(String text) {
+    static String digest(String text) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException impossible) {
@@ -93,6 +99,8 @@ public final class DraftStore {
         }
 
         boolean memoryOnly() { return blocked || RECOVERY.containsKey(path); }
+
+        void reject() { blocked = true; }
 
         <T> T read(Class<T> type, int limit, Predicate<T> valid) {
             maxBytes = limit;

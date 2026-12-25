@@ -1,6 +1,7 @@
 package com.cdp.codpattern.app.match.deployment;
 
 import com.cdp.codpattern.app.match.ModeRoomHandle;
+import com.google.gson.JsonObject;
 
 import java.util.List;
 
@@ -15,4 +16,11 @@ public interface DeploymentAdapter {
     }
 
     Content read(ModeRoomHandle handle, DeploymentSchema schema);
+
+    /** Detached candidates. The runtime codec may deliberately omit opaque fields kept on disk. */
+    record Definitions(JsonObject persisted, JsonObject runtime) { }
+
+    default Definitions prepare(JsonObject persisted, JsonObject runtime, DeploymentChangeSet changes) {
+        throw new UnsupportedOperationException("No lossless writer for " + changes.room().gameType());
+    }
 }

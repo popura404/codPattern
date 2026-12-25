@@ -120,6 +120,7 @@ public final class DeploymentSessionService {
             }
             session.touched = player.server.getTickCount();
             session.sequence = request.sequence();
+            session.writes.fragments.reset();
             session.baseline = null;
             var snapshot = DeploymentSnapshot.capture(player.server, request.room());
             if (!snapshot.dimension().isEmpty() && !snapshot.dimension().equals(session.grant.dimension())) {
@@ -147,7 +148,10 @@ public final class DeploymentSessionService {
         var sessions = ACTIVE.get(event.getServer());
         if (sessions == null || sessions.isEmpty()) return;
         sessions.values().removeIf(session -> {
-            if (valid(session)) return false;
+            if (valid(session)) {
+                session.writes.fragments.expire(session.owner.server.getTickCount());
+                return false;
+            }
             invalidate(session);
             return true;
         });

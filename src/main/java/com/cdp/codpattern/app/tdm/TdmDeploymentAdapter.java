@@ -2,10 +2,13 @@ package com.cdp.codpattern.app.tdm;
 
 import com.cdp.codpattern.app.match.ModeRoomHandle;
 import com.cdp.codpattern.app.match.deployment.DeploymentAdapter;
+import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet;
 import com.cdp.codpattern.app.match.deployment.DeploymentContributor;
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.model.GameModeDefinition;
+import com.cdp.codpattern.compat.fpsmatch.data.CodTdmDeploymentDefinition;
+import com.google.gson.JsonObject;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 
 import java.util.ArrayList;
@@ -26,6 +29,11 @@ final class TdmDeploymentAdapter implements DeploymentAdapter {
         }).toList();
         return new DeploymentContributor("codpattern:" + mode.gameType(),
                 new DeploymentSchema(mode.gameType(), true, true, layers), new TdmDeploymentAdapter());
+    }
+
+    @Override
+    public Definitions prepare(JsonObject persisted, JsonObject runtime, DeploymentChangeSet changes) {
+        return CodTdmDeploymentDefinition.prepare(persisted, runtime, changes);
     }
 
     @Override

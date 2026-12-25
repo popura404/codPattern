@@ -199,7 +199,7 @@ public final class MapToolGameTests {
         return sent.stream().filter(packet -> packet instanceof ClientboundCustomPayloadPacket).count();
     }
 
-    static ServerPlayer player(GameTestHelper helper, boolean administrator, List<Packet<?>> sent) {
+    public static ServerPlayer player(GameTestHelper helper, boolean administrator, List<Packet<?>> sent) {
         var server = helper.getLevel().getServer();
         var player = new ServerPlayer(server, helper.getLevel(), new GameProfile(UUID.randomUUID(), "map-tool-test")) {
             @Override public boolean hasPermissions(int permission) { return administrator && permission <= 2; }

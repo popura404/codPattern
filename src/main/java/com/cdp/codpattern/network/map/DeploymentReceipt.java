@@ -16,12 +16,13 @@ public record DeploymentReceipt(UUID session, UUID operation, DeploymentResult r
         if (result.room() != null) MapAdminData.writeRoom(buf, result.room());
         buf.writeUtf(result.revision(), 128);
         buf.writeUtf(result.error(), 128);
+        buf.writeUtf(result.target(), 128);
     }
 
     public static DeploymentReceipt decode(FriendlyByteBuf buf) {
         if (buf.readableBytes() > 2048) throw new IllegalArgumentException("Oversize receipt");
         var receipt = new DeploymentReceipt(buf.readUUID(), buf.readUUID(), new DeploymentResult(
-                buf.readBoolean() ? MapAdminData.readRoom(buf) : null, buf.readUtf(128), buf.readUtf(128)));
+                buf.readBoolean() ? MapAdminData.readRoom(buf) : null, buf.readUtf(128), buf.readUtf(128), buf.readUtf(128)));
         if (buf.isReadable()) throw new IllegalArgumentException("Trailing receipt data");
         return receipt;
     }

@@ -41,12 +41,12 @@ public final class DeploymentOverlay {
         final int color;
         DeploymentCamera.Pixel pixel;
 
-        Marker(Point point, int color) {
+        Marker(Point point, int color, int number) {
             this.point = point;
             this.foot = Vec3.atBottomCenterOf(point.pos()).add(0, .055, 0);
             this.anchor = foot.add(0, .55, 0);
             this.arrow = Vec3.directionFromRotation(0, point.yaw());
-            this.label = point.team() + (point.kind() == SpawnPointKind.INITIAL ? " " : " +") + (point.source() + 1);
+            this.label = point.team() + (point.kind() == SpawnPointKind.INITIAL ? " " : " +") + number + (point.source() < 0 ? " *" : "");
             this.color = color;
         }
     }
@@ -83,6 +83,21 @@ public final class DeploymentOverlay {
     }
     private String dimensions;
     private Marker chosen;
+    private BlockPos floor;
+    private Vec3 ghost, direction;
+    private float ghostYaw;
+
+    void ghost(BlockPos ground, float angle) {
+        if (ground == null) {
+            ghost = null;
+            floor = null;
+        } else if (!ground.equals(floor) || ghost == null || ghostYaw != angle) {
+            floor = ground;
+            ghostYaw = angle;
+            ghost = Vec3.atBottomCenterOf(ground.above()).add(0, .055, 0);
+            direction = Vec3.directionFromRotation(0, angle);
+        }
+    }
     private Vec3 projectedFrom;
     private double span;
     private float yaw, pitch;
@@ -117,10 +132,11 @@ public final class DeploymentOverlay {
         cornerA = Vec3.atCenterOf(data.first());
         cornerB = Vec3.atCenterOf(data.second());
         dimensions = (int) area.getXsize() + " × " + (int) area.getYsize() + " × " + (int) area.getZsize();
+        int[][] counts = new int[data.teams().size()][SpawnPointKind.values().length];
         for (var point : data.points()) {
             if (!data.dimension().equals(point.dimension())) continue;
             int index = data.teams().indexOf(point.team());
-            markers.add(new Marker(point, COLORS[Math.floorMod(index, COLORS.length)]));
+            if (index >= 0) markers.add(new Marker(point, COLORS[index % COLORS.length], ++counts[index][point.kind().ordinal()]));
         }
     }
 
@@ -171,6 +187,7 @@ public final class DeploymentOverlay {
                 pen.box(new AABB(end).inflate(.01), BLUE);
             }
         }
+        if (ghost != null) pen.marker(ghost, direction, 0xFF66E8C9, false, 0);
         chosen = null;
         boolean project = !camera.position().equals(projectedFrom) || span != camera.span()
                 || yaw != camera.yaw() || pitch != camera.pitch() || selected != lastSelected;
@@ -185,7 +202,7 @@ public final class DeploymentOverlay {
             if (project) marker.pixel = !focus && distance > 224 * 224 ? null : camera.project(marker.anchor);
             if (marker.pixel == null) continue;
             if (focus) chosen = marker;
-            pen.marker(marker, focus, distance);
+            pen.marker(marker.foot, marker.arrow, focus ? GOLD : marker.color, focus, distance);
         }
         source.endBatch(RenderType.lines());
     }
@@ -254,16 +271,15 @@ public final class DeploymentOverlay {
             }
         }
 
-        void marker(Marker m, boolean selected, double distance) {
-            double x = m.foot.x, y = m.foot.y, z = m.foot.z;
-            int color = selected ? GOLD : m.color;
+        void marker(Vec3 foot, Vec3 arrow, int color, boolean selected, double distance) {
+            double x = foot.x, y = foot.y, z = foot.z;
             line(x, y, z, x, y + .46, z, color);
             if (!selected && distance > 80 * 80) return;
             int step = distance < 32 * 32 || selected ? 1 : 2;
             for (int i = 0; i < 16; i += step)
                 line(x + CIRCLE[i], y, z + CIRCLE[(i+4)%16],
                         x + CIRCLE[i+step], y, z + CIRCLE[(i+step+4)%16], color);
-            double dx = m.arrow.x, dz = m.arrow.z;
+            double dx = arrow.x, dz = arrow.z;
             line(x, y, z, x + dx * .87, y, z + dz * .87, color);
             for (int side = -1; side <= 1; side += 2)
                 line(x + dx * .87, y, z + dz * .87, x + dx * .62 + dz * .18 * side, y,

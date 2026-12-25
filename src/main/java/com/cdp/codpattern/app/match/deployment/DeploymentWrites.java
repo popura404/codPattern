@@ -7,18 +7,77 @@ import com.cdp.codpattern.network.map.DeploymentReceipt;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.level.ServerPlayer;
 
+import com.cdp.codpattern.network.map.DeploymentUpload;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.HashMap;
 import java.util.UUID;
 import java.util.function.Supplier;
 
 /** Server-thread ledger. Entries live exactly as long as the authorizing session, including failed operations. */
 public final class DeploymentWrites {
+    final DeploymentFragments fragments = new DeploymentFragments();
+    private int frameStart, frames;
     private record Outcome(Object payload, DeploymentResult result) {}
     private final HashMap<UUID, Outcome> receipts = new HashMap<>();
 
     public static void create(ServerPlayer player, CreateDeployment request) {
         submit(player, request.session(), request.operation(), request.sequence(), request.data(),
                 () -> DeploymentCreationService.create(player, request.data()));
+    }
+
+    public static void receive(ServerPlayer player, DeploymentUpload frame) {
+        var session = authorized(player, frame.session());
+        if (session == null) {
+            if (frame.offset() == 0) reject(player, frame, "expired");
+            return;
+        }
+        var state = session.writes;
+        int now = player.server.getTickCount();
+        if (now - state.frameStart >= 20) {
+            state.frameStart = now;
+            state.frames = 0;
+        }
+        if (++state.frames > 192) {
+            state.fragments.reset();
+            if (state.frames == 193) reject(player, frame, "rate_limited");
+            return;
+        }
+        byte[] complete;
+        try {
+            complete = state.fragments.accept(frame, now);
+        } catch (IllegalArgumentException conflict) {
+            reject(player, frame, "replay");
+            return;
+        }
+        if (complete == null) return;
+        submit(player, frame.session(), frame.operation(), frame.sequence(), fingerprint(complete), () -> {
+            DeploymentChangeSet changes;
+            try {
+                changes = DeploymentUpload.unpack(complete);
+            } catch (RuntimeException malformed) {
+                return DeploymentResult.fail("invalid_target");
+            }
+            var base = session.baseline;
+            if (base == null || !base.room().equals(changes.room()) || !base.revision().equals(changes.revision()))
+                return DeploymentResult.fail("stale");
+            return DeploymentCommitService.commit(player, base, changes);
+        });
+    }
+
+    private static void reject(ServerPlayer player, DeploymentUpload frame, String code) {
+        ModNetworkChannel.sendToPlayer(new DeploymentReceipt(frame.session(), frame.operation(),
+                DeploymentResult.fail(code)), player);
+    }
+
+    private static String fingerprint(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     static Session authorized(ServerPlayer player, UUID token) {
