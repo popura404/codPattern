@@ -2,7 +2,7 @@
 
 [中文文档](docs/README.md) | [English README](docs/README.en.md) | [详细 Guide](docs/GUIDE.md) | [Q&A](docs/QANDA.md) | [更新日志](docs/CHANGES.md)
 
-> 当前版本为 `0.10.5b`（Beta）。[查看本版更新](docs/CHANGES.md#v0105b)
+> 当前版本为 `0.11.0b`（Beta）。[查看本版更新](docs/CHANGES.md#v0110b)
 
 COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组，提供 COD 风格的背包预设、局内改枪、房间与对局流程，以及对应的服务端存储和客户端 HUD。
 
@@ -15,10 +15,11 @@ COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 - 主模组发行 JAR 内置 Forge 版 Modern UI `3.12.0.1`。客户端和服务端的 `mods/` 均安装同版 COD Pattern 和 TaCZ。构建发行 JAR 的命令见 [Guide 的本地构建说明](docs/GUIDE.md#10-本地构建与验证)。
 - 地图目录：`<世界>/serverconfig/codpattern/maps/`。旧存储通过 `/cdp map migrate check`、`/cdp map migrate confirm` 手动迁移，完成后重启服务端或重新进入单人世界。
 
-## 0.10.5b 更新亮点
+## 0.11.0b 更新亮点
 
-- 在「军械改造」中悬停配件或用键盘移动焦点，模型和属性对比会同步预览。移到「无配件」还能预览卸下效果，预览不会改动当前装配。
-- 冲锋团队竞技和战术团队竞技的 HUD 按目标分数显示各队进度。附属模组可[注册队伍、扩展规则或接入个人混战](docs/TEAMS.md)，也可通过 [`forceVictory(teamName)`](docs/GUIDE.md#附属模组指定胜方) 指定胜方，结算界面和战绩文件保留实际比分。
+- 冲锋团队竞技和战术团队竞技开战后自动显示小地图，退房或对局结束时关闭。
+- 减少空房间轮询、重复的大厅同步和未变更数据的写盘，改进断线重连与对局结束时的玩家状态恢复。
+- 补齐简体中文、繁体中文、英语和日语的工具提示及管理命令反馈。
 
 ## 文档
 
@@ -26,6 +27,8 @@ COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 - [安装、开图、管理、迁移与构建](docs/GUIDE.md)
 - [常见问题](docs/QANDA.md)
 - [英文说明](docs/README.en.md)
+- [队伍与个人混战接口](docs/TEAMS.md)
+- [玩家状态规则](docs/PLAYER-STATE.md)
 - [版本历史](docs/CHANGES.md)
 
 本项目采用 [GPL-3.0-only](LICENSE.txt) 许可证，相关致谢见 [CREDITS.txt](CREDITS.txt)。

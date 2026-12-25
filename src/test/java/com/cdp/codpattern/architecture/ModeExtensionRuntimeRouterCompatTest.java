@@ -59,11 +59,11 @@ public final class ModeExtensionRuntimeRouterCompatTest {
                 "src/main/java/com/cdp/codpattern/compat/fpsmatch/event/ModeRoomTickEventHandler.java"));
 
         require(!login.contains("app.zombies") && !login.contains("ZombiesMap"),
-                "future-main login route must not import Zombies recovery implementation");
+                "main login route must not import Zombies recovery implementation");
         require(login.contains("ModePlayerLoginContributors.route(serverPlayer)"),
-                "future-main login route should dispatch through public contributors");
+                "main login route should dispatch through public contributors");
         require(!tick.contains("app.zombies") && !tick.contains("ZombiesActiveMobCounter"),
-                "future-main entity reconciliation route must not import Zombies counters");
+                "main entity reconciliation route must not import Zombies counters");
         require(tick.contains("ModeEntityReconciliationContributors.onMissingEntity(entry)"),
                 "missing tracked entities should dispatch through mode-owned callbacks");
     }

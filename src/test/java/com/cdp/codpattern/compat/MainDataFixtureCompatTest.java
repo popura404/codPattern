@@ -1,6 +1,5 @@
-package com.cdp.codpattern.compat.modesplit;
+package com.cdp.codpattern.compat;
 
-import com.cdp.codpattern.architecture.ModeSplitVerificationRoots;
 import com.cdp.codpattern.compat.fpsmatch.data.CodTacticalTdmMapData;
 import com.cdp.codpattern.compat.fpsmatch.data.CodTdmMapData;
 import com.cdp.codpattern.compat.fpsmatch.data.CodTdmMapDefinitionChecks;
@@ -20,20 +19,21 @@ import net.minecraft.world.item.Items;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Main-owned Phase 0 map, shared-config, and backpack fixture runner. */
-public final class Phase0MainDataFixtureCompatTest {
-    private Phase0MainDataFixtureCompatTest() {
+/** Compatibility checks for saved maps, weapon filters and backpack data. */
+public final class MainDataFixtureCompatTest {
+    private MainDataFixtureCompatTest() {
     }
 
     public static void main(String[] args) throws Exception {
         runAll();
-        System.out.println("PASS phase0 main data fixture compat");
+        System.out.println("PASS main data fixture compat");
     }
 
     public static void runAll() throws Exception {
@@ -131,7 +131,7 @@ public final class Phase0MainDataFixtureCompatTest {
     }
 
     private static void configFixturesCharacterizeCurrentReadWriteRules() throws Exception {
-        Path tempRoot = Files.createTempDirectory("phase0-main-config-fixtures-");
+        Path tempRoot = Files.createTempDirectory("cdp-main-config-fixtures-");
         try {
             characterizeWeaponFilter(tempRoot);
             characterizeBackpackConfig(tempRoot);
@@ -213,7 +213,13 @@ public final class Phase0MainDataFixtureCompatTest {
     }
 
     private static String readFixture(String relativePath) throws IOException {
-        return Files.readString(ModeSplitVerificationRoots.testResource("mode-split/phase0/" + relativePath));
+        String path = "/compat/" + relativePath;
+        try (var stream = MainDataFixtureCompatTest.class.getResourceAsStream(path)) {
+            if (stream == null) {
+                throw new IOException("Missing test resource: " + path);
+            }
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     private static void assertOrdered(String source, String label, String... tokens) {

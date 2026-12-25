@@ -4,7 +4,7 @@ import com.cdp.codpattern.app.match.model.TeamDescriptor;
 import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.service.TdmSettlementTiming;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
-import com.cdp.codpattern.verification.phase7.MainOnlyVerificationBootstrap;
+import com.cdp.codpattern.verification.MainOnlyVerificationBootstrap;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;

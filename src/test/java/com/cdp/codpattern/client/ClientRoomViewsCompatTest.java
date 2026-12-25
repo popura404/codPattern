@@ -186,8 +186,15 @@ public final class ClientRoomViewsCompatTest {
     private static void checkOptionalWireTails(RoomViewFrame frame) {
         var wire = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            wire.writeUUID(UUID.randomUUID()).writeUtf("spectator").writeInt(10);
-            require(DeathCamPacket.decode(wire).frame() == null && !wire.isReadable(), "legacy short death-camera payload");
+            UUID killer = UUID.randomUUID();
+            wire.writeUUID(killer).writeUtf("spectator").writeInt(10);
+            var legacyCamera = DeathCamPacket.decode(wire);
+            require(legacyCamera.frame() == null && !wire.isReadable(), "legacy short death-camera payload");
+            wire.clear();
+            legacyCamera.encode(wire);
+            require(killer.equals(wire.readUUID()) && "spectator".equals(wire.readUtf())
+                            && wire.readInt() == 10 && wire.readInt() == 10 && !wire.isReadable(),
+                    "legacy camera uses its duration as the respawn delay without locking rotation");
             wire.clear();
             wire.writeUUID(UUID.randomUUID()).writeUtf("spectator").writeInt(10).writeInt(12);
             wire.writeFloat(Float.NaN).writeFloat(Float.NaN);
@@ -199,7 +206,14 @@ public final class ClientRoomViewsCompatTest {
             require(frame.equals(DeathCamPacket.decode(wire).frame()) && !wire.isReadable(), "scoped camera round-trip");
             wire.clear();
             wire.writeInt(3).writeInt(4).writeInt(100);
-            require(ScoreUpdatePacket.decode(wire).frame() == null && !wire.isReadable(), "legacy short score payload");
+            var legacyScore = ScoreUpdatePacket.decode(wire);
+            require(legacyScore.frame() == null && !wire.isReadable(), "legacy short score payload");
+            wire.clear();
+            legacyScore.encode(wire);
+            require(wire.readInt() == 3 && wire.readInt() == 4 && wire.readInt() == 100 && wire.readInt() == 2
+                            && Map.of(wire.readUtf(), wire.readInt(), wire.readUtf(), wire.readInt())
+                                    .equals(Map.of("kortac", 3, "specgru", 4)) && !wire.isReadable(),
+                    "legacy scores populate both named teams");
             wire.clear();
             wire.writeInt(3).writeInt(4).writeInt(100).writeInt(1);
             wire.writeUtf("kortac").writeInt(3);

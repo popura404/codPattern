@@ -1,0 +1,44 @@
+// Run each entry in its own JVM. In particular, mode registration freezes global registries.
+def compatibilityChecks = [
+        runCommonCompatSuite            : 'com.cdp.codpattern.verification.CommonCompatTestSuite',
+        runPvpBaselineCompatSuite       : 'com.cdp.codpattern.app.tdm.service.PvpBaselineCompatTestSuite',
+        runFrontlineRegressionSuite     : 'com.cdp.codpattern.app.tdm.service.FrontlineRegressionSuite',
+        runTeamDeathmatchRegressionSuite: 'com.cdp.codpattern.app.tdm.service.TeamDeathmatchRegressionSuite',
+        runMainDataFixtureCompat        : 'com.cdp.codpattern.compat.MainDataFixtureCompatTest',
+        runMainOnlyBootstrapCompat      : 'com.cdp.codpattern.verification.MainOnlyBootstrapCompatTest',
+        runExternalModeContributorCompat: 'external.ExternalModeContributorCompatTest',
+        runMinimapOwnership             : 'com.cdp.codpattern.client.gui.minimap.MinimapOwnershipTest',
+        runMinimapRendering             : 'com.cdp.codpattern.client.gui.minimap.MinimapRenderingCompatTest',
+        runForceEndCompat               : 'com.cdp.codpattern.app.match.runtime.termination.ForceEndCoordinatorCompatTest',
+        runMapRenameCompat              : 'com.cdp.codpattern.app.match.management.MapRenameCompatTest',
+        runMapDefaultsCompat            : 'com.cdp.codpattern.config.storage.MapDefaultsCompatTest',
+        runMapStorageCompat             : 'com.cdp.codpattern.config.storage.MapStorageMigrationCompatTest'
+]
+
+compatibilityChecks.each { name, entry ->
+    tasks.register(name, JavaExec) {
+        group = 'verification'
+        description = "Run ${entry.tokenize('.').last()}."
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entry
+        dependsOn tasks.named('testClasses')
+    }
+}
+
+tasks.named('runPvpBaselineCompatSuite') {
+    dependsOn 'runFrontlineRegressionSuite', 'runTeamDeathmatchRegressionSuite'
+}
+
+tasks.register('runMainCompatibilitySuite') {
+    group = 'verification'
+    description = 'Run the main mod compatibility checks. Run storage migration separately with runMapStorageCompat.'
+    dependsOn(compatibilityChecks.keySet() - ['runMapStorageCompat'])
+}
+
+tasks.register('runConfigSaveBenchmark', JavaExec) {
+    group = 'verification'
+    description = 'Measure explicit backpack saves in an isolated 16-player configuration.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.cdp.codpattern.config.ConfigSaveBenchmark'
+    dependsOn tasks.named('testClasses')
+}

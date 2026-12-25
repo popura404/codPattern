@@ -1,4 +1,4 @@
-package com.cdp.codpattern.architecture.phase7;
+package com.cdp.codpattern.verification;
 
 import com.cdp.codpattern.CodPatternConstants;
 import com.cdp.codpattern.app.match.BuiltInGameModes;
@@ -8,32 +8,26 @@ import com.cdp.codpattern.app.match.editor.ModeMapEditorSchemaRegistry;
 import com.cdp.codpattern.app.match.model.ClientModePresentationRegistry;
 import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceRegistry;
 
-import java.net.URL;
-import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 
-public final class MainOnlyFreshProcessCompatTest {
-    private static final String ZOMBIES_BOOTSTRAP_RESOURCE =
-            "com/cdp/codpattern/app/zombies/bootstrap/ZombiesBootstrap.class";
-    private static final String COMPOSITION_SHIM_RESOURCE =
-            "com/cdp/codpattern/CodPattern.class";
-
-    private MainOnlyFreshProcessCompatTest() {
+public final class MainOnlyBootstrapCompatTest {
+    private MainOnlyBootstrapCompatTest() {
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws ClassNotFoundException {
         require("codpattern".equals(CodPatternConstants.MOD_ID),
                 "main-owned mod identity must retain the existing namespace");
-        requireResourceAbsent(ZOMBIES_BOOTSTRAP_RESOURCE);
-        requireResourceAbsent(COMPOSITION_SHIM_RESOURCE);
-        requireIsolatedClasspath();
+        ClassLoader loader = MainOnlyBootstrapCompatTest.class.getClassLoader();
+        Class.forName("com.cdp.codpattern.CodPattern", false, loader);
+        for (String className : List.of(
+                "com.cdp.codpattern.app.zombies.bootstrap.ZombiesBootstrap",
+                "com.cdp.codpattern.app.zombies.model.ZombiesGameModeDefinitions",
+                "com.cdp.codpattern.compat.fpsmatch.map.zombies.ZombiesRuntimeProvider")) {
+            require(loader.getResource(className.replace('.', '/') + ".class") == null,
+                    "addon implementation leaked into the main-only classpath: " + className);
+        }
 
-        Phase7MainOnlyVerificationBootstrap.install();
-
-        List<String> definitions = GameModeRegistry.orderedDefinitions().stream()
-                .map(definition -> definition.gameType())
-                .toList();
+        List<String> definitions = MainOnlyVerificationBootstrap.install();
         require(definitions.equals(List.of(BuiltInGameModes.FRONTLINE, BuiltInGameModes.TEAM_DEATHMATCH)),
                 "fresh main-only bootstrap must install exactly Frontline then Team Deathmatch: " + definitions);
         require(BuiltInGameModes.FRONTLINE.equals(
@@ -73,32 +67,7 @@ public final class MainOnlyFreshProcessCompatTest {
         require(ClientModePresentationRegistry.find(BuiltInGameModes.ZOMBIES).isEmpty(),
                 "fresh main-only bootstrap must not inherit a Zombies client presentation");
 
-        System.out.println("PASS Phase 7 fresh-process main-only logical bootstrap");
-    }
-
-    private static void requireIsolatedClasspath() {
-        String expectedMainOnly = System.getProperty("modeSplit.phase7.mainOnlyClasses", "");
-        String forbiddenCombined = System.getProperty("modeSplit.phase7.combinedMainClasses", "");
-        require(!expectedMainOnly.isBlank(), "main-only classes path was not supplied by the Gradle fence");
-
-        List<Path> entries = Arrays.stream(System.getProperty("java.class.path", "")
-                        .split(java.io.File.pathSeparator))
-                .filter(entry -> !entry.isBlank())
-                .map(entry -> Path.of(entry).toAbsolutePath().normalize())
-                .toList();
-        Path expected = Path.of(expectedMainOnly).toAbsolutePath().normalize();
-        require(entries.contains(expected), "fresh JVM classpath does not contain the filtered main-only output");
-        if (!forbiddenCombined.isBlank()) {
-            Path forbidden = Path.of(forbiddenCombined).toAbsolutePath().normalize();
-            require(!entries.contains(forbidden),
-                    "fresh JVM classpath accidentally contains the combined production output: " + forbidden);
-        }
-    }
-
-    private static void requireResourceAbsent(String resourceName) {
-        ClassLoader loader = MainOnlyFreshProcessCompatTest.class.getClassLoader();
-        URL resource = loader.getResource(resourceName);
-        require(resource == null, "addon/shim implementation leaked into the main-only classpath: " + resource);
+        System.out.println("PASS main-only bootstrap");
     }
 
     private static void require(boolean condition, String message) {

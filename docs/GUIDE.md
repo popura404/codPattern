@@ -2,7 +2,7 @@
 
 [项目概览](README.md) | [Q&A](QANDA.md) | [更新日志](CHANGES.md)
 
-> 本文对应 `0.10.5b`，说明主模组已经实现的玩法、配置和地图管理流程。Zombies 是可选独立附属，具体玩法与部署工具以附属仓库为准。
+> 本文对应 `0.11.0b`，说明主模组已经实现的玩法、配置和地图管理流程。Zombies 是可选独立附属，具体玩法与部署工具以附属仓库为准。
 
 ## 1. 安装与首次开局
 
@@ -485,3 +485,7 @@ bash ./gradlew runGameTestServer
 ```
 
 需要独立 GameTest 运行目录时，可加 `-PgameTestRunDir=run-gametest`。这些入口验证主模组拥有的通用能力、FTL／TDM 与 PVP 行为，附属测试在附属仓库执行。
+
+主模组兼容性检查包含地图默认值、改名及强制结束后的恢复检查。另行运行 `runMapStorageCompat` 可验证旧存档迁移。默认值和迁移测试会在临时目录中创建符号链接，需要系统允许此操作。
+
+发行包不包含 GameTest 类和测试结构。要在 Forge 正式运行环境中测试改枪流程，请单独运行 `buildGameTestJar`，再按[改枪验收说明](../tools/refit-runtime/README.md)准备隔离的测试目录。

@@ -2,7 +2,7 @@
 
 [Repository README](../README.md) | [中文文档](README.md) | [Detailed Guide (Chinese)](GUIDE.md) | [Q&A (Chinese)](QANDA.md) | [Changelog](CHANGES.md)
 
-> This document covers `0.10.5b` (Beta). Before upgrading an existing world, back up the world save and the game directory's `fpsmatch/` folder. See [GUIDE.md](GUIDE.md) for migration steps.
+> This document covers `0.11.0b` (Beta). Before upgrading an existing world, back up the world save and the game directory's `fpsmatch/` folder. See [GUIDE.md](GUIDE.md) for migration steps.
 
 ## Overview
 

@@ -13,10 +13,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public final class Phase3RuntimePrimitivesCompatTest {
+public final class RuntimePrimitivesCompatTest {
     private static final UUID PLAYER = UUID.fromString("52000000-0000-0000-0000-000000000001");
 
-    private Phase3RuntimePrimitivesCompatTest() {
+    private RuntimePrimitivesCompatTest() {
     }
 
     public static void main(String[] args) {

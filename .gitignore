@@ -16,7 +16,7 @@ out
 # gradle
 build
 .gradle
-.gradle-codex
+.gradle-*
 
 # Python bytecode caches
 __pycache__/
@@ -26,13 +26,16 @@ __pycache__/
 libs-extracted
 libs-src
 
-# Legacy addon-only verification scripts in older working directories
-/gradle/mode-split-compatibility-manifest.gradle
-/gradle/mode-split-dependency-ratchet.gradle
-/gradle/mode-split-packet-codec.gradle
-/gradle/mode-split-physical-verification.gradle
-/gradle/mode-split-send-route.gradle
-/gradle/mode-split-translation-calls.gradle
+# Local assistant settings, work notes and generated output
+/.codex/
+/.agents/
+/.claude/
+/AGENTS.md
+/CLAUDE.md
+/PLANS.md
+/outputs/
+/temp/
+/tmp/
 
 # Local Forge runs (saves, options, screenshots, and server data)
 /run/
@@ -47,6 +50,7 @@ src_dump.txt
 mcmodsrepo
 
 # Files from Forge MDK
+/changelog.txt
 forge*changelog.txt
 
 # editors/OS

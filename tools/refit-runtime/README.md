@@ -4,8 +4,10 @@
 
 ### 准备服务端
 
+普通服务端和客户端使用 `verifyMainOnlyDistribution` 生成的发行包。只有运行 GameTest 和时长验收时才需要带测试类的专用包。先运行 `./gradlew buildGameTestJar`（Windows 使用 `.\gradlew.bat buildGameTestJar`），把 `build/gametest/` 下生成的 `codpattern-<版本>-gametest.jar` 传给 `--cdp-jar`。两个包的模组 ID 相同，不要同时安装。
+
 ```sh
-python tools/refit-runtime/production_prepare.py --tacz-jar "/path/to/tacz.jar" --cdp-jar "/path/to/codpattern.jar" --libraries "/path/to/.minecraft/libraries" --output build/refit-production --gametest
+python tools/refit-runtime/production_prepare.py --tacz-jar "/path/to/tacz.jar" --cdp-jar "build/gametest/codpattern-<版本>-gametest.jar" --libraries "/path/to/.minecraft/libraries" --output build/refit-production --gametest
 ```
 
 把示例路径换为实际位置。Java 工具未加入 PATH 时给准备命令传 `--java` 和 `--javac`。准备过程从已安装的发行包复制原始 JAR，记录 SHA-256，构造正式 SRG 类路径并生成独立的 `smoke` 和 `gametest` 目录。可重复传 `--gunpack /path/to/pack.zip` 或枪包目录，让服务端和后续客户端使用同一份装备。每次准备指定新的输出目录。

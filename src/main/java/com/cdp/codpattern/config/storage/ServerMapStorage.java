@@ -188,16 +188,17 @@ public final class ServerMapStorage {
             try {
                 MapStorageMigration.Plan plan = migration.inspect();
                 server.execute(() -> {
-                    source.sendSuccess(() -> Component.literal("World: " + paths().world() + "\nLegacy: " + paths().legacy()
-                            + "\nMigration units: " + plan.units().size()), false);
+                    source.sendSuccess(() -> Component.translatable("message.codpattern.storage.summary",
+                            paths().world().toString(), paths().legacy().toString(), plan.units().size()), false);
                     for (var unit : plan.units().stream().limit(30).toList()) {
-                        source.sendSuccess(() -> Component.literal(unit.id() + " (" + unit.files().size() + " files)"), false);
+                        source.sendSuccess(() -> Component.translatable("message.codpattern.storage.unit",
+                                unit.id(), unit.files().size()), false);
                         for (var file : unit.files().stream().limit(5).toList()) source.sendSuccess(() -> Component.literal(file.source() + " -> " + file.target()), false);
                     }
                     plan.problems().stream().limit(30).forEach(problem -> source.sendFailure(Component.literal(problem)));
                     if (plan.units().size() > 30 || plan.problems().size() > 30) {
-                        source.sendSuccess(() -> Component.literal("Preview truncated: " + plan.units().size() + " units, "
-                                + plan.problems().size() + " problems. No conflicting units will be migrated."), false);
+                        source.sendSuccess(() -> Component.translatable("message.codpattern.storage.truncated",
+                                plan.units().size(), plan.problems().size()), false);
                     }
                     if (!execute || (plan.units().isEmpty() && !migration.hasMigrationRecord())) {
                         commandBusy.set(false); refresh(); return;
@@ -228,13 +229,15 @@ public final class ServerMapStorage {
                             }
                             if (finished.failed() == 0 && finished.markerWritten()) broadcast("message.codpattern.storage.complete");
                             else broadcast("message.codpattern.storage.partial", finished.completed(), finished.failed());
-                            source.sendSuccess(() -> Component.literal("Report: " + migration.journalPath() + "\nMarker: " + migration.markerPath()), false);
+                            source.sendSuccess(() -> Component.translatable("message.codpattern.storage.report",
+                                    migration.journalPath().toString(), migration.markerPath().toString()), false);
                         });
                     });
                 });
             } catch (Exception e) {
                 commandBusy.set(false);
-                server.execute(() -> source.sendFailure(Component.literal("Migration preflight failed: " + e.getMessage())));
+                server.execute(() -> source.sendFailure(Component.translatable("message.codpattern.storage.preflight_failed",
+                        String.valueOf(e.getMessage()))));
             }
         });
     }

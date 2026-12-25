@@ -1,4 +1,4 @@
-package external.modesplit;
+package external;
 
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.GameModeRuntimeProvider;
@@ -38,18 +38,14 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
-/**
- * Phase 7 fixture deliberately lives outside the product namespace. It proves that a new mode can
- * reach the documented definition, provider, event, network, and client routes without a branch in
- * future-main routing or a dependency on the combined-distribution shim.
- */
-public final class Phase7ExternalModeContributorCompatTest {
+/** Exercise the public mode extension API from outside the product package. */
+public final class ExternalModeContributorCompatTest {
     private static final String GAME_TYPE = "externalarena";
     private static final String ALIAS = "external_arena";
     private static final String CLIENT_ACTION_ID = "externalarena:open_panel";
     private static final String NETWORK_SLOT_ID = "externalarena:state_sync";
 
-    private Phase7ExternalModeContributorCompatTest() {
+    private ExternalModeContributorCompatTest() {
     }
 
     public static void main(String[] args) throws Exception {
@@ -61,9 +57,9 @@ public final class Phase7ExternalModeContributorCompatTest {
         loginRecoveryReachesTheProductionEventContributionRoute(fixture);
         packetRegistrationReachesAnIsolatedPublicNetworkRoute(fixture);
         clientPresentationAndOpaqueActionReachPublicClientRoutes(fixture);
-        futureMainContainsNoFixtureSpecificRouting();
+        mainContainsNoFixtureSpecificRouting();
 
-        System.out.println("PASS phase7 synthetic external mode contributor");
+        System.out.println("PASS external mode contributor");
     }
 
     private static void definitionAndAliasReachThePublicRegistry(ExternalModeFixture fixture) {
@@ -91,6 +87,10 @@ public final class Phase7ExternalModeContributorCompatTest {
                 "the external event contributor should preserve shared login continuation");
         require(fixture.loginCalls.get() == 1,
                 "the external login contributor should be invoked exactly once through the production route");
+        fixture.stopLogin = true;
+        require(ModePlayerLoginContributors.route(null) == ModePlayerLoginContributor.LoginDisposition.STOP_SHARED_LOGIN
+                        && fixture.loginCalls.get() == 2,
+                "the external contributor can stop shared login");
     }
 
     private static void packetRegistrationReachesAnIsolatedPublicNetworkRoute(ExternalModeFixture fixture) {
@@ -103,12 +103,16 @@ public final class Phase7ExternalModeContributorCompatTest {
                 "the isolated network route should execute the external registration exactly once");
         require(reservedDiscriminator.get() == 700,
                 "an installed external contribution must not consume the reservation fallback");
+        require(!fixture.networkRegistry.registerOrReserve(
+                        "externalarena:missing", reservedDiscriminator::getAndIncrement)
+                        && reservedDiscriminator.get() == 701,
+                "an absent packet must reserve exactly one discriminator");
     }
 
     private static void clientPresentationAndOpaqueActionReachPublicClientRoutes(ExternalModeFixture fixture) {
         ClientModePresentation presentation = ClientModePresentationRegistry.find(ALIAS)
                 .orElseThrow(() -> new AssertionError("external client presentation was not registered"));
-        require(new ResourceLocation("externalarena", "textures/gui/mode_preview.png")
+        require(ResourceLocation.fromNamespaceAndPath("externalarena", "textures/gui/mode_preview.png")
                         .equals(presentation.previewTexture()),
                 "the external presentation should retain its addon-owned resource namespace");
 
@@ -118,7 +122,7 @@ public final class Phase7ExternalModeContributorCompatTest {
                 "the external client action should receive its payload exactly once");
     }
 
-    private static void futureMainContainsNoFixtureSpecificRouting() throws Exception {
+    private static void mainContainsNoFixtureSpecificRouting() throws Exception {
         Path mainJava = Path.of("src/main/java");
         try (Stream<Path> sources = Files.walk(mainJava)) {
             Optional<Path> fixtureBranch = sources
@@ -131,12 +135,12 @@ public final class Phase7ExternalModeContributorCompatTest {
         }
 
         String ownSource = Files.readString(Path.of(
-                "src/test/java/external/modesplit/Phase7ExternalModeContributorCompatTest.java"));
+                "src/test/java/external/ExternalModeContributorCompatTest.java"));
         require(ownSource.lines().map(String::stripLeading).filter(line -> line.startsWith("import "))
                         .noneMatch(line -> line.contains("app.zombies")
                                 || line.contains("ZombiesBootstrap")
                                 || line.contains("com.cdp.codpattern.CodPattern")),
-                "the external fixture must not depend on addon implementations or the composition shim");
+                "the external fixture must not depend on addon implementations or the main entrypoint");
     }
 
     private static boolean containsFixtureIdentity(Path source) {
@@ -152,6 +156,7 @@ public final class Phase7ExternalModeContributorCompatTest {
     }
 
     private static final class ExternalModeFixture {
+        private boolean stopLogin;
         private final AtomicInteger loginCalls = new AtomicInteger();
         private final AtomicInteger clientActionCalls = new AtomicInteger();
         private final AtomicInteger networkRegistrations = new AtomicInteger();
@@ -168,7 +173,7 @@ public final class Phase7ExternalModeContributorCompatTest {
             @Override
             public LoginDisposition onPlayerLogin(net.minecraft.server.level.ServerPlayer player) {
                 loginCalls.incrementAndGet();
-                return LoginDisposition.CONTINUE;
+                return stopLogin ? LoginDisposition.STOP_SHARED_LOGIN : LoginDisposition.CONTINUE;
             }
         };
         private final GameModeDefinition definition = new GameModeDefinition(
@@ -188,7 +193,7 @@ public final class Phase7ExternalModeContributorCompatTest {
                 Optional.of(persistenceProvider),
                 Optional.of(editorSchema),
                 Optional.of(new ClientModePresentation(
-                        new ResourceLocation("externalarena", "textures/gui/mode_preview.png"),
+                        ResourceLocation.fromNamespaceAndPath("externalarena", "textures/gui/mode_preview.png"),
                         320,
                         180,
                         0xFF55CCAA,
@@ -199,7 +204,7 @@ public final class Phase7ExternalModeContributorCompatTest {
             ModeModules.contribute(new ModeModule() {
                 @Override
                 public ResourceLocation id() {
-                    return new ResourceLocation("externalarena", "mode");
+                    return ResourceLocation.fromNamespaceAndPath("externalarena", "mode");
                 }
 
                 @Override

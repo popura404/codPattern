@@ -10,8 +10,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
-public final class Phase5ContributionPrimitivesCompatTest {
-    private Phase5ContributionPrimitivesCompatTest() {
+public final class ModeContributionCompatTest {
+    private ModeContributionCompatTest() {
     }
 
     public static void main(String[] args) throws Exception {
@@ -19,9 +19,9 @@ public final class Phase5ContributionPrimitivesCompatTest {
         opaqueClientActionsDoNotTypeAddonPayloadsInTheCommonBridge();
         clientPresentationsCarryTheirCompleteNamespace();
         legacySharedPreviewResolvesToBundledJpeg();
-        futureMainBlockersContainNoZombiesImplementationReferences();
-        splitEntrypointsContainOnlyTheirOwnedBootstrapWiring();
-        System.out.println("PASS phase5 contribution primitives compat");
+        coreServicesContainNoZombiesImplementationReferences();
+        mainEntrypointOnlyInstallsCoreBootstrap();
+        System.out.println("PASS mode contributions");
     }
 
     private static void absentNetworkContributionsReserveTheirLegacySlot() {
@@ -41,12 +41,12 @@ public final class Phase5ContributionPrimitivesCompatTest {
 
     private static void opaqueClientActionsDoNotTypeAddonPayloadsInTheCommonBridge() {
         AtomicInteger handled = new AtomicInteger();
-        ModeClientActionHandlers.register("compat:phase5", payload -> {
+        ModeClientActionHandlers.register("compat:contribution", payload -> {
             if ("payload".equals(payload)) {
                 handled.incrementAndGet();
             }
         });
-        require(ModeClientActionHandlers.dispatch("compat:phase5", "payload"),
+        require(ModeClientActionHandlers.dispatch("compat:contribution", "payload"),
                 "installed opaque client actions should dispatch");
         require(handled.get() == 1, "opaque client action payload should reach the installed handler once");
         require(!ModeClientActionHandlers.dispatch("compat:missing", "payload"),
@@ -73,7 +73,7 @@ public final class Phase5ContributionPrimitivesCompatTest {
                 "shared preview must remain available to legacy addons at 4K");
     }
 
-    private static void futureMainBlockersContainNoZombiesImplementationReferences() throws Exception {
+    private static void coreServicesContainNoZombiesImplementationReferences() throws Exception {
         List<Path> paths = List.of(
                 Path.of("src/main/java/com/cdp/codpattern/adapter/forge/network/FpsmPacketRegistrar.java"),
                 Path.of("src/main/java/com/cdp/codpattern/client/network/ClientPacketBridgeInstaller.java"),
@@ -95,25 +95,17 @@ public final class Phase5ContributionPrimitivesCompatTest {
                             && !source.contains("ZombiesDeployTool")
                             && !source.contains("ZombiesBoxInteractionBlock")
                             && !source.contains("ZombiesHudOverlay"),
-                    "future-main blocker still types a Zombies implementation: " + path);
+                    "main service depends on a Zombies implementation: " + path);
         }
     }
 
-    private static void splitEntrypointsContainOnlyTheirOwnedBootstrapWiring() throws Exception {
+    private static void mainEntrypointOnlyInstallsCoreBootstrap() throws Exception {
         String mainSource = Files.readString(Path.of("src/main/java/com/cdp/codpattern/CodPattern.java"));
-        String addonSource = Files.readString(Path.of(
-                "../zombies-addon/src/main/java/com/cdp/codpattern/zombiesaddon/ZombiesAddon.java"));
         require(mainSource.contains("CoreBootstrap.install(modEventBus);")
                         && !mainSource.contains("ZombiesBootstrap"),
                 "main entrypoint should install only the core bootstrap");
-        int compatibility = addonSource.indexOf("ZombiesAddonCompatibility.install(localVersion);");
-        int zombies = addonSource.indexOf("ZombiesBootstrap.install(modEventBus);");
-        require(compatibility >= 0 && zombies > compatibility && !addonSource.contains("CoreBootstrap"),
-                "addon entrypoint should enforce compatibility before installing only Zombies");
-        require(!mainSource.contains("@SubscribeEvent") && !mainSource.contains("ModNetworkChannel.register()")
-                        && !addonSource.contains("@SubscribeEvent")
-                        && !addonSource.contains("ModNetworkChannel.register()"),
-                "split entrypoints should contain no lifecycle implementation beyond owned wiring");
+        require(!mainSource.contains("@SubscribeEvent") && !mainSource.contains("ModNetworkChannel.register()"),
+                "the main entrypoint must delegate lifecycle wiring to the core bootstrap");
     }
 
     private static void require(boolean condition, String message) {

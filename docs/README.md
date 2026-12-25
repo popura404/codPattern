@@ -2,7 +2,7 @@
 
 [仓库入口](../README.md) | [English README](README.en.md) | [详细 Guide](GUIDE.md) | [Q&A](QANDA.md) | [更新日志](CHANGES.md)
 
-> 本文对应 `0.10.5b`（Beta）。旧世界升级前请备份世界存档和游戏目录下的 `fpsmatch/`，迁移步骤见 [GUIDE.md](GUIDE.md)。
+> 本文对应 `0.11.0b`（Beta）。旧世界升级前请备份世界存档和游戏目录下的 `fpsmatch/`，迁移步骤见 [GUIDE.md](GUIDE.md)。
 
 ## 项目概览
 

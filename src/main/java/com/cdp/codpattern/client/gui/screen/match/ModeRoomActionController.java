@@ -511,7 +511,7 @@ public class ModeRoomActionController {
                 case "TRANSFER_BUSY" -> Component.translatable("screen.codpattern.room.error.transfer_busy").getString();
                 case "TRANSFER_FAILED" -> Component.translatable("screen.codpattern.room.error.transfer_failed").getString();
                 case "STALE" -> Component.translatable("message.codpattern.room.stale_action").getString();
-                case "RECOVERY_PENDING" -> Component.translatable("message.codpattern.force_end.pending").getString();
+                case "RECOVERY_PENDING" -> Component.translatable("screen.codpattern.room.error.recovery_pending").getString();
                 case "MAP_NOT_FOUND" -> Component.translatable("screen.codpattern.room.error.map_not_found")
                         .getString();
                 case "PHASE_LOCKED" -> Component.translatable("screen.codpattern.room.error.phase_locked")

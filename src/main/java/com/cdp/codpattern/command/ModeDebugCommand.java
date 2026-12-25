@@ -81,12 +81,12 @@ public final class ModeDebugCommand {
         Optional<ModeRoomLifecyclePort> lifecyclePort = FpsMatchGatewayProvider.gateway()
                 .findPlayerRoomLifecyclePort(player);
         if (lifecyclePort.isEmpty()) {
-            source.sendSuccess(() -> Component.literal("No current mode room."), false);
+            source.sendSuccess(() -> Component.translatable("command.codpattern.mode.debug.no_room"), false);
             return 0;
         }
         ModeRoomLifecyclePort port = lifecyclePort.get();
-        source.sendSuccess(() -> Component.literal("Current room: " + port.roomId().encode()), false);
-        source.sendSuccess(() -> Component.literal("Mode: " + port.gameType() + ", map: " + port.mapName()), false);
+        source.sendSuccess(() -> Component.translatable("command.codpattern.mode.debug.room", port.roomId().encode()), false);
+        source.sendSuccess(() -> Component.translatable("command.codpattern.mode.debug.mode_map", port.gameType(), port.mapName()), false);
         return 1;
     }
 
@@ -98,8 +98,8 @@ public final class ModeDebugCommand {
         List<ModeEntityOwnershipRegistry.Entry> entries = FpsMatchGatewayProvider.gateway()
                 .entityOwnershipRegistry()
                 .entitiesInRoom(roomId);
-        source.sendSuccess(() -> Component.literal("Room " + roomId.encode() + " has "
-                + entries.size() + " registered entity record(s)."), false);
+        source.sendSuccess(() -> Component.translatable("command.codpattern.mode.debug.entities",
+                roomId.encode(), entries.size()), false);
         return entries.size();
     }
 
@@ -117,8 +117,8 @@ public final class ModeDebugCommand {
         }
         int afterCount = gateway.entityOwnershipRegistry().entitiesInRoom(roomId).size();
         int cleared = Math.max(0, beforeCount - afterCount);
-        source.sendSuccess(() -> Component.literal("Cleared " + cleared
-                + " registered entity record(s) from " + roomId.encode() + "."), true);
+        source.sendSuccess(() -> Component.translatable("command.codpattern.mode.debug.cleared",
+                cleared, roomId.encode()), true);
         return cleared;
     }
 
@@ -132,16 +132,13 @@ public final class ModeDebugCommand {
                 .findRoomRuntimeStatePort(roomId)
                 .map(port -> port.runtimeStateSnapshot(viewer));
         if (snapshot.isEmpty()) {
-            source.sendSuccess(() -> Component.literal("Room " + roomId.encode() + " has no runtime state port."), false);
+            source.sendSuccess(() -> Component.translatable("command.codpattern.mode.debug.no_state", roomId.encode()), false);
             return 0;
         }
         ModeRuntimeStateSnapshot state = snapshot.get();
-        source.sendSuccess(() -> Component.literal("Runtime state " + state.roomKey()
-                + ": phase=" + state.phaseKey()
-                + ", revision=" + state.revision()
-                + ", metrics=" + state.metrics().size()
-                + ", playerValues=" + state.playerValues().size()
-                + ", prompts=" + state.prompts().size()), false);
+        source.sendSuccess(() -> Component.translatable("command.codpattern.mode.debug.state",
+                state.roomKey(), state.phaseKey(), state.revision(), state.metrics().size(),
+                state.playerValues().size(), state.prompts().size()), false);
         ModeDebugSnapshotContributors.lines(
                         roomId.gameType(),
                         state,
@@ -154,19 +151,19 @@ public final class ModeDebugCommand {
         String type = GameModeRegistry.canonicalize(rawType);
         Optional<BaseMap> map = FPSMCore.getInstance().getMapByTypeWithName(type, mapName);
         if (map.isEmpty()) {
-            source.sendFailure(Component.literal("Map not found: " + type + "/" + mapName));
+            source.sendFailure(Component.translatable("message.fpsm.spawn_point_tool.map_not_found", type + "/" + mapName));
             return 0;
         }
         List<String> areaLayers = ModeMapEditorSchemas.areaLayerKeys(type);
         Optional<ModeMapEditPort> editPort = mapEditPort(map.get());
-        source.sendSuccess(() -> Component.literal("Area layers for " + type + "/" + mapName
-                + ": " + areaLayers.size()), false);
+        source.sendSuccess(() -> Component.translatable("command.codpattern.mode.debug.layers",
+                type + "/" + mapName, areaLayers.size()), false);
         for (String layerKey : areaLayers) {
             int count = editPort
                     .filter(port -> port.supportsAreaLayer(layerKey))
                     .map(port -> port.areaLayerAreas(layerKey).size())
                     .orElse(0);
-            source.sendSuccess(() -> Component.literal("- " + layerKey + ": " + count + " area(s)"), false);
+            source.sendSuccess(() -> Component.translatable("command.codpattern.mode.debug.areas", layerKey, count), false);
         }
         return areaLayers.size();
     }
@@ -175,7 +172,7 @@ public final class ModeDebugCommand {
         try {
             return RoomId.decode(roomKey);
         } catch (IllegalArgumentException e) {
-            source.sendFailure(Component.literal("Invalid room id: " + roomKey));
+            source.sendFailure(Component.translatable("command.codpattern.mode.debug.invalid_room", roomKey));
             return null;
         }
     }

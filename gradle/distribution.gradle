@@ -2,8 +2,20 @@ import java.util.jar.JarFile
 import java.security.MessageDigest
 import groovy.json.JsonSlurper
 
-// This script deliberately has no addon project references.  It is loaded
-// for every root build, including a checkout where the addon does not exist.
+// Keep Forge GameTest available in the development classpath, outside player JARs.
+def gameTestFile = { String path ->
+    path.startsWith('gameteststructures/') ||
+            path == 'data/codpattern_refit/structures/empty.nbt' ||
+            path == 'data/codpattern_refit_duration/structures/empty.nbt' ||
+            path ==~ /com\/.*GameTests(\$.*)?\.class/
+}
+['jar', 'jarJar'].each { name ->
+    tasks.named(name, Jar) {
+        includeEmptyDirs = false
+        exclude { entry -> gameTestFile(entry.path) }
+    }
+}
+
 def mainOnlyDistributionRoot = layout.buildDirectory.dir(
         "distributions/codpattern-main-${project.version}")
 def mainOnlyReobfJar = tasks.named('jarJar', Jar).flatMap { it.archiveFile }
@@ -15,7 +27,7 @@ def normalizeMainOnlyModsDir = { Object rawValue ->
         return null
     }
     def winMatcher = (raw =~ /^([A-Za-z]):[\\\/](.*)$/)
-    if (winMatcher.matches()) {
+    if (File.separator == '/' && winMatcher.matches()) {
         return "/mnt/${winMatcher[0][1].toLowerCase()}/${winMatcher[0][2].replace('\\', '/')}"
     }
     raw
@@ -28,6 +40,10 @@ def validateMainOnlyJar = { File artifact, String label ->
     JarFile zip = new JarFile(artifact)
     try {
         Set<String> entries = Collections.list(zip.entries())*.name.toSet()
+        String testEntry = entries.find { gameTestFile(it) }
+        if (testEntry != null) {
+            throw new GradleException("${label} contains a GameTest file: ${testEntry}")
+        }
         if (!entries.contains('META-INF/mods.toml')) {
             throw new GradleException("${label} is missing META-INF/mods.toml: ${artifact}")
         }

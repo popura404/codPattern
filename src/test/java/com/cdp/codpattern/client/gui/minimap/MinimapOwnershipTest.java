@@ -4,7 +4,7 @@ import com.cdp.codpattern.app.match.model.MinimapArea;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
-import com.cdp.codpattern.verification.phase7.MainOnlyVerificationBootstrap;
+import com.cdp.codpattern.verification.MainOnlyVerificationBootstrap;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 

@@ -1,4 +1,4 @@
-package com.cdp.codpattern.verification.phase7;
+package com.cdp.codpattern.verification;
 
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.ModeModules;
@@ -6,7 +6,7 @@ import com.cdp.codpattern.app.tdm.TdmModeModule;
 
 import java.util.List;
 
-/** Test-only logical bootstrap for the future-main definition/runtime lane. */
+/** Install the two bundled modes in an isolated test process. */
 public final class MainOnlyVerificationBootstrap {
     private MainOnlyVerificationBootstrap() {
     }

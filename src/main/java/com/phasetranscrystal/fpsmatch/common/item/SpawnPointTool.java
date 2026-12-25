@@ -182,7 +182,7 @@ public class SpawnPointTool extends CreatorToolItem implements WorldToolItem {
                 }
                 BlockPos clickedPos = hit.clickedBlockPos();
                 setBlockPos(stack, AREA_POS_1_TAG, clickedPos);
-                player.displayClientMessage(Component.literal("Set area pos 1: " + MapCreatorTool.formatPos(clickedPos))
+                player.displayClientMessage(Component.translatable("message.fpsm.map_creator_tool.set_pos1", MapCreatorTool.formatPos(clickedPos))
                         .withStyle(ChatFormatting.AQUA), true);
             }
             case RIGHT_CLICK_BLOCK -> {
@@ -191,7 +191,7 @@ public class SpawnPointTool extends CreatorToolItem implements WorldToolItem {
                 }
                 BlockPos clickedPos = hit.clickedBlockPos();
                 setBlockPos(stack, AREA_POS_2_TAG, clickedPos);
-                player.displayClientMessage(Component.literal("Set area pos 2: " + MapCreatorTool.formatPos(clickedPos))
+                player.displayClientMessage(Component.translatable("message.fpsm.map_creator_tool.set_pos2", MapCreatorTool.formatPos(clickedPos))
                         .withStyle(ChatFormatting.AQUA), true);
             }
             case CTRL_RIGHT_CLICK -> SpawnPointToolActionC2SPacket.sendScreen(
@@ -260,7 +260,7 @@ public class SpawnPointTool extends CreatorToolItem implements WorldToolItem {
             ModeAreaData area = areas.get(i);
             FPSMatch.sendToPlayer(player, new AddAreaDataS2CPacket(
                     getHeldPreviewAreaKey(player, i),
-                    Component.literal(selectedLayerKey + " #" + (i + 1)),
+                    TdmToolText.layerName(selectedType, selectedLayerKey, true).append(" #" + (i + 1)),
                     areaColor,
                     area.area()
             ));
@@ -269,7 +269,8 @@ public class SpawnPointTool extends CreatorToolItem implements WorldToolItem {
         if (pos1 != null && pos2 != null) {
             FPSMatch.sendToPlayer(player, new AddAreaDataS2CPacket(
                     getHeldPreviewDraftAreaKey(player),
-                    Component.literal(selectedLayerKey + " draft"),
+                    Component.translatable("gui.fpsm.spawn_point_tool.layer_draft",
+                            TdmToolText.layerName(selectedType, selectedLayerKey, true)),
                     0xFFFFFFFF,
                     new AreaData(pos1, pos2)
             ));
@@ -554,14 +555,14 @@ public class SpawnPointTool extends CreatorToolItem implements WorldToolItem {
         super.appendHoverText(stack, level, tooltip, isAdvanced);
         tooltip.add(TdmToolText.applicableModesTooltip());
         tooltip.add(Component.translatable("tooltip.fpsm.separator").withStyle(ChatFormatting.GOLD));
-        tooltip.add(Component.literal("Edit mode")
+        tooltip.add(Component.translatable("gui.fpsm.spawn_point_tool.edit_mode")
                 .append(": ")
-                .append(Component.literal(getEditMode(stack)).withStyle(ChatFormatting.AQUA)));
+                .append(TdmToolText.editMode(isAreaMode(stack)).withStyle(ChatFormatting.AQUA)));
         tooltip.add(Component.translatable("tooltip.fpsm.spawn_point_tool.selected.type")
                 .append(": ")
-                .append(Component.literal(getSelectedType(stack).isBlank()
-                        ? Component.translatable("tooltip.fpsm.none").getString()
-                        : getSelectedType(stack)).withStyle(ChatFormatting.AQUA)));
+                .append((getSelectedType(stack).isBlank()
+                        ? Component.translatable("tooltip.fpsm.none")
+                        : TdmToolText.modeName(getSelectedType(stack))).withStyle(ChatFormatting.AQUA)));
         tooltip.add(Component.translatable("tooltip.fpsm.spawn_point_tool.selected.map")
                 .append(": ")
                 .append(Component.literal(getSelectedMap(stack).isBlank()
@@ -574,20 +575,25 @@ public class SpawnPointTool extends CreatorToolItem implements WorldToolItem {
                         : getSelectedTeam(stack)).withStyle(ChatFormatting.YELLOW)));
         tooltip.add(Component.translatable("tooltip.fpsm.spawn_point_tool.selected.kind")
                 .append(": ")
-                .append(Component.literal(getSelectedKind(stack)).withStyle(ChatFormatting.GOLD)));
+                .append(TdmToolText.layerName(getSelectedType(stack), getSelectedKind(stack), false).withStyle(ChatFormatting.GOLD)));
         if (isAreaMode(stack)) {
-            tooltip.add(Component.literal("Area layer")
+            tooltip.add(Component.translatable("gui.fpsm.spawn_point_tool.area_layer")
                     .append(": ")
-                    .append(Component.literal(getSelectedAreaLayer(stack)).withStyle(ChatFormatting.GOLD)));
-            tooltip.add(Component.literal("Area pos 1")
+                    .append(TdmToolText.layerName(getSelectedType(stack), getSelectedAreaLayer(stack), true).withStyle(ChatFormatting.GOLD)));
+            tooltip.add(Component.translatable("gui.fpsm.map_creator.pos1")
                     .append(": ")
                     .append(Component.literal(MapCreatorTool.formatPos(getAreaPos1(stack))).withStyle(ChatFormatting.YELLOW)));
-            tooltip.add(Component.literal("Area pos 2")
+            tooltip.add(Component.translatable("gui.fpsm.map_creator.pos2")
                     .append(": ")
                     .append(Component.literal(MapCreatorTool.formatPos(getAreaPos2(stack))).withStyle(ChatFormatting.YELLOW)));
         }
         tooltip.add(Component.translatable("tooltip.fpsm.separator").withStyle(ChatFormatting.GOLD));
-        tooltip.add(Component.translatable("tooltip.fpsm.spawn_point_tool.left_click"));
+        if (isAreaMode(stack)) {
+            tooltip.add(Component.translatable("tooltip.fpsm.map_creator.left_click"));
+            tooltip.add(Component.translatable("tooltip.fpsm.map_creator.right_click"));
+        } else {
+            tooltip.add(Component.translatable("tooltip.fpsm.spawn_point_tool.left_click"));
+        }
         tooltip.add(Component.translatable("tooltip.fpsm.spawn_point_tool.ctrl_right_click"));
     }
 }

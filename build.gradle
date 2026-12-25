@@ -5,10 +5,8 @@ buildscript {
     }
     dependencies {
         classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT'
-        classpath 'org.benf:cfr:0.152'  // Java decompiler for extractDependencySources
     }
 }
-
 
 plugins {
     id 'eclipse'
@@ -23,11 +21,6 @@ apply plugin: 'org.spongepowered.mixin'
 version = mod_version
 group = mod_group_id
 
-// The main mod is a standalone Gradle build.  The Zombies addon owns the
-// reverse dependency when it is run from its own checkout, so this project
-// never discovers or includes addon sources.
-def hasZombiesAddon = false
-ext.hasZombiesAddon = false
 def withDirectionFixture = providers.gradleProperty('withDamageDirectionFixture').map { it.toBoolean() }.getOrElse(false)
 def withTeamFixture = providers.gradleProperty('withTeamFixture').map { it.toBoolean() }.getOrElse(false)
 def defaultGameTestDirectory = withTeamFixture ? 'build/team-qa/game' : withDirectionFixture ? 'build/direction-qa/game' : 'run'
@@ -158,13 +151,7 @@ repositories {
 }
 
 def requestedTaskNames = gradle.startParameter.taskNames.collect { it.toLowerCase() }
-def dedicatedServerRunRequested = requestedTaskNames.any { taskName ->
-    taskName.contains('server')
-            || taskName.contains('gametest')
-            || taskName.contains('runsplitround4verificationgate')
-            || taskName.contains('runsplitround5verificationgate')
-            || taskName.contains('runsplitround6verificationgate')
-}
+def dedicatedServerRunRequested = requestedTaskNames.any { it.contains('server') || it.contains('rungametest') }
 def withLrTactical = (findProperty('withLrTactical') ?: 'false').toString().toBoolean()
 def withTaczAddon = (findProperty('withTaczAddon') ?: (!dedicatedServerRunRequested).toString()).toString().toBoolean()
 
@@ -187,15 +174,12 @@ dependencies {
     if (withLrTactical) {
         runtimeOnly fg.deobf("maven.modrinth:lr-tactical:0.3.0")
     }
-    //implementation fg.deobf("maven.modrinth:cloth-config:11.1.136+forge")
     if (!dedicatedServerRunRequested) {
         runtimeOnly fg.deobf("maven.modrinth:physicsmod:JkM3OTEl")
     }
     if (withTaczAddon) {
         runtimeOnly fg.deobf("maven.modrinth:taczaddon:1.1.6")
     }
-    //runtimeOnly fg.deobf("curse.maven:embeddium-908741:5175031")
-    //runtimeOnly fg.deobf("curse.maven:oculus-581495:5299671")
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
 
@@ -320,24 +304,6 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
-tasks.register('runMainCompatibilitySuite') {
-    group = 'verification'
-    description = 'Run all main-owned common, Frontline, Team Deathmatch, PVP, and fixture compatibility gates.'
-    dependsOn 'runCommonCompatSuite'
-    dependsOn 'runPvpBaselineCompatSuite'
-    dependsOn 'runMainPhase0DataFixtureCompat'
-    dependsOn 'runMinimapOwnership', 'runMinimapRendering'
-}
-
-['Ownership': 'MinimapOwnershipTest', 'Rendering': 'MinimapRenderingCompatTest'].each { name, entry ->
-    tasks.register("runMinimap${name}", JavaExec) {
-        group = 'verification'
-        classpath = sourceSets.test.runtimeClasspath
-        mainClass = "com.cdp.codpattern.client.gui.minimap.${entry}"
-        dependsOn tasks.named('testClasses')
-    }
-}
-
 // A separate opt-in Forge mod for exercising the public API on a production client.
 tasks.register('minimapTestAddon', Jar) {
     dependsOn tasks.named('testClasses')
@@ -346,114 +312,36 @@ tasks.register('minimapTestAddon', Jar) {
     from(sourceSets.test.output.classesDirs) { include 'com/cdp/codpattern/fixture/minimap/**' }
     from 'src/test/fixtures/minimap-addon'
 }
-reobf { minimapTestAddon {} }
+if (requestedTaskNames.any { it.tokenize(':').last() in ['minimaptestaddon', 'reobfminimaptestaddon'] }) {
+    reobf { minimapTestAddon {} }
+    tasks.named('minimapTestAddon') { finalizedBy 'reobfMinimapTestAddon' }
+}
 
-apply from: 'gradle/mode-split-test-ledger.gradle'
-apply from: 'gradle/mode-split-phase0.gradle'
-apply from: 'gradle/mode-split-phase6.gradle'
-apply from: 'gradle/mode-split-phase7.gradle'
-apply from: 'gradle/mode-split-main-only-distribution.gradle'
+apply from: 'gradle/compatibility.gradle'
+apply from: 'gradle/distribution.gradle'
 apply from: 'gradle/snapshot.gradle'
 
-// 提取依赖到 libs-extracted，便于 Agent 和 IDE 访问
-// 运行: gradlew extractDependencyLibs
-// 若需源码：用 CFR/JD-GUI 反编译 libs-extracted 中的 JAR 到 libs-src/
-tasks.register('extractDependencyLibs', Copy) {
-    group = 'documentation'
-    description = 'Copy TaCZ, LR Tactical, Cloth Config JARs to libs-extracted/ for reference. Decompile to libs-src/ for agent source access.'
-    from configurations.compileClasspath
-    into layout.projectDirectory.dir('libs-extracted')
-    include { f ->
-        def name = f.name.toLowerCase()
-        name.contains('timeless-and-classics') || name.contains('tacz') ||
-        name.contains('lr-tactical') || name.contains('lrtactical') ||
-        name.contains('cloth-config') || name.contains('fpsmatch') ||
-        name.contains('physicsmod')
-    }
-    duplicatesStrategy = DuplicatesStrategy.INCLUDE
-    doLast {
-        println "Extracted to libs-extracted/. For decompiled sources: use CFR (https://www.benf.org/other/cfr/) or JD-GUI, output to libs-src/"
-    }
+// ForgeGradle adds every reobfuscation task to assemble. Register this extra
+// artifact only when the production GameTest runner explicitly requests it.
+tasks.register('buildGameTestJar') {
+    group = 'verification'
+    description = 'Build a separate reobfuscated GameTest JAR for production-environment checks.'
+    dependsOn 'reobfGameTestJar'
 }
-
-// 解压+反编译依赖到 libs-src（含 assets、data 等资源 + Java 源码）
-// 运行: gradlew decompileDependencies
-tasks.register('decompileDependencies') {
-    group = 'documentation'
-    description = 'Extract full JAR (assets, data, etc.) and decompile .class to .java in libs-src/'
-    dependsOn extractDependencyLibs
-    def libsExtracted = file("${layout.projectDirectory}/libs-extracted")
-    def libsSrc = file("${layout.projectDirectory}/libs-src")
-    inputs.files(fileTree(libsExtracted) { include '*.jar' })
-    outputs.dir(libsSrc)
-
-    doLast {
-        libsSrc.mkdirs()
-        fileTree(libsExtracted) { include '*.jar' }.each { jar ->
-            def outDir = new File(libsSrc, jar.name.replaceAll(/\.jar$/, ''))
-            outDir.mkdirs()
-
-            // 1. 完整解压 JAR（assets、data、META-INF、.class 等）
-            project.copy {
-                from project.zipTree(jar)
-                into outDir
-                duplicatesStrategy = DuplicatesStrategy.INCLUDE
-            }
-            println "Extracted ${jar.name} (assets, data, etc.) -> ${outDir}"
-
-            // 2. CFR 反编译 .class -> .java
-            project.javaexec {
-                mainClass = 'org.benf.cfr.reader.Main'
-                classpath = buildscript.configurations.classpath
-                args jar.absolutePath, '--outputdir', outDir.absolutePath, '--silent', 'true'
-            }
-            println "Decompiled .class -> .java for ${jar.name}"
+if (requestedTaskNames.any { it.tokenize(':').last() == 'buildgametestjar' }) {
+    def releaseJar = tasks.named('jarJar', Jar)
+    tasks.register('gameTestJar', Jar) {
+        dependsOn 'reobfJarJar'
+        archiveClassifier.set('gametest')
+        destinationDirectory.set(layout.buildDirectory.dir('gametest'))
+        manifest.from(tasks.named('jar', Jar).get().manifest)
+        manifest.attributes('MixinConfigs': 'codpattern.mixins.json')
+        from(sourceSets.main.output) { exclude mainRefmap }
+        from({ zipTree(releaseJar.get().archiveFile.get().asFile) }) {
+            include 'META-INF/jarjar/**'
         }
     }
-}
-
-tasks.register('dumpSrcJava') {
-    group = 'documentation'
-    description = 'Dump all Java sources under src into src_dump.txt'
-    def outputFile = file('src_dump.txt')
-    def javaSources = fileTree('src') {
-        include '**/*.java'
-    }
-    inputs.files(javaSources)
-    outputs.file(outputFile)
-
-    doLast {
-        def files = javaSources.files.toList().sort { it.path }
-        outputFile.text = ''
-        files.each { f ->
-            def relPath = project.projectDir.toPath().relativize(f.toPath()).toString()
-            def content = f.getText('UTF-8')
-            outputFile << "// --- ${relPath} ---\n"
-            outputFile << content
-            if (!content.endsWith('\n')) {
-                outputFile << '\n'
-            }
-            outputFile << '\n'
-        }
-        println "Wrote ${files.size()} files to ${outputFile}"
-    }
-}
-
-def normalizeModsDir(Object rawValue) {
-    if (rawValue == null) {
-        return null
-    }
-    def raw = rawValue.toString().trim()
-    if (raw.isEmpty()) {
-        return null
-    }
-    def winMatcher = (raw =~ /^([A-Za-z]):[\\/](.*)$/)
-    if (winMatcher.matches()) {
-        def drive = winMatcher[0][1].toLowerCase()
-        def rest = winMatcher[0][2].replace('\\', '/')
-        return "/mnt/${drive}/${rest}"
-    }
-    return raw
+    reobf { gameTestJar {} }
 }
 
 tasks.register('buildAndCopyToMods') {
@@ -461,41 +349,3 @@ tasks.register('buildAndCopyToMods') {
     description = 'Compatibility alias for deployment of the main mod only.'
     dependsOn tasks.named('deploySplitMainOnly')
 }
-
-tasks.register('runMapStorageCompat', JavaExec) {
-    group = 'verification'
-    description = 'Exercise map relocation against temporary files without touching runtime saves.'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.cdp.codpattern.config.storage.MapStorageMigrationCompatTest'
-    dependsOn tasks.named('testClasses')
-}
-
-
-tasks.register('runForceEndCompat', JavaExec) {
-    group = 'verification'
-    description = 'Inject termination, recovery, persistence, retry, and lease failures.'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.cdp.codpattern.app.match.runtime.termination.ForceEndCoordinatorCompatTest'
-    dependsOn tasks.named('testClasses')
-}
-tasks.named('runMainCompatibilitySuite') { dependsOn tasks.named('runForceEndCompat') }
-
-// Regression coverage for map rename definitions and shared input rules.
-tasks.register('runMapRenameCompat', JavaExec) {
-    group = 'verification'
-    description = 'Check map rename serialization, diagnostics and name validation.'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.cdp.codpattern.app.match.management.MapRenameCompatTest'
-    dependsOn tasks.named('testClasses')
-}
-tasks.named('runMainCompatibilitySuite') { dependsOn tasks.named('runMapRenameCompat') }
-
-// Save-local end teleport defaults and shared editor state.
-tasks.register('runMapDefaultsCompat', JavaExec) {
-    group = 'verification'
-    description = 'Check isolated map defaults, failed writes and end position drafts.'
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'com.cdp.codpattern.config.storage.MapDefaultsCompatTest'
-    dependsOn tasks.named('testClasses')
-}
-tasks.named('runMainCompatibilitySuite') { dependsOn tasks.named('runMapDefaultsCompat') }

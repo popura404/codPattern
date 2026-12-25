@@ -42,7 +42,7 @@ public record ModeRoomHandle(
         Optional<ModePlayerRuntimeStatePort> playerRuntimeStatePort,
         Optional<ModeRespawnPolicyPort> respawnPolicyPort
 ) {
-    @Deprecated(forRemoval = false, since = "mode-split-phase1")
+    @Deprecated(forRemoval = false, since = "0.7.6b")
     public ModeRoomHandle {
         Objects.requireNonNull(roomId, "roomId");
         Objects.requireNonNull(summaryPort, "summaryPort");
@@ -65,7 +65,7 @@ public record ModeRoomHandle(
         respawnPolicyPort = respawnPolicyPort == null ? Optional.empty() : respawnPolicyPort;
     }
 
-    @Deprecated(forRemoval = false, since = "mode-split-phase1")
+    @Deprecated(forRemoval = false, since = "0.7.6b")
     public ModeRoomHandle(
             RoomId roomId,
             ModeRoomSummaryPort summaryPort,
@@ -100,7 +100,7 @@ public record ModeRoomHandle(
                 Optional.empty());
     }
 
-    @Deprecated(forRemoval = false, since = "mode-split-phase1")
+    @Deprecated(forRemoval = false, since = "0.7.6b")
     public ModeRoomHandle(
             RoomId roomId,
             ModeRoomSummaryPort summaryPort,
@@ -131,7 +131,7 @@ public record ModeRoomHandle(
                 Optional.empty());
     }
 
-    @Deprecated(forRemoval = false, since = "mode-split-phase1")
+    @Deprecated(forRemoval = false, since = "0.7.6b")
     public ModeRoomHandle(
             RoomId roomId,
             ModeRoomSummaryPort summaryPort,
@@ -163,7 +163,7 @@ public record ModeRoomHandle(
                 Optional.empty());
     }
 
-    @Deprecated(forRemoval = false, since = "mode-split-phase1")
+    @Deprecated(forRemoval = false, since = "0.7.6b")
     public ModeRoomHandle(
             RoomId roomId,
             ModeRoomSummaryPort summaryPort,

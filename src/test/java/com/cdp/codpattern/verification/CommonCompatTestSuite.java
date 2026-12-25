@@ -15,8 +15,8 @@ import com.cdp.codpattern.architecture.GameModeFpsRegistrationCompatTest;
 import com.cdp.codpattern.app.match.runtime.ready.DefaultReadyStateServiceCompatTest;
 import com.cdp.codpattern.app.match.runtime.roster.RoomRosterSyncCoordinatorCompatTest;
 import com.cdp.codpattern.app.match.runtime.vote.RoomVoteEngineCompatTest;
-import com.cdp.codpattern.app.match.runtime.Phase3RuntimePrimitivesCompatTest;
-import com.cdp.codpattern.app.match.runtime.Phase5ContributionPrimitivesCompatTest;
+import com.cdp.codpattern.app.match.runtime.RuntimePrimitivesCompatTest;
+import com.cdp.codpattern.app.match.runtime.ModeContributionCompatTest;
 import com.cdp.codpattern.app.match.runtime.object.ModeObjectRuntimeCompatTest;
 import com.cdp.codpattern.app.match.runtime.player.PlayerStateRulesCompatTest;
 import net.minecraft.SharedConstants;
@@ -59,11 +59,11 @@ public final class CommonCompatTestSuite {
         DefaultReadyStateServiceCompatTest.main(args);
         RoomVoteEngineCompatTest.main(args);
         RoomRosterSyncCoordinatorCompatTest.main(args);
-        Phase3RuntimePrimitivesCompatTest.main(args);
+        RuntimePrimitivesCompatTest.main(args);
         ModeObjectRuntimeCompatTest.main(args);
         PlayerStateRulesCompatTest.main(args);
-        Phase5ContributionPrimitivesCompatTest.main(args);
+        ModeContributionCompatTest.main(args);
         GameModeFpsRegistrationCompatTest.main(args);
-        System.out.println("PASS future-main common compatibility suite");
+        System.out.println("PASS main common compatibility suite");
     }
 }

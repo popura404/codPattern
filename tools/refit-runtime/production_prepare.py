@@ -196,6 +196,10 @@ def main():
     for source, mod_id in zip(sources, ("tacz", "codpattern")):
         if not declares_mod(source, mod_id):
             raise ValueError(f"Expected {mod_id} in {source}")
+    if args.gametest:
+        with zipfile.ZipFile(sources[1]) as cdp:
+            if not any(name.endswith("GameTests.class") for name in cdp.namelist()):
+                parser.error("--gametest requires the test JAR from buildGameTestJar in build/gametest/")
     gunpacks = [pack.resolve(strict=True) for pack in args.gunpack]
     for source in [game_libraries, *sources, *gunpacks]:
         if output == source or output in source.parents or source in output.parents:

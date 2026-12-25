@@ -124,7 +124,7 @@ public final class TeamMatchRuntime {
                     return JoinRoomResult.failure(roomId(), "PLAYER_MISSING", "");
                 }
                 if (!RoomTerminationService.get(player.server).canJoin(roomId(), player.getUUID()))
-                    return JoinRoomResult.failure(roomId(), "RECOVERY_PENDING", "message.codpattern.force_end.pending");
+                    return JoinRoomResult.failure(roomId(), "RECOVERY_PENDING", "screen.codpattern.room.error.recovery_pending");
                 if (readPort.containsJoinedPlayer(player.getUUID()) || readPort.containsSpectator(player)) {
                     return JoinRoomResult.success(roomId(), "ALREADY_JOINED");
                 }

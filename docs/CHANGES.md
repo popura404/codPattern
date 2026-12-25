@@ -436,4 +436,18 @@ For multiplayer, update both the client and the server.
 - Server addons can call [`forceVictory(teamName)`](GUIDE.md#附属模组指定胜方) to award an immediate win. Players and spectators see the result. The JSON export records the winning side in `winnerTeam` and sets `terminationReason` to `FORCED_VICTORY`, preserving the actual scores and player stats.
 - Update both server and clients to `0.10.5b` when using this feature. Older clients still determine the winner from the scores.
 
+### v0.11.0b
+
+#### 中文
+
+- 冲锋团队竞技和战术团队竞技在正式对局中显示场地小地图。结束对局或退出房间后，小地图自动关闭。
+- 减少空房间轮询、重复的大厅同步和未变更数据的写盘。改进断线重连、换房和对局结束时的状态恢复。
+- 补齐四种语言的工具界面、地图管理和命令反馈文本。
+
+#### English
+
+- Frontline and Team Deathmatch now show a minimap during active play. It closes when the match ends or the player leaves the room.
+- Reduced idle room polling, redundant lobby updates and writes of unchanged data. Improved player state recovery after reconnects, room transfers and match endings.
+- Completed translations for editing tools, map management and command feedback across all four supported languages.
+
 ###### _**注意：0.5.5b 与其旧版本配置文件不再适用于新版本，需要手动移除，否则有可能导致崩溃。自 0.6.5b 及以后版本起，不再需要安装 fpsmatch 模组作为前置依赖。**_

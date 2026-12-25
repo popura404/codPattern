@@ -7,7 +7,7 @@ import com.phasetranscrystal.fpsmatch.core.data.save.SaveHolder;
 
 import java.io.IOException;
 
-/** Executed after vanilla registry bootstrap by Phase0MainDataFixtureCompatTest. */
+/** Executed after vanilla registry bootstrap by MainDataFixtureCompatTest. */
 public final class CodTdmMapDefinitionChecks {
     private static final String SAMPLE = """
             {"mapName":"old","gameType":"cdptdm","schemaVersion":1,"levelName":"minecraft:overworld",

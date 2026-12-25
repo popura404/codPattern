@@ -100,7 +100,7 @@ public class MapCreatorTool extends CreatorToolItem implements WorldToolItem {
 
         FPSMatch.sendToPlayer(player, new AddAreaDataS2CPacket(
                 getHeldPreviewKey(player),
-                Component.literal(draftMapName.isEmpty() ? "Draft Map" : draftMapName),
+                draftMapName.isEmpty() ? Component.translatable("gui.fpsm.map_creator.draft") : Component.literal(draftMapName),
                 PreviewColorUtil.getMapPreviewColor(selectedType.isBlank() ? "draft" : selectedType),
                 new AreaData(pos1, pos2)
         ));
@@ -167,9 +167,9 @@ public class MapCreatorTool extends CreatorToolItem implements WorldToolItem {
         tooltip.add(Component.translatable("tooltip.fpsm.separator").withStyle(ChatFormatting.GOLD));
         tooltip.add(Component.translatable("tooltip.fpsm.map_creator.selected.type")
                 .append(": ")
-                .append(Component.literal(getSelectedType(stack).isBlank()
-                        ? Component.translatable("tooltip.fpsm.none").getString()
-                        : getSelectedType(stack)).withStyle(ChatFormatting.AQUA)));
+                .append((getSelectedType(stack).isBlank()
+                        ? Component.translatable("tooltip.fpsm.none")
+                        : TdmToolText.modeName(getSelectedType(stack))).withStyle(ChatFormatting.AQUA)));
         tooltip.add(Component.translatable("tooltip.fpsm.map_creator.selected.name")
                 .append(": ")
                 .append(Component.literal(getDraftMapName(stack).isBlank()

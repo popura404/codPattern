@@ -2,6 +2,7 @@ package com.phasetranscrystal.fpsmatch.common.client.screen;
 
 import com.phasetranscrystal.fpsmatch.FPSMatch;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
+import com.phasetranscrystal.fpsmatch.common.item.TdmToolText;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorToolModes;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolInteractionAction;
 import com.phasetranscrystal.fpsmatch.common.packet.MapCreatorToolActionC2SPacket;
@@ -225,7 +226,7 @@ public class MapCreatorToolScreen extends Screen {
     }
 
     private void updateTypeButton() {
-        this.typeButton.setMessage(Component.literal(this.selectedType.isBlank() ? "-" : this.selectedType));
+        this.typeButton.setMessage(TdmToolText.modeName(selectedType));
         this.typeButton.active = !this.availableTypes.isEmpty();
         if (this.createButton != null) this.createButton.active = this.availableTypes.contains(this.selectedType);
     }

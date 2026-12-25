@@ -3,6 +3,7 @@ package com.phasetranscrystal.fpsmatch.common.client.screen;
 import com.cdp.codpattern.app.match.editor.ModeMapEditorSchemas;
 import com.phasetranscrystal.fpsmatch.FPSMatch;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
+import com.phasetranscrystal.fpsmatch.common.item.TdmToolText;
 import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
 import com.phasetranscrystal.fpsmatch.common.packet.OpenSpawnPointToolScreenS2CPacket;
 import com.phasetranscrystal.fpsmatch.common.packet.SpawnPointToolActionC2SPacket;
@@ -112,7 +113,7 @@ public class SpawnPointToolScreen extends Screen {
                 .build());
 
         this.addAreaButton = this.addRenderableWidget(new Button.Builder(
-                Component.literal("Add area"),
+                Component.translatable("gui.fpsm.spawn_point_tool.add_area"),
                 button -> sendAction(SpawnPointToolActionC2SPacket.Action.ADD_AREA))
                 .pos(left + 18, top + 204)
                 .size(290, 20)
@@ -187,7 +188,7 @@ public class SpawnPointToolScreen extends Screen {
         guiGraphics.fill(left + PANEL_WIDTH - 1, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BORDER);
 
         guiGraphics.drawString(this.font, this.title, left + 10, top + 8, 0xFFFFFF, false);
-        guiGraphics.drawString(this.font, Component.literal("Mode"), left + 12, top + 30, 0xF1D9B0, false);
+        guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.spawn_point_tool.edit_mode"), left + 12, top + 30, 0xF1D9B0, false);
         guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.spawn_point_tool.type"), left + 12, top + 60, 0xF1D9B0, false);
         guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.spawn_point_tool.map"), left + 12, top + 90, 0xF1D9B0, false);
         guiGraphics.drawString(this.font, modeSpecificTeamLabel(), left + 12, top + 120, 0xF1D9B0, false);
@@ -295,21 +296,22 @@ public class SpawnPointToolScreen extends Screen {
             return;
         }
         boolean areaMode = isAreaMode();
-        this.modeButton.setMessage(Component.literal(areaMode ? "Area" : "Point"));
+        this.modeButton.setMessage(TdmToolText.editMode(areaMode));
         this.modeButton.active = !availableAreaLayers.isEmpty();
-        this.typeButton.setMessage(Component.literal(selectedType.isBlank() ? "-" : selectedType));
+        this.typeButton.setMessage(TdmToolText.modeName(selectedType));
         this.mapButton.setMessage(Component.literal(selectedMap.isBlank() ? "-" : selectedMap));
         this.teamButton.setMessage(Component.literal(areaMode ? areaPositionLabel() : selectedTeam.isBlank() ? "-" : selectedTeam));
         this.teamButton.active = !areaMode && !availableTeams.isEmpty();
-        this.kindButton.setMessage(Component.literal(areaMode
-                ? selectedAreaLayer.isBlank() ? "-" : selectedAreaLayer
-                : selectedKind.isBlank() ? "-" : selectedKind));
+        this.kindButton.setMessage(TdmToolText.layerName(selectedType,
+                areaMode ? selectedAreaLayer : selectedKind, areaMode));
         this.kindButton.active = areaMode ? availableAreaLayers.size() > 1 : availableKinds.size() > 1;
         boolean hasEntries = areaMode ? !areas.isEmpty() : !spawnPoints.isEmpty();
         this.prevButton.active = hasEntries;
         this.nextButton.active = hasEntries;
         this.deleteButton.active = hasEntries;
         this.clearButton.active = hasEntries;
+        this.clearButton.setMessage(areaMode ? Component.translatable("gui.fpsm.spawn_point_tool.clear_areas")
+                : Component.translatable("gui.fpsm.spawn_point_tool.clear"));
         this.addAreaButton.visible = areaMode;
         this.addAreaButton.active = areaMode && !selectedAreaLayer.isBlank() && areaPos1 != null && areaPos2 != null;
         this.mergeButton.visible = !areaMode;
@@ -318,19 +320,19 @@ public class SpawnPointToolScreen extends Screen {
 
     private Component modeSpecificTeamLabel() {
         return isAreaMode()
-                ? Component.literal("Draft area")
+                ? Component.translatable("gui.fpsm.spawn_point_tool.draft")
                 : Component.translatable("gui.fpsm.spawn_point_tool.team");
     }
 
     private Component modeSpecificLayerLabel() {
         return isAreaMode()
-                ? Component.literal("Area layer")
+                ? Component.translatable("gui.fpsm.spawn_point_tool.area_layer")
                 : Component.translatable("gui.fpsm.spawn_point_tool.kind");
     }
 
     private Component currentCountLabel() {
         return isAreaMode()
-                ? Component.literal("Areas: " + areas.size())
+                ? Component.translatable("gui.fpsm.spawn_point_tool.area_count", areas.size())
                 : Component.translatable("gui.fpsm.spawn_point_tool.count", this.spawnPoints.size());
     }
 
@@ -353,17 +355,15 @@ public class SpawnPointToolScreen extends Screen {
                 return Component.literal(areaPositionLabel());
             }
             AreaData area = areas.get(selectedAreaIndex);
-            return Component.literal("from " + MapCreatorTool.formatPos(area.pos1())
-                    + " to " + MapCreatorTool.formatPos(area.pos2()));
+            return Component.translatable("gui.fpsm.spawn_point_tool.range",
+                    MapCreatorTool.formatPos(area.pos1()), MapCreatorTool.formatPos(area.pos2()));
         }
         if (spawnPoints.isEmpty() || selectedIndex < 0 || selectedIndex >= spawnPoints.size()) {
             return Component.translatable("gui.fpsm.spawn_point_tool.no_point");
         }
         SpawnPointData data = spawnPoints.get(selectedIndex);
-        return Component.literal(String.format(
-                "X %d Y %d Z %d  Yaw %.1f",
-                data.getX(), data.getY(), data.getZ(), data.getYaw()
-        ));
+        return Component.translatable("gui.fpsm.spawn_point_tool.position",
+                data.getX(), data.getY(), data.getZ(), String.format(java.util.Locale.ROOT, "%.1f", data.getYaw()));
     }
 
     private void sendAction(SpawnPointToolActionC2SPacket.Action action) {

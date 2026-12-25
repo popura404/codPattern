@@ -11,6 +11,7 @@ import com.cdp.codpattern.app.match.service.DynamicSpawnMergeService;
 import com.cdp.codpattern.compat.fpsmatch.data.CodMapPersistence;
 import com.phasetranscrystal.fpsmatch.FPSMatch;
 import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
+import com.phasetranscrystal.fpsmatch.common.item.TdmToolText;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolAccessHelper;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
@@ -259,7 +260,8 @@ public class SpawnPointToolActionC2SPacket {
     private void removeAreas(ServerPlayer player, ItemStack stack, SelectionSnapshot snapshot) {
         String layer = snapshot.selectedAreaLayer();
         if (snapshot.areaMapEditPort().isEmpty()) {
-            player.displayClientMessage(Component.literal("Unsupported area layer: " + layer), false);
+            player.displayClientMessage(Component.translatable("message.fpsm.spawn_point_tool.unsupported_area",
+                    snapshot.areaLayerName()), false);
             return;
         }
         ModeMapEditPort editPort = snapshot.areaMapEditPort().get();
@@ -283,7 +285,8 @@ public class SpawnPointToolActionC2SPacket {
             return;
         }
         if (snapshot.areaMapEditPort().isEmpty()) {
-            player.displayClientMessage(Component.literal("Unsupported area layer: " + snapshot.selectedAreaLayer()), false);
+            player.displayClientMessage(Component.translatable("message.fpsm.spawn_point_tool.unsupported_area",
+                    snapshot.areaLayerName()), false);
             return;
         }
 
@@ -296,7 +299,7 @@ public class SpawnPointToolActionC2SPacket {
         BlockPos pos1 = SpawnPointTool.getAreaPos1(stack);
         BlockPos pos2 = SpawnPointTool.getAreaPos2(stack);
         if (pos1 == null || pos2 == null) {
-            player.displayClientMessage(Component.literal("Set both area positions before adding an area."), false);
+            player.displayClientMessage(Component.translatable("message.fpsm.map_creator_tool.invalid_area"), false);
             return;
         }
         if (!map.getServerLevel().dimension().equals(player.serverLevel().dimension())) {
@@ -317,7 +320,8 @@ public class SpawnPointToolActionC2SPacket {
                 "",
                 new CompoundTag());
         if (!editPort.addAreaLayerArea(area)) {
-            player.displayClientMessage(Component.literal("Area layer rejected the new area: " + snapshot.selectedAreaLayer()), false);
+            player.displayClientMessage(Component.translatable("message.fpsm.spawn_point_tool.area_rejected",
+                    snapshot.areaLayerName()), false);
             return;
         }
         try {
@@ -334,7 +338,8 @@ public class SpawnPointToolActionC2SPacket {
         }
 
         map.syncToClient();
-        player.displayClientMessage(Component.literal("Added area to " + snapshot.selectedAreaLayer()), false);
+        player.displayClientMessage(Component.translatable("message.fpsm.spawn_point_tool.area_added",
+                snapshot.areaLayerName()), false);
         refresh(player, stack, snapshot, snapshot.selectedIndex(), snapshot.areas().size());
     }
 
@@ -564,5 +569,8 @@ public class SpawnPointToolActionC2SPacket {
             List<ModeAreaData> areas,
             Optional<ModeMapEditPort> areaMapEditPort
     ) {
+        Component areaLayerName() {
+            return TdmToolText.layerName(selectedType, selectedAreaLayer, true);
+        }
     }
 }
