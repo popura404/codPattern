@@ -28,6 +28,8 @@ public final class MainOnlyBootstrapCompatTest {
         }
 
         List<String> definitions = MainOnlyVerificationBootstrap.install();
+        DeploymentCatalogChecks.verify();
+        DeploymentTransportChecks.verify();
         require(definitions.equals(List.of(BuiltInGameModes.FRONTLINE, BuiltInGameModes.TEAM_DEATHMATCH)),
                 "fresh main-only bootstrap must install exactly Frontline then Team Deathmatch: " + definitions);
         require(BuiltInGameModes.FRONTLINE.equals(

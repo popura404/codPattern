@@ -24,6 +24,7 @@ public final class MapCatalogController {
     private final MapSelectionModel selection;
     private final Consumer<MapAdminRequestPacket> send;
     private final LongSupplier clock;
+    private final boolean autoDetail;
     private final List<MapRow> staging = new ArrayList<>();
     private final Set<RoomId> seen = new HashSet<>();
     private List<ModeRow> modes = List.of(), stagedModes = List.of();
@@ -41,6 +42,15 @@ public final class MapCatalogController {
     }
 
     public MapCatalogController(MapSelectionModel selection, Consumer<MapAdminRequestPacket> send, LongSupplier clock) {
+        this(selection, send, clock, true);
+    }
+
+    public MapCatalogController(MapSelectionModel selection, Consumer<MapAdminRequestPacket> send, boolean autoDetail) {
+        this(selection, send, System::currentTimeMillis, autoDetail);
+    }
+
+    private MapCatalogController(MapSelectionModel selection, Consumer<MapAdminRequestPacket> send, LongSupplier clock, boolean autoDetail) {
+        this.autoDetail = autoDetail;
         this.selection = selection;
         this.send = send;
         this.clock = clock;
@@ -75,7 +85,7 @@ public final class MapCatalogController {
     }
 
     public void detailRequest() {
-        if (selected == null || loadingList()) return;
+        if (!autoDetail || selected == null || loadingList()) return;
         started = clock.getAsLong();
         requested = selected;
         detailId = nextRequest();

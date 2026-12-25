@@ -1,5 +1,6 @@
 package com.cdp.codpattern.app.match;
 
+import com.cdp.codpattern.app.match.deployment.DeploymentContributor;
 import com.cdp.codpattern.app.match.editor.ModeMapEditorSchema;
 import com.cdp.codpattern.app.match.extension.DamageDirectionResolver;
 import com.cdp.codpattern.app.match.extension.ModeAreaProtectionContributor;
@@ -40,6 +41,7 @@ public final class ModeCatalog {
     private final List<GameModeDefinition> definitions;
     private final Map<String, GameModeDefinition> definitionsByType;
     private final Map<String, String> aliases;
+    private final Map<String, DeploymentContributor> deployments;
     private final List<GameModeRuntimeProvider> runtimeProviders;
     private final List<ModeMapPersistenceProvider> persistenceProviders;
     private final List<ModePlayerLoginContributor> playerLoginContributors;
@@ -56,6 +58,7 @@ public final class ModeCatalog {
             List<GameModeDefinition> definitions,
             Map<String, GameModeDefinition> definitionsByType,
             Map<String, String> aliases,
+            Map<String, DeploymentContributor> deployments,
             List<GameModeRuntimeProvider> runtimeProviders,
             List<ModeMapPersistenceProvider> persistenceProviders,
             List<ModePlayerLoginContributor> playerLoginContributors,
@@ -71,6 +74,7 @@ public final class ModeCatalog {
         this.definitions = definitions;
         this.definitionsByType = definitionsByType;
         this.aliases = aliases;
+        this.deployments = deployments;
         this.runtimeProviders = runtimeProviders;
         this.persistenceProviders = persistenceProviders;
         this.playerLoginContributors = playerLoginContributors;
@@ -151,12 +155,24 @@ public final class ModeCatalog {
             });
         }
 
+        Map<String, DeploymentContributor> deployments = new LinkedHashMap<>();
+        for (var contributor : collectExtensions(modules, ModeModule::deploymentContributors,
+                DeploymentContributor::id, value -> 0, "deployment")) {
+            String mode = contributor.schema().mode();
+            var definition = byType.get(mode);
+            if (definition == null) throw new IllegalStateException("Unknown deployment mode: " + mode);
+            contributor.schema().validate(definition);
+            if (deployments.putIfAbsent(mode, contributor) != null)
+                throw new IllegalStateException("Duplicate deployment for mode: " + mode);
+        }
+
         return new ModeCatalog(
                 List.copyOf(modules),
                 teams,
                 definitions,
                 Map.copyOf(byType),
                 Map.copyOf(aliases),
+                Map.copyOf(deployments),
                 List.copyOf(runtimeProviders),
                 List.copyOf(persistenceProviders),
                 collectExtensions(modules, ModeModule::playerLoginContributors,
@@ -237,6 +253,10 @@ public final class ModeCatalog {
 
     public Optional<ModeMapEditorSchema> editorSchema(String gameType) {
         return findDefinition(gameType).flatMap(GameModeDefinition::editorSchema);
+    }
+
+    public Optional<DeploymentContributor> deployment(String gameType) {
+        return Optional.ofNullable(deployments.get(canonicalize(gameType)));
     }
 
     public Optional<ClientModePresentation> clientPresentation(String gameType) {

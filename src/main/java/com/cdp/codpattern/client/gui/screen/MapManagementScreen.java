@@ -1,8 +1,11 @@
 package com.cdp.codpattern.client.gui.screen;
 
+import com.cdp.codpattern.app.match.deployment.ToolGrant;
+import com.cdp.codpattern.app.match.deployment.ToolKind;
 import com.cdp.codpattern.client.gui.map.admin.MapAdminPresenter;
+import com.cdp.codpattern.client.gui.map.shared.MapToolsClient;
+import com.cdp.codpattern.client.input.MapToolKeyMappings;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket;
-import com.phasetranscrystal.fpsmatch.common.item.FPSMItemRegister;
 import icyllis.modernui.fragment.Fragment;
 import icyllis.modernui.mc.MuiScreen;
 import icyllis.modernui.mc.ScreenCallback;
@@ -11,16 +14,12 @@ import icyllis.modernui.view.KeyEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.InteractionHand;
 
 /** One native Modern UI fragment for the lifetime of one authorized management window. */
 public final class MapManagementScreen extends Screen implements MuiScreen {
-    private final LocalPlayer owner;
-    private final ClientLevel world;
-    private final InteractionHand hand;
+    private final ToolGrant grant;
+    private final MapToolKeyMappings.CloseKey closeKey = new MapToolKeyMappings.CloseKey(ToolKind.MANAGEMENT);
     private final MapAdminPresenter presenter;
     private final ScreenCallback callback = new ScreenCallback() {
         @Override public boolean isBackKey(int key, KeyEvent event) { return key == KeyEvent.KEY_ESCAPE; }
@@ -33,27 +32,13 @@ public final class MapManagementScreen extends Screen implements MuiScreen {
     private boolean disposed;
     private boolean escapeHeld;
 
-    private MapManagementScreen(LocalPlayer owner, ClientLevel world, InteractionHand hand) {
+    public MapManagementScreen(ToolGrant grant) {
         super(Component.translatable("screen.codpattern.map_admin.title"));
-        this.owner = owner;
-        this.world = world;
-        this.hand = hand;
+        this.grant = grant;
         presenter = new MapAdminPresenter(this::finish, this::active);
     }
 
-    /** The legacy server acknowledgement has no hand field. Ignore it if its context is gone. */
-    public static void openFromTool() {
-        var mc = Minecraft.getInstance();
-        var player = mc.player;
-        if (mc.screen != null || player == null || mc.level == null || !player.isAlive()
-                || mc.getConnection() == null || !mc.getConnection().getConnection().isConnected()) return;
-        for (var hand : InteractionHand.values()) {
-            if (player.getItemInHand(hand).is(FPSMItemRegister.MAP_MANAGEMENT_TOOL.get())) {
-                mc.setScreen(new MapManagementScreen(player, mc.level, hand));
-                return;
-            }
-        }
-    }
+    public ToolGrant grant() { return grant; }
 
     @Override
     protected void init() {
@@ -66,9 +51,7 @@ public final class MapManagementScreen extends Screen implements MuiScreen {
     }
 
     private boolean active() {
-        return !disposed && minecraft != null && minecraft.screen == this && minecraft.player == owner && minecraft.level == world
-                && owner.isAlive() && owner.connection.getConnection().isConnected()
-                && owner.getItemInHand(hand).is(FPSMItemRegister.MAP_MANAGEMENT_TOOL.get());
+        return !disposed && minecraft != null && minecraft.screen == this && MapToolsClient.active(grant);
     }
 
     public void accept(MapAdminResponsePacket response) {
@@ -108,6 +91,7 @@ public final class MapManagementScreen extends Screen implements MuiScreen {
         disposed = true;
         try {
             presenter.dispose();
+            MapToolsClient.close(grant);
         } finally {
             UIManager.getInstance().removed(this);
             super.removed();
@@ -121,6 +105,11 @@ public final class MapManagementScreen extends Screen implements MuiScreen {
 
     // Modern UI's Forge hooks already dispatch clicks and scroll in physical pixels.
     @Override public void mouseMoved(double x, double y) { UIManager.getInstance().onHoverMove(true); }
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        if (!closeKey.mouse(button, presenter.editing())) return false;
+        requestBack();
+        return true;
+    }
     @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) { return true; }
     @Override public boolean mouseScrolled(double x, double y, double delta) { return true; }
 
@@ -129,6 +118,9 @@ public final class MapManagementScreen extends Screen implements MuiScreen {
         if (key == KeyEvent.KEY_ESCAPE) {
             if (escapeHeld) return true;
             escapeHeld = true;
+        } else if (closeKey.pressed(key, scanCode, presenter.editing())) {
+            requestBack();
+            return true;
         }
         UIManager.getInstance().onKeyPress(key, scanCode, modifiers);
         return true;
@@ -137,6 +129,7 @@ public final class MapManagementScreen extends Screen implements MuiScreen {
     @Override
     public boolean keyReleased(int key, int scanCode, int modifiers) {
         if (key == KeyEvent.KEY_ESCAPE) escapeHeld = false;
+        closeKey.released(key, scanCode);
         UIManager.getInstance().onKeyRelease(key, scanCode, modifiers);
         return true;
     }

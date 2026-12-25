@@ -1,0 +1,153 @@
+package com.cdp.codpattern.client.gui.map.shared;
+
+import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.deployment.*;
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.client.gui.map.deploy.DeploymentScreen;
+import com.cdp.codpattern.client.gui.screen.MapManagementScreen;
+import com.cdp.codpattern.network.map.*;
+import com.phasetranscrystal.fpsmatch.common.item.FPSMItemRegister;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.util.ArrayList;
+import java.util.UUID;
+
+import static com.cdp.codpattern.network.map.MapToolRequest.Action.*;
+
+@Mod.EventBusSubscriber(modid = "codpattern", value = Dist.CLIENT)
+public final class MapToolsClient {
+    private record Context(LocalPlayer owner, ClientLevel level, Connection connection, MapToolRequest request, long until) {
+        boolean valid() {
+            var mc = Minecraft.getInstance();
+            if (mc.level != level || mc.player != owner || !owner.isAlive() || !connection.isConnected()
+                    || owner.connection.getConnection() != connection) return false;
+            if (request.source() == ToolSource.KEY) return true;
+            return owner.getItemInHand(request.source().hand()).is(request.kind() == ToolKind.MANAGEMENT
+                    ? FPSMItemRegister.MAP_MANAGEMENT_TOOL.get() : FPSMItemRegister.MAP_DEPLOYMENT_TOOL.get());
+        }
+    }
+
+    private static Context context;
+    private static ToolGrant grant;
+    private static long sequence;
+    private static Read pending;
+    private static final class Read {
+        final RoomId room;
+        final long id;
+        final long until = System.nanoTime() + 15_000_000_000L;
+        final ArrayList<DeploymentSnapshot.Point> points = new ArrayList<>();
+        DeploymentPage.Header header;
+        int total;
+
+        Read(RoomId room, long id) { this.room = room; this.id = id; }
+    }
+
+    private MapToolsClient() {}
+
+    public static void request(ToolKind kind, ToolSource source) {
+        var mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null
+                || mc.getConnection() == null || context != null) return;
+        var request = new MapToolRequest(OPEN, UUID.randomUUID(), ++sequence, kind, source, null);
+        context = new Context(mc.player, mc.level, mc.getConnection().getConnection(), request,
+                System.nanoTime() + 10_000_000_000L);
+        ModNetworkChannel.sendToServer(request);
+    }
+
+    public static UUID world() { return grant == null ? null : grant.world(); }
+
+    public static boolean active(ToolGrant expected) {
+        return grant != null && grant.equals(expected) && context != null && context.valid();
+    }
+
+    public static long read(ToolGrant expected, RoomId room) {
+        if (!active(expected)) return -1;
+        pending = new Read(room, ++sequence);
+        ModNetworkChannel.sendToServer(new MapToolRequest(READ, grant.session(), sequence, grant.kind(), grant.source(), room));
+        return sequence;
+    }
+
+    public static void close(ToolGrant expected) {
+        if (grant == null || !grant.equals(expected)) return;
+        var connection = context.connection();
+        context = null;
+        grant = null;
+        pending = null;
+        var listener = Minecraft.getInstance().getConnection();
+        if (listener != null && listener.getConnection() == connection && connection.isConnected())
+            ModNetworkChannel.sendToServer(new MapToolRequest(CLOSE, expected.session(), ++sequence,
+                    expected.kind(), expected.source(), null));
+    }
+
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || context == null) return;
+        var mc = Minecraft.getInstance();
+        if (grant == null) {
+            if (mc.screen != null || !context.valid() || context.until() < System.nanoTime()) context = null;
+        } else if (!context.valid() || !(mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen)) {
+            close(grant);
+        } else if (pending != null && pending.until < System.nanoTime()) {
+            finish(null, "error");
+        }
+    }
+
+    public static void reply(Connection connection, MapToolReply response) {
+        if (context == null || connection != context.connection()) return;
+        var mc = Minecraft.getInstance();
+        if (grant == null) {
+            var request = context.request();
+            if (!request.token().equals(response.token()) || response.sequence() != request.sequence()) return;
+            if (!context.valid() || mc.screen != null || context.until() < System.nanoTime()) { context = null; return; }
+            var received = response.grant();
+            if (received == null || received.kind() != request.kind() || received.source() != request.source()
+                    || !received.dimension().equals(mc.level.dimension().location().toString())) {
+                context = null;
+                mc.player.displayClientMessage(Component.translatable("screen.codpattern.deploy." + response.error()), true);
+                return;
+            }
+            grant = received;
+            mc.setScreen(received.kind() == ToolKind.MANAGEMENT
+                    ? new MapManagementScreen(received) : new DeploymentScreen(received));
+        } else if (grant.session().equals(response.token())) {
+            if (response.sequence() == 0 || response.error().equals("expired")) {
+                close(grant);
+                if (mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen) mc.setScreen(null);
+                if (mc.player != null) mc.player.displayClientMessage(Component.translatable("screen.codpattern.deploy.expired"), true);
+            } else if (pending != null && pending.id == response.sequence()) finish(null, response.error());
+        }
+    }
+
+    public static void page(Connection connection, DeploymentPage page) {
+        var read = pending;
+        if (read == null || !active(grant) || context.connection() != connection || !grant.session().equals(page.session())
+                || page.sequence() != read.id || !page.room().equals(read.room)) return;
+        if (read.points.size() != page.offset() || (read.header != null && read.total != page.total())) {
+            finish(null, "stale");
+            return;
+        }
+        if (page.header() != null) {
+            read.header = page.header();
+            read.total = page.total();
+        }
+        read.points.addAll(page.points());
+        if (read.points.size() < read.total) return;
+        var h = read.header;
+        finish(new DeploymentSnapshot(read.room, h.revision(), h.dimension(), h.first(), h.second(),
+                h.teams(), read.points, h.blocked(), h.endConfigured()), "");
+    }
+
+    private static void finish(DeploymentSnapshot snapshot, String error) {
+        var read = pending;
+        pending = null;
+        if (Minecraft.getInstance().screen instanceof DeploymentScreen host && active(host.grant()))
+            host.snapshot(read.id, read.room, snapshot, error);
+    }
+}

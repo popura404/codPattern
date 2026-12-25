@@ -125,7 +125,9 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
         context.get().enqueueWork(() -> {
             ServerPlayer player = context.get().getSender();
             if (player == null) return;
-            ModNetworkChannel.sendToPlayer(process(player), player);
+            var result = com.cdp.codpattern.app.match.deployment.DeploymentSessionService.permits(player, operation)
+                    ? process(player) : MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.DENIED, "permission");
+            ModNetworkChannel.sendToPlayer(result, player);
         });
         context.get().setPacketHandled(true);
     }

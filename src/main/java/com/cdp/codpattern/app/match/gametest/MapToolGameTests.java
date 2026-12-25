@@ -26,6 +26,8 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -164,28 +166,32 @@ public final class MapToolGameTests {
     }
 
     @GameTest(template = "empty", batch = "map_tools", timeoutTicks = 100)
-    public static void managementItemConsumesAirAndChestClicksWithPermission(GameTestHelper helper) {
-        var sent = new ArrayList<Packet<?>>();
-        var player = player(helper, true, sent);
-        var stack = new ItemStack(FPSMItemRegister.MAP_MANAGEMENT_TOOL.get());
-        helper.assertTrue(stack.getMaxStackSize() == 1, "management tools are not stackable");
-        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
-        var air = player.gameMode.useItem(player, helper.getLevel(), stack, InteractionHand.MAIN_HAND);
-        helper.assertTrue(air.consumesAction() && customPayloadCount(sent) == 1, "air click sends exactly one screen-open packet");
+    public static void mapToolsConsumeBothHandsWithoutDuplicateOpenPackets(GameTestHelper helper) {
+        var level = helper.getLevel();
         var pos = helper.absolutePos(new BlockPos(1, 1, 1));
-        helper.getLevel().setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+        level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
         var hit = new BlockHitResult(pos.getCenter(), Direction.UP, pos, false);
-        sent.clear();
-        var block = player.gameMode.useItemOn(player, helper.getLevel(), stack, InteractionHand.MAIN_HAND, hit);
-        helper.assertTrue(block.consumesAction() && customPayloadCount(sent) == 1
-                && player.containerMenu == player.inventoryMenu, "chest click opens management once without opening the chest");
-        var deniedPackets = new ArrayList<Packet<?>>();
-        var denied = player(helper, false, deniedPackets);
-        denied.setItemInHand(InteractionHand.MAIN_HAND, stack.copy());
-        denied.gameMode.useItem(denied, helper.getLevel(), denied.getMainHandItem(), InteractionHand.MAIN_HAND);
-        var refused = denied.gameMode.useItemOn(denied, helper.getLevel(), denied.getMainHandItem(), InteractionHand.MAIN_HAND, hit);
-        helper.assertTrue(refused.consumesAction() && customPayloadCount(deniedPackets) == 0
-                && denied.containerMenu == denied.inventoryMenu, "permission denial sends no open packet and consumes the block click");
+        for (var item : List.of(FPSMItemRegister.MAP_MANAGEMENT_TOOL.get(), FPSMItemRegister.MAP_DEPLOYMENT_TOOL.get())) {
+            for (var hand : InteractionHand.values()) for (boolean admin : List.of(true, false)) {
+                var sent = new ArrayList<Packet<?>>();
+                var player = player(helper, admin, sent);
+                var stack = new ItemStack(item);
+                helper.assertTrue(stack.getMaxStackSize() == 1, "map tools are not stackable");
+                player.setItemInHand(hand, stack);
+                var air = player.gameMode.useItem(player, level, stack, hand);
+                level.setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+                var chest = player.gameMode.useItemOn(player, level, stack, hand, hit);
+                helper.assertTrue(air.consumesAction() && chest.consumesAction() && player.containerMenu == player.inventoryMenu,
+                        "consume air and chest in " + hand + " without sending the old uncorrelated open packet");
+                var door = Blocks.OAK_DOOR.defaultBlockState();
+                level.setBlock(pos, door, 2);
+                level.setBlock(pos.above(), door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 2);
+                var used = player.gameMode.useItemOn(player, level, stack, hand, hit);
+                helper.assertTrue(used.consumesAction() && !level.getBlockState(pos).getValue(DoorBlock.OPEN)
+                                && customPayloadCount(sent) == 0,
+                        "door must stay closed, only the correlated authorization request may open a tool");
+            }
+        }
         helper.succeed();
     }
 

@@ -15,6 +15,11 @@ public final class FPSMItemRegister {
             () -> new MapManagementTool(new Item.Properties().stacksTo(1))
     );
 
+    public static final RegistryObject<MapDeploymentTool> MAP_DEPLOYMENT_TOOL = ITEMS.register(
+            "map_deployment_tool",
+            () -> new MapDeploymentTool(new Item.Properties().stacksTo(1))
+    );
+
     public static final RegistryObject<MapCreatorTool> MAP_CREATOR_TOOL = ITEMS.register(
             "map_creator_tool",
             () -> new MapCreatorTool(new Item.Properties().stacksTo(1))
@@ -31,6 +36,7 @@ public final class FPSMItemRegister {
     public static void onBuildCreativeModeTabContents(BuildCreativeModeTabContentsEvent event) {
         if (FPSMCreativeModeTabRegister.CODPATTERN_TOOLS_AND_ITEMS_KEY.equals(event.getTabKey())) {
             event.accept(MAP_MANAGEMENT_TOOL);
+            event.accept(MAP_DEPLOYMENT_TOOL);
             event.accept(MAP_CREATOR_TOOL);
             event.accept(SPAWN_POINT_TOOL);
         }

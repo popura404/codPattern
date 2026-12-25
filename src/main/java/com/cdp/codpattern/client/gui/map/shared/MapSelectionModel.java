@@ -33,7 +33,7 @@ public final class MapSelectionModel {
         String server = integrated != null
                 ? "local:" + integrated.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize()
                 : remote != null ? "server:" + remote.ip : "connection:" + System.identityHashCode(mc.getConnection());
-        return (mc.player == null ? mc.getUser().getName() : mc.player.getUUID().toString()) + "/" + server;
+        return (mc.player == null ? mc.getUser().getName() : mc.player.getUUID().toString()) + "/" + server + "/" + MapToolsClient.world();
     }
 
     public static MapSelectionModel current() { return new MapSelectionModel(scope()); }

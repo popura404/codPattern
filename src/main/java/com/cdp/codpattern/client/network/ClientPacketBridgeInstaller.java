@@ -12,6 +12,11 @@ import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.handler.ClientPacketBridge;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import com.cdp.codpattern.client.gui.screen.MapManagementScreen;
+import com.cdp.codpattern.client.gui.map.shared.MapToolsClient;
+import com.cdp.codpattern.client.gui.map.deploy.DeploymentScreen;
+import com.cdp.codpattern.network.map.*;
+import com.cdp.codpattern.app.match.deployment.*;
+import net.minecraft.network.Connection;
 import com.cdp.codpattern.network.handler.ClientPacketHandler;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import com.cdp.codpattern.network.match.RoomSyncInfo;
@@ -37,12 +42,22 @@ public final class ClientPacketBridgeInstaller {
         ClientPacketBridge.install(new ClientPacketBridge.Handler() {
             @Override
             public void openMapManagementScreen() {
-                MapManagementScreen.openFromTool();
+                // Legacy ID can only request a fresh authorization.
+                MapToolsClient.request(ToolKind.MANAGEMENT, ToolSource.MAIN_HAND);
+            }
+
+            @Override public void toolReply(Connection connection, MapToolReply reply) {
+                MapToolsClient.reply(connection, reply);
+            }
+
+            @Override public void deploymentPage(Connection connection, DeploymentPage page) {
+                MapToolsClient.page(connection, page);
             }
 
             @Override
             public void mapAdminResponse(MapAdminResponsePacket packet) {
                 if (Minecraft.getInstance().screen instanceof MapManagementScreen host) host.accept(packet);
+                else if (Minecraft.getInstance().screen instanceof DeploymentScreen deploy) deploy.accept(packet);
             }
 
             @Override

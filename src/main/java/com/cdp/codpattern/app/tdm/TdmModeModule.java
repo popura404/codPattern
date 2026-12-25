@@ -1,5 +1,6 @@
 package com.cdp.codpattern.app.tdm;
 
+import com.cdp.codpattern.app.match.deployment.DeploymentContributor;
 import com.cdp.codpattern.app.match.extension.ModeHeldToolPreviewContributor;
 import com.cdp.codpattern.app.match.extension.ModeModule;
 import com.cdp.codpattern.app.match.model.GameModeDefinition;
@@ -42,6 +43,11 @@ public final class TdmModeModule implements ModeModule {
     @Override
     public List<ModeHeldToolPreviewContributor> heldToolPreviewContributors() {
         return TOOL_PREVIEWS;
+    }
+
+    @Override
+    public List<DeploymentContributor> deploymentContributors() {
+        return definitions().stream().map(TdmDeploymentAdapter::contribute).toList();
     }
 
     private static final class MapCreatorPreviewContributor implements ModeHeldToolPreviewContributor {

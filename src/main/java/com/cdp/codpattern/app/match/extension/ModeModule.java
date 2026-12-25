@@ -1,5 +1,6 @@
 package com.cdp.codpattern.app.match.extension;
 
+import com.cdp.codpattern.app.match.deployment.DeploymentContributor;
 import com.cdp.codpattern.app.match.model.GameModeDefinition;
 import com.cdp.codpattern.app.match.team.TeamRegistry;
 import net.minecraft.resources.ResourceLocation;
@@ -48,6 +49,10 @@ public interface ModeModule {
     }
 
     default List<ModeHeldToolPreviewContributor> heldToolPreviewContributors() {
+        return List.of();
+    }
+
+    default List<DeploymentContributor> deploymentContributors() {
         return List.of();
     }
 }
