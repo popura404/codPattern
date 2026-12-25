@@ -46,6 +46,7 @@ public final class MapCatalogController {
         this.clock = clock;
     }
 
+    public String scope() { return selection.key(); }
     public UUID session() { return session; }
     public long nextRequest() { return ++serial; }
     public List<ModeRow> modes() { return modes; }

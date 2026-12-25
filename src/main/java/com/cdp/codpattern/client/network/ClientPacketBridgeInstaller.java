@@ -37,15 +37,12 @@ public final class ClientPacketBridgeInstaller {
         ClientPacketBridge.install(new ClientPacketBridge.Handler() {
             @Override
             public void openMapManagementScreen() {
-                if (Minecraft.getInstance().player != null && Minecraft.getInstance().level != null
-                        && !(Minecraft.getInstance().screen instanceof MapManagementScreen)) {
-                    Minecraft.getInstance().setScreen(new MapManagementScreen(null));
-                }
+                MapManagementScreen.openFromTool();
             }
 
             @Override
             public void mapAdminResponse(MapAdminResponsePacket packet) {
-                MapManagementScreen.receive(packet);
+                if (Minecraft.getInstance().screen instanceof MapManagementScreen host) host.accept(packet);
             }
 
             @Override

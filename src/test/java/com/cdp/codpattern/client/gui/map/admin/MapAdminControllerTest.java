@@ -66,6 +66,35 @@ public final class MapAdminControllerTest {
         check(out.isEmpty());
         admin.accept(MapAdminResponsePacket.status(poll, OK, "NO_DELETION"));
         check(!"CANCELLED".equals(admin.actionResult()));
+        var refresh = out.remove();
+        if (refresh.operation() == LIST) {
+            admin.accept(MapAdminResponsePacket.list(refresh, List.of(new MapAdminData.ModeRow("frontline", "ftl")),
+                    List.of(row), 1, 1, 0));
+            refresh = out.remove();
+        }
+        admin.accept(MapAdminResponsePacket.detail(refresh, detail));
+        check(admin.prepare(FORCE_END));
+        admin.confirm(true);
+        var force = out.remove();
+        check(force.operation() == FORCE_END && force.generation().equals(generation));
+        check(!admin.accept(MapAdminResponsePacket.status(delete, OK, "DELETED")));
+        admin.accept(MapAdminResponsePacket.action(force, OK, "PENDING", null, 1, 2, 3));
+        admin.accept(MapAdminResponsePacket.list(out.remove(), List.of(new MapAdminData.ModeRow("frontline", "ftl")),
+                List.of(row), 1, 1, 0));
+        admin.accept(MapAdminResponsePacket.detail(out.remove(), detail));
+        check(admin.recovery().offline() == 2 && admin.recovery().entities() == 3);
+        for (int i = 0; i < 59; ++i) admin.tick();
+        check(out.isEmpty());
+        admin.tick();
+        var query = out.remove();
+        check(query.operation() == END_STATUS && query.generation().equals(generation));
+        admin.accept(MapAdminResponsePacket.action(query, OK, "COMPLETED", null, 0, 0, 0));
+        check(admin.recovery() == null);
+        admin.accept(MapAdminResponsePacket.list(out.remove(), List.of(new MapAdminData.ModeRow("frontline", "ftl")),
+                List.of(row), 1, 1, 0));
+        admin.accept(MapAdminResponsePacket.detail(out.remove(), detail));
+        for (int i = 0; i < 120; ++i) admin.tick();
+        check(out.isEmpty());
         System.out.println("PASS map admin confirmation, stale input, replay and task polling");
     }
 

@@ -13,9 +13,13 @@ import java.util.List;
 import java.util.Set;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.compat.fpsmatch.map.CodTdmMap;
+import com.cdp.codpattern.network.map.MapAdminData;
+import com.cdp.codpattern.network.map.MapAdminRequestPacket;
+import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
+import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -30,6 +34,52 @@ import java.util.UUID;
 @PrefixGameTestTemplate(false)
 public final class MapManagementGameTests {
     private MapManagementGameTests() { }
+
+    @GameTest(template = "empty", batch = "map_management", timeoutTicks = 100)
+    public static void detailReportsOnlyPlayableTeamsAndSupportedLayers(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var core = FPSMCore.getInstance();
+        String name = "detail-" + UUID.randomUUID().toString().substring(0, 8);
+        var admin = new net.minecraft.server.level.ServerPlayer(level.getServer(), level,
+                new com.mojang.authlib.GameProfile(UUID.randomUUID(), "map-detail")) {
+            @Override public boolean hasPermissions(int permission) { return permission <= 2; }
+            @Override public net.minecraft.commands.CommandSourceStack createCommandSourceStack() {
+                return super.createCommandSourceStack().withPermission(2);
+            }
+        };
+        for (String mode : List.of("frontline", "teamdeathmatch")) {
+            var room = RoomId.of(mode, name);
+            var map = core.getPreBuildGame(mode).apply(level, name, new AreaData(BlockPos.ZERO, new BlockPos(6, 6, 6)));
+            var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+            try {
+                core.registerMap(mode, map);
+                var team = map.getMapTeams().getTeamByName("kortac").orElseThrow();
+                var spawn = new SpawnPointData(level.dimension(), new BlockPos(1, 2, 3), 15, -10);
+                team.addSpawnPointData(spawn);
+                team.addSpawnPointData(spawn);
+                team.addSpawnPointData(spawn.withKind(SpawnPointKind.DYNAMIC_CANDIDATE));
+                var session = UUID.randomUUID();
+                var list = MapAdminRequestPacket.list(session, 1, 0, 0).process(admin);
+                helper.assertTrue(list.detail() == null, "catalog responses must not include team details");
+                var response = MapAdminRequestPacket.detail(session, 2, room).process(admin);
+                var teams = response.detail().teams();
+                boolean tdm = mode.equals("teamdeathmatch");
+                helper.assertTrue(teams.contains(new MapAdminData.TeamSummary("kortac", 2, tdm ? 1 : -1))
+                                && teams.contains(new MapAdminData.TeamSummary("specgru", 0, tdm ? 0 : -1))
+                                && teams.size() == map.getMapTeams().getTeams().size(),
+                        "team summary must exclude spectators and respect the active schema: " + teams);
+                team.resetSpawnPointData();
+                response.encode(buffer);
+                helper.assertTrue(response.equals(MapAdminResponsePacket.decode(buffer)) && !buffer.isReadable(),
+                        "detail counts and deletion preview must round trip unchanged");
+            } finally {
+                buffer.release();
+                core.unregisterMap(map);
+                map.getMapTeams().retireCreatedScoreboardTeams();
+            }
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", batch = "map_management", timeoutTicks = 100)
     public static void registeredMapsSupplyDetailsAndEmptyModesRemainVisible(GameTestHelper helper) {

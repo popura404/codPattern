@@ -2,10 +2,13 @@ package com.cdp.codpattern.network.map;
 
 import com.cdp.codpattern.app.match.management.MapManagementService;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.team.TeamDefinition;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -114,17 +117,49 @@ public final class MapAdminData {
         }
     }
 
+    /** Dynamic count -1 means the mode has no editable candidate layer. */
+    public record TeamSummary(String name, int initial, int dynamic) {
+        public TeamSummary {
+            if (!TeamDefinition.isPlayableName(name) || initial < 0 || dynamic < -1)
+                throw new IllegalArgumentException("Invalid team summary");
+        }
+
+        private void write(FriendlyByteBuf buf) {
+            buf.writeUtf(name, TeamDefinition.MAX_NAME_LENGTH);
+            buf.writeVarInt(initial);
+            buf.writeVarInt(dynamic);
+        }
+
+        private static TeamSummary read(FriendlyByteBuf buf) {
+            return new TeamSummary(buf.readUtf(TeamDefinition.MAX_NAME_LENGTH), buf.readVarInt(), buf.readVarInt());
+        }
+    }
+
     public record DetailRow(MapRow summary, String dimensionId, String lifecycleStateKey, BlockPos pos1, BlockPos pos2,
                             int sizeX, int sizeY, int sizeZ, Optional<EndPoint> endPoint,
-                            boolean endPointSupported, UUID generation, String revision) {
+                            boolean endPointSupported, UUID generation, String revision, List<TeamSummary> teams) {
+        private static final int MAX_TEAMS = 128;
+
+        public DetailRow(MapRow summary, String dimensionId, String lifecycleStateKey, BlockPos pos1, BlockPos pos2,
+                         int sizeX, int sizeY, int sizeZ, Optional<EndPoint> endPoint,
+                         boolean endPointSupported, UUID generation, String revision) {
+            this(summary, dimensionId, lifecycleStateKey, pos1, pos2, sizeX, sizeY, sizeZ, endPoint,
+                    endPointSupported, generation, revision, List.of());
+        }
+
         public DetailRow {
             endPoint = endPoint == null ? Optional.empty() : endPoint;
+            if (teams.size() > MAX_TEAMS) throw new IllegalArgumentException("Too many teams");
+            teams = List.copyOf(teams);
+            if (teams.stream().map(TeamSummary::name).distinct().count() != teams.size())
+                throw new IllegalArgumentException("Duplicate team summary");
         }
 
         public static DetailRow from(MapManagementService.MapDetail detail) {
             return new DetailRow(MapRow.from(detail.summary()), detail.dimensionId(), detail.lifecycleStateKey(), detail.pos1(), detail.pos2(),
                     detail.sizeX(), detail.sizeY(), detail.sizeZ(), detail.endPoint().map(EndPoint::from),
-                    detail.endPointSupported(), detail.generation(), detail.revision());
+                    detail.endPointSupported(), detail.generation(), detail.revision(),
+                    detail.teams().stream().map(t -> new TeamSummary(t.name(), t.initial(), t.dynamic())).toList());
         }
 
         public void write(FriendlyByteBuf buf) {
@@ -141,6 +176,8 @@ public final class MapAdminData {
             buf.writeBoolean(endPointSupported);
             buf.writeUUID(generation);
             buf.writeUtf(revision, 128);
+            buf.writeVarInt(teams.size());
+            teams.forEach(team -> team.write(buf));
         }
 
         public static DetailRow read(FriendlyByteBuf buf) {
@@ -153,8 +190,15 @@ public final class MapAdminData {
             int y = buf.readInt();
             int z = buf.readInt();
             Optional<EndPoint> end = buf.readBoolean() ? Optional.of(EndPoint.read(buf)) : Optional.empty();
+            boolean supported = buf.readBoolean();
+            UUID generation = buf.readUUID();
+            String revision = buf.readUtf(128);
+            int count = buf.readVarInt();
+            if (count < 0 || count > MAX_TEAMS) throw new IllegalArgumentException("Invalid team count");
+            var teams = new ArrayList<TeamSummary>(count);
+            for (int i = 0; i < count; i++) teams.add(TeamSummary.read(buf));
             return new DetailRow(summary, dimension, lifecycle, one, two, x, y, z, end,
-                    buf.readBoolean(), buf.readUUID(), buf.readUtf(128));
+                    supported, generation, revision, teams);
         }
     }
 }

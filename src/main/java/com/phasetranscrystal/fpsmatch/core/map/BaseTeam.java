@@ -180,6 +180,11 @@ public class BaseTeam {
         return new ArrayList<>(spawnPoints(kind));
     }
 
+    /** Count the configured entries, including legacy duplicates, without copying a large point list. */
+    public int getSpawnPointCount(SpawnPointKind kind) {
+        return spawnPoints(kind).size();
+    }
+
     public TeamSpawnProfile getSpawnProfile() {
         return new TeamSpawnProfile(
                 getSpawnPointsData(SpawnPointKind.INITIAL),

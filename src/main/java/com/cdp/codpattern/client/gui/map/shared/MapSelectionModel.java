@@ -12,6 +12,7 @@ import java.util.Objects;
 public final class MapSelectionModel {
     private static final LinkedHashMap<String, Recent> RECENT = new LinkedHashMap<>(16, .75f, true);
     private final Recent recent;
+    private final String key;
 
     private static final class Recent {
         final Map<String, RoomId> rooms = new LinkedHashMap<>();
@@ -19,10 +20,12 @@ public final class MapSelectionModel {
     }
 
     public MapSelectionModel(String scope) {
+        key = scope;
         recent = RECENT.computeIfAbsent(Objects.requireNonNull(scope), key -> new Recent());
         if (RECENT.size() > 64) RECENT.remove(RECENT.keySet().iterator().next());
     }
 
+    public String key() { return key; }
     public static String scope() {
         var mc = Minecraft.getInstance();
         var integrated = mc.getSingleplayerServer();

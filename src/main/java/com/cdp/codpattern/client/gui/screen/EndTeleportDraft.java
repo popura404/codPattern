@@ -1,9 +1,11 @@
 package com.cdp.codpattern.client.gui.screen;
 
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** Pure editor state: filling a position never changes the saved baseline. */
 public final class EndTeleportDraft {
+    private static final Pattern DIMENSION = Pattern.compile("(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+");
     public record Value(String dimension, int x, int y, int z, float yaw) {
         public Value {
             yaw %= 360;
@@ -14,17 +16,17 @@ public final class EndTeleportDraft {
     }
     private Value saved;
     private String dimension = "";
-    private float yaw;
+    private String yaw = "";
     private String x = "", y = "", z = "";
 
     public void load(Value value, Value current) {
         saved = value;
         if (value != null) fill(value);
-        else { dimension = current.dimension(); yaw = current.yaw(); x = y = z = ""; }
+        else { dimension = current.dimension(); yaw = Float.toString(current.yaw()); x = y = z = ""; }
     }
     public void baseline(Value value) { saved = value; }
     public void fill(Value value) {
-        dimension = value.dimension(); yaw = value.yaw();
+        dimension = value.dimension(); yaw = Float.toString(value.yaw());
         x = Integer.toString(value.x()); y = Integer.toString(value.y()); z = Integer.toString(value.z());
     }
     public void coordinates(String x, String y, String z) { this.x = x; this.y = y; this.z = z; }
@@ -32,10 +34,20 @@ public final class EndTeleportDraft {
     public String y() { return y; }
     public String z() { return z; }
     public String dimension() { return dimension; }
-    public float yaw() { return yaw; }
+    public void fields(String dimension, String x, String y, String z, String yaw) {
+        this.dimension = dimension;
+        coordinates(x, y, z);
+        this.yaw = yaw;
+    }
+    public String rawYaw() { return yaw; }
+    public float yaw() {
+        try { return Float.parseFloat(yaw.trim()); }
+        catch (NumberFormatException invalid) { return Float.NaN; }
+    }
     public Optional<Value> value() {
         try {
-            if (dimension.isEmpty() || !Float.isFinite(yaw)) return Optional.empty();
+            float yaw = yaw();
+            if (dimension.length() > 128 || !DIMENSION.matcher(dimension).matches() || !Float.isFinite(yaw)) return Optional.empty();
             return Optional.of(new Value(dimension, Integer.parseInt(x.trim()), Integer.parseInt(y.trim()),
                     Integer.parseInt(z.trim()), yaw));
         } catch (NumberFormatException invalid) { return Optional.empty(); }

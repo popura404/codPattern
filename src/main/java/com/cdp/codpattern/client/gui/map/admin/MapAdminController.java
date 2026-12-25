@@ -11,7 +11,7 @@ import com.cdp.codpattern.network.map.MapAdminRequestPacket.Operation;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket.Code;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -33,7 +33,8 @@ public final class MapAdminController {
     private final MapCatalogController catalog;
     private final Consumer<MapAdminRequestPacket> send;
     private final LongSupplier millis;
-    private final Map<RoomId, String> names = new HashMap<>();
+    private record DraftKey(String scope, RoomId room) {}
+    private static final Map<DraftKey, String> NAMES = new LinkedHashMap<>();
     private MapAdminRequestPacket action, poll;
     private long actionAt, pollAt;
     private int ticks;
@@ -61,19 +62,23 @@ public final class MapAdminController {
     public boolean deleting() { return deletion != null && deletion.id() != null; }
     public String statusKey() { return message.isEmpty() ? catalog.statusKey() : message; }
     public String actionResult() { return result; }
+    private DraftKey key(RoomId room) { return new DraftKey(catalog.scope(), room); }
     public String name() {
         RoomId room = catalog.selected();
-        return room == null ? "" : names.getOrDefault(room, room.mapName());
+        return room == null ? "" : NAMES.getOrDefault(key(room), room.mapName());
     }
 
     public void editName(String value) {
         RoomId room = catalog.selected();
         if (room == null || busy()) return;
-        if (value.equals(room.mapName())) names.remove(room);
-        else names.put(room, value);
+        if (value.equals(room.mapName())) discardName();
+        else {
+            NAMES.put(key(room), value);
+            if (NAMES.size() > 256) NAMES.remove(NAMES.keySet().iterator().next());
+        }
     }
 
-    public void discardName() { names.remove(catalog.selected()); }
+    public void discardName() { NAMES.remove(key(catalog.selected())); }
 
     public boolean dirtyName() {
         return catalog.selected() != null && !MapNameValidation.validate(name()).normalized().equals(catalog.selected().mapName());
@@ -218,7 +223,7 @@ public final class MapAdminController {
                 if (response.code() == Code.OK && response.newRoom() != null
                         && request.room().gameType().equals(response.newRoom().gameType())
                         && request.newName().equals(response.newRoom().mapName())) {
-                    names.remove(request.room());
+                    NAMES.remove(key(request.room()));
                     clearTasks();
                     catalog.renamed(request.room(), response.newRoom());
                 } else if (response.code() == Code.STALE || response.code() == Code.MISSING)
@@ -248,7 +253,7 @@ public final class MapAdminController {
                     catalog.refresh();
                 } else if (reported.stage() == MapDeletionCoordinator.Stage.DELETED) {
                     clearTasks();
-                    names.remove(request.room());
+                    NAMES.remove(key(request.room()));
                     result = "DELETED";
                     catalog.deleted(request.room());
                 } else {

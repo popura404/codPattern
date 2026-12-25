@@ -1,14 +1,17 @@
 package com.cdp.codpattern.app.match.management;
 
+import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.GameModeRuntimeProvider;
 import com.cdp.codpattern.app.match.GameModeRuntimeRegistry;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
+import com.cdp.codpattern.app.match.editor.ModeMapEditorSchemas;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceRegistry;
 import com.cdp.codpattern.app.match.persistence.ModeMapMutationProvider;
 import com.cdp.codpattern.app.match.runtime.termination.ForceEndCoordinator;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.config.storage.MapStorageRegistration;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.cdp.codpattern.config.storage.StorageFiles;
@@ -16,6 +19,7 @@ import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
+import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import com.phasetranscrystal.fpsmatch.core.map.BaseMap;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
@@ -54,10 +58,21 @@ public final class MapManagementService {
     public record MapSummary(RoomId roomId, String modeNameKey, String status,
                              boolean canRename, boolean canDelete, String disabledReason) { }
 
+    public record DeploymentCounts(String name, int initial, int dynamic) { }
+
     public record MapDetail(MapSummary summary, String dimensionId, String lifecycleStateKey,
                             BlockPos pos1, BlockPos pos2,
                             int sizeX, int sizeY, int sizeZ, Optional<SpawnPointData> endPoint,
-                            boolean endPointSupported, UUID generation, String revision) { }
+                            boolean endPointSupported, UUID generation, String revision, List<DeploymentCounts> teams) {
+        public MapDetail { teams = List.copyOf(teams); }
+
+        public MapDetail(MapSummary summary, String dimensionId, String lifecycleStateKey, BlockPos pos1, BlockPos pos2,
+                         int sizeX, int sizeY, int sizeZ, Optional<SpawnPointData> endPoint,
+                         boolean endPointSupported, UUID generation, String revision) {
+            this(summary, dimensionId, lifecycleStateKey, pos1, pos2, sizeX, sizeY, sizeZ, endPoint,
+                    endPointSupported, generation, revision, List.of());
+        }
+    }
 
     public record ListResult(List<MapSummary> maps, List<String> errors) {
         public ListResult { maps = List.copyOf(maps); errors = List.copyOf(errors); }
@@ -205,8 +220,21 @@ public final class MapManagementService {
                 handle.get().summaryPort().dimensionId(), handle.get().summaryPort().lifecycleStateKey(), one, two,
                 extent(one.getX(), two.getX()), extent(one.getY(), two.getY()), extent(one.getZ(), two.getZ()),
                 configuredEndPoint(handle.get()), handle.get().summaryPort().supportsConfiguredEndPoint(),
-                termination.generation(id), managementRevision
+                termination.generation(id), managementRevision, deploymentCounts(mode, map.get())
         ));
+    }
+
+    private static List<DeploymentCounts> deploymentCounts(String mode, BaseMap map) {
+        if (!BuiltInGameModes.isFrontline(mode) && !BuiltInGameModes.isTeamDeathMatch(mode)) return List.of();
+        boolean dynamic = ModeMapEditorSchemas.supportsSpawnPointLayer(mode, SpawnPointKind.DYNAMIC_CANDIDATE);
+        var roster = map.getMapTeams();
+        var result = new ArrayList<DeploymentCounts>();
+        for (var definition : TeamRegistry.current().forMode(mode)) {
+            roster.getTeamByName(definition.name()).ifPresent(team -> result.add(new DeploymentCounts(team.name,
+                    team.getSpawnPointCount(SpawnPointKind.INITIAL),
+                    dynamic ? team.getSpawnPointCount(SpawnPointKind.DYNAMIC_CANDIDATE) : -1)));
+        }
+        return result;
     }
 
     private static int extent(int a, int b) {

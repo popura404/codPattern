@@ -38,6 +38,7 @@ public final class MapCatalogTest {
 
     public static void main(String[] args) {
         sessionsAndSelection();
+        repeatedNavigation();
         emptyModeAndMissingTarget();
         pagingAndRefresh();
         rejectMixedTargets();
@@ -62,6 +63,36 @@ public final class MapCatalogTest {
         tool.catalog.accept(MapAdminResponsePacket.list(tool.take(LIST), MODES, List.of(row(FTL), row(FTL)), 2, 6, 0));
         check("list_changed".equals(tool.catalog.statusKey()) && tool.catalog.maps().equals(ROWS),
                 "duplicate identity invalidates a page even when the response fingerprint matches");
+    }
+
+    /** Simulated request stream with no network, renderer, files or server. */
+    private static void repeatedNavigation() {
+        String scope = "benchmark/" + UUID.randomUUID();
+        for (int count : new int[]{1, 32, 33, 256}) {
+            var rows = IntStream.range(0, count).mapToObj(i -> row(RoomId.of("frontline", "map-" + i))).toList();
+            long[] samples = new long[50];
+            for (int run = -20; run < samples.length; run++) {
+                long start = System.nanoTime();
+                var tool = new MapCatalogTest(scope);
+                tool.catalog.refresh();
+                for (int offset = 0; offset < count; offset += 32) {
+                    var list = tool.take(LIST);
+                    check(list.offset() == offset, "page order");
+                    tool.catalog.accept(MapAdminResponsePacket.list(list, MODES,
+                            rows.subList(offset, Math.min(count, offset + 32)), count, 13, 0));
+                }
+                tool.catalog.accept(details(tool.take(DETAIL)));
+                tool.catalog.search("MAP-0");
+                check(tool.catalog.visible().size() == 1, "case insensitive filter");
+                tool.catalog.search("");
+                for (int i = 0; i < 200; ++i) tool.catalog.tick();
+                check(tool.outbound.isEmpty(), "no per-row or idle network traffic");
+                if (run >= 0) samples[run] = System.nanoTime() - start;
+            }
+            java.util.Arrays.sort(samples);
+            System.out.printf("catalog controller %d maps / 50 sessions p50/p95/p99 %d/%d/%d us%n",
+                    count, samples[24] / 1000, samples[47] / 1000, samples[49] / 1000);
+        }
     }
 
     private static void sessionsAndSelection() {
