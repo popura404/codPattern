@@ -21,6 +21,8 @@
     "accessor.EntityAccessor",
     "accessor.AbstractContainerScreenAccessor",
     "client.MouseHandlerMixin",
+    "client.DeploymentCameraMixin",
+    "client.DeploymentRendererMixin",
     "client.MarkerSmokeEngineMixin",
     "client.MarkerSmokeParticleMixin",
     "inventory.InventoryScreenMixin",

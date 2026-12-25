@@ -21,9 +21,10 @@ public final class DeploymentScreen extends Screen {
     private final ToolGrant grant;
     private final MapToolKeyMappings.CloseKey closeKey = new MapToolKeyMappings.CloseKey(ToolKind.DEPLOYMENT);
     private final DeploymentWorkspace workspace;
+    private final DeploymentViewport viewport;
     private DeploymentPanel panel;
     private Language language;
-    private boolean closed, escapeHeld, released;
+    private boolean closed, escapeHeld, tabHeld, released;
     private int canvasWidth, canvasHeight;
     private double scale, unitX, unitY;
 
@@ -33,25 +34,29 @@ public final class DeploymentScreen extends Screen {
         workspace = new DeploymentWorkspace(grant,
                 new MapCatalogController(MapSelectionModel.current(), ModNetworkChannel::sendToServer, false),
                 MapToolsClient::read, System::currentTimeMillis);
+        viewport = new DeploymentViewport(workspace);
     }
 
     public ToolGrant grant() { return grant; }
     public DeploymentWorkspace workspace() { return workspace; }
+    public DeploymentViewport viewport() { return viewport; }
     @Override public boolean isPauseScreen() { return false; }
     @Override public boolean shouldCloseOnEsc() { return false; }
 
     @Override protected void init() {
         var window = minecraft.getWindow();
-        double zoom = Math.min(window.getWidth() / 960d, window.getHeight() / 540d);
+        double zoom = Math.max(.01, Math.min(window.getWidth() / 960d, window.getHeight() / 540d));
         canvasWidth = (int) Math.ceil(window.getWidth() / zoom);
         canvasHeight = (int) Math.ceil(window.getHeight() / zoom);
         scale = zoom / window.getGuiScale();
         unitX = window.getWidth() / (zoom * width);
         unitY = window.getHeight() / (zoom * height);
         if (panel == null) {
-            panel = new DeploymentPanel(workspace, font, this::onClose);
+            panel = new DeploymentPanel(workspace, viewport, font, this::onClose);
+            viewport.open();
             workspace.refresh();
         }
+        viewport.cancel();
         panel.resize(canvasWidth, canvasHeight);
     }
 
@@ -72,7 +77,11 @@ public final class DeploymentScreen extends Screen {
             if (!closed && minecraft.screen == this) minecraft.setScreen(null);
             return;
         }
-        if (!minecraft.isWindowActive()) escapeHeld = released = false;
+        if (!minecraft.isWindowActive()) {
+            tabHeld = escapeHeld = released = false;
+            panel.cancel();
+            viewport.cancel();
+        }
         else if (!released) {
             long handle = minecraft.getWindow().getWindow();
             released = GLFW.glfwGetMouseButton(handle, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_RELEASE
@@ -84,6 +93,7 @@ public final class DeploymentScreen extends Screen {
             language = Language.getInstance();
             panel.changed();
         }
+        viewport.tick(panel.capturing() || !minecraft.isWindowActive());
         panel.tick();
     }
 
@@ -92,7 +102,10 @@ public final class DeploymentScreen extends Screen {
         pose.pushPose();
         try {
             pose.scale((float) scale, (float) scale, 1);
-            panel.render(graphics, (int) (mx * unitX), (int) (my * unitY), partial);
+            double x = mx * unitX, y = my * unitY;
+            boolean covered = panel.covers(x, y);
+            viewport.render(graphics, covered ? -1 : x, covered ? -1 : y, partial);
+            panel.render(graphics, (int) x, (int) y, partial);
         } finally {
             pose.popPose();
         }
@@ -101,12 +114,30 @@ public final class DeploymentScreen extends Screen {
     @Override public boolean mouseClicked(double x, double y, int button) {
         if (!active() || !released) return true;
         if (closeKey.mouse(button, panel.typing())) onClose();
-        else panel.click(x * unitX, y * unitY, button);
+        else if (panel.click(x * unitX, y * unitY, button)) viewport.cancel();
+        else viewport.press(x * unitX, y * unitY, button);
+        return true;
+    }
+
+    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        double mx = x * unitX, my = y * unitY;
+        if (!panel.drag(mx)) {
+            if (panel.covers(mx, my)) viewport.cancel();
+            viewport.drag(mx, my, button);
+        }
+        return true;
+    }
+
+    @Override public boolean mouseReleased(double x, double y, int button) {
+        double mx = x * unitX, my = y * unitY;
+        if (panel.covers(mx, my)) viewport.cancel();
+        panel.cancel();
+        viewport.release(mx, my, button);
         return true;
     }
 
     @Override public boolean mouseScrolled(double x, double y, double delta) {
-        panel.scroll(x * unitX, y * unitY, delta);
+        if (!panel.scroll(x * unitX, y * unitY, delta)) viewport.scroll(x * unitX, y * unitY, delta);
         return true;
     }
 
@@ -115,13 +146,19 @@ public final class DeploymentScreen extends Screen {
         else if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (!escapeHeld) onClose();
             escapeHeld = true;
-        } else panel.key(key, scan, modifiers);
+        } else if (panel.typing()) panel.key(key, scan, modifiers);
+        else if (key == GLFW.GLFW_KEY_TAB) {
+            if (!tabHeld) panel.toggle();
+            tabHeld = true;
+        } else if (!panel.capturing()) viewport.key(key);
         return true;
     }
 
     @Override public boolean keyReleased(int key, int scan, int modifiers) {
         closeKey.released(key, scan);
         if (key == GLFW.GLFW_KEY_ESCAPE) escapeHeld = false;
+        if (key == GLFW.GLFW_KEY_TAB) tabHeld = false;
+        viewport.keyUp(key);
         return true;
     }
 
@@ -130,13 +167,21 @@ public final class DeploymentScreen extends Screen {
     }
 
     @Override public void onClose() {
-        if (!closed && !panel.back()) minecraft.setScreen(null);
+        if (!closed && !panel.back() && !viewport.back()) minecraft.setScreen(null);
     }
 
     @Override public void removed() {
         if (closed) return;
         closed = true;
-        MapToolsClient.close(grant);
-        super.removed();
+        try {
+            if (panel != null) panel.close();
+        } finally {
+            try {
+                viewport.close();
+            } finally {
+                MapToolsClient.close(grant);
+                super.removed();
+            }
+        }
     }
 }

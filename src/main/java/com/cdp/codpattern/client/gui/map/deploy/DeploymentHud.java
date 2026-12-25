@@ -4,6 +4,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
@@ -17,6 +18,8 @@ final class DeploymentHud {
     private final List<Cell> cells = new ArrayList<>();
     private final Font font;
     private int modalStart;
+    private String tooltipText;
+    private List<FormattedCharSequence> tooltipLines;
 
     private record Cell(int x, int y, int width, int height, int fill, int color,
                         String label, String full, Runnable action) {
@@ -75,7 +78,11 @@ final class DeploymentHud {
             if (hover && !c.full.equals(c.label)) tooltip = c.full;
         }
         if (tooltip != null) {
-            var lines = font.split(Component.literal(tooltip), 310);
+            if (!tooltip.equals(tooltipText)) {
+                tooltipText = tooltip;
+                tooltipLines = font.split(Component.literal(tooltip), 310);
+            }
+            var lines = tooltipLines;
             int x = Mth.clamp(mx + 8, 3, width - 330);
             int y = Mth.clamp(my + 14, 3, height - lines.size() * 12 - 14);
             g.fill(x, y, x + 324, y + lines.size() * 12 + 10, BAR);

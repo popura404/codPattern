@@ -23,7 +23,8 @@ public final class FPSMClientEvents {
 
     @SubscribeEvent
     public static void onLevelRender(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
+        if (Minecraft.getInstance().screen instanceof com.cdp.codpattern.client.gui.map.deploy.DeploymentScreen
+                || event.getStage() != RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
             return;
         }
 

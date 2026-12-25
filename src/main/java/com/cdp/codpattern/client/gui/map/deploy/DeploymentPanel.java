@@ -3,6 +3,8 @@ package com.cdp.codpattern.client.gui.map.deploy;
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.client.gui.map.shared.MapCatalogController;
+import com.cdp.codpattern.client.input.MapToolKeyMappings;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -15,24 +17,37 @@ import java.util.Locale;
 
 import static com.cdp.codpattern.client.gui.map.deploy.DeploymentHud.*;
 
-/** Overlay for browsing the catalog and the selected room's layers over the real level. */
+/** The dock rectangles also define the camera's projection and input bounds. */
 final class DeploymentPanel {
-    static final int LEFT = 196, TOP = 32, BOTTOM = 21, RIGHT = 202;
-    private static final int LIST_TOP = 93, VISIBLE_MAPS = 5, ROW = 23;
+    private static final int TOP = 32, BOTTOM = 21, ROW = 23;
+    private static final int LIST_TOP = 93, VISIBLE_MAPS = 12, MENU_WIDTH = 252;
+    private enum Menu { MAPS, EDIT, VIEW, WINDOW, HELP }
     private final DeploymentWorkspace workspace;
+    private final DeploymentViewport viewport;
     private final MapCatalogController catalog;
     private final DeploymentHud hud;
+    private final Font font;
     private final Runnable close;
     private final EditBox search;
-    private boolean maps = true, modes, objects, dirty = true;
-    private int width, height, offset, pointOffset;
+    private final DeploymentNavigator navigator = new DeploymentNavigator();
+    private Menu menu;
+    private boolean modes, objects, swapped, hidden, tools = true, navigation = true, dirty = true;
+    private int width, height, offset, pointOffset, resize;
+    private int toolsWidth = 196, objectsWidth = 202, left, right;
+    private int activeMode;
+    private String activeTool;
+    private DeploymentSnapshot.Point selected;
+    private int coordinateX, coordinateY, coordinateZ, speed;
+    private String coordinates;
 
-    DeploymentPanel(DeploymentWorkspace workspace, Font font, Runnable close) {
+    DeploymentPanel(DeploymentWorkspace workspace, DeploymentViewport viewport, Font font, Runnable close) {
         this.workspace = workspace;
+        this.viewport = viewport;
         this.catalog = workspace.catalog();
+        this.font = font;
         this.close = close;
         hud = new DeploymentHud(font);
-        search = new EditBox(font, 10, 66, LEFT - 20, 20, Component.literal(admin("search")));
+        search = new EditBox(font, 10, 66, MENU_WIDTH - 20, 20, Component.literal(admin("search")));
         search.setMaxLength(100);
         search.setResponder(value -> {
             catalog.search(value);
@@ -44,103 +59,254 @@ final class DeploymentPanel {
     void resize(int width, int height) {
         this.width = width;
         this.height = height;
+        layout();
+    }
+
+    private void layout() {
+        int a = tools && !hidden ? toolsWidth : 0;
+        int b = objects && !hidden ? objectsWidth : 0;
+        left = swapped ? b : a;
+        right = width - (swapped ? a : b);
+        viewport.cancel();
+        viewport.resize(left, hidden ? 0 : TOP, right - left, hidden ? height : height - TOP - BOTTOM, width, height);
+        navigator.anchor(right, TOP);
         dirty = true;
     }
 
-    void changed() { dirty = true; }
-    void tick() { search.tick(); }
-    boolean typing() { return search.isFocused(); }
-    boolean key(int key, int scanCode, int modifiers) {
-        return typing() && search.keyPressed(key, scanCode, modifiers);
+    void toggle() {
+        dismiss();
+        hidden = !hidden;
+        layout();
     }
-    boolean character(char character, int modifiers) {
-        return typing() && search.charTyped(character, modifiers);
+    void changed() { dirty = true; coordinates = null; }
+    void tick() {
+        if (typing()) search.tick();
+        if (!hidden && navigation) navigator.tick(Minecraft.getInstance().level, viewport.position());
+    }
+    void close() { navigator.close(); }
+    boolean typing() { return search.isFocused(); }
+    boolean capturing() { return menu != null || resize != 0 || typing(); }
+    void key(int key, int scanCode, int modifiers) { search.keyPressed(key, scanCode, modifiers); }
+    boolean character(char character, int modifiers) { return typing() && search.charTyped(character, modifiers); }
+    private void dismiss() {
+        search.setFocused(false);
+        modes = false;
+        menu = null;
+        dirty = true;
     }
 
     boolean back() {
         if (typing()) search.setFocused(false);
         else if (modes) modes = false;
-        else if (objects) objects = false;
+        else if (menu != null) dismiss();
+        else if (resize != 0) cancel();
         else return false;
         dirty = true;
         return true;
     }
 
+    private int toolsX() { return swapped ? width - toolsWidth : 0; }
+    private int objectsX() { return swapped ? 0 : width - objectsWidth; }
+    private int edge(double x, double y) {
+        if (y < TOP || y >= height - BOTTOM) return 0;
+        if (left > 0 && Math.abs(x - left) <= 3) return -1;
+        if (right < width && Math.abs(x - right) <= 3) return 1;
+        return 0;
+    }
+
+    boolean drag(double x) {
+        if (resize == 0) return false;
+        int size = Mth.clamp((int) (resize < 0 ? x : width - x), 184, 300);
+        if ((resize < 0) != swapped) toolsWidth = size;
+        else objectsWidth = size;
+        layout();
+        return true;
+    }
+    void cancel() { resize = 0; }
+
     boolean click(double x, double y, int button) {
+        if (hidden) return false;
         if (dirty) build();
-        if (maps && !modes && search.isMouseOver(x, y)) {
+        if (menu == Menu.MAPS && !modes && search.isMouseOver(x, y)) {
             search.setFocused(true);
             search.mouseClicked(x, y, button);
             return true;
         }
         search.setFocused(false);
+        if (menu != null) {
+            if (button != 0 || !hud.click(x, y)) dismiss();
+            dirty = true;
+            return true;
+        }
         if (button != 0) return covers(x, y);
+        if ((resize = edge(x, y)) != 0) return true;
+        if (navigation && navigator.hit(x, y)) {
+            navigator.locate(viewport, x, y);
+            return true;
+        }
         boolean used = hud.click(x, y);
         dirty |= used;
-        return used;
+        return used || covers(x, y);
     }
 
     boolean covers(double x, double y) {
-        return y < TOP || y >= height - BOTTOM || maps && x < LEFT || objects && x >= width - RIGHT;
+        if (hidden) return false;
+        int center = (left + right) / 2;
+        return capturing() || y < TOP || y >= height - BOTTOM || x < left || x >= right || edge(x, y) != 0
+                || navigation && navigator.hit(x, y)
+                || Math.abs(x - center) < 128 && y >= height - BOTTOM - 34;
     }
 
     boolean scroll(double x, double y, double delta) {
         int step = delta > 0 ? -1 : 1;
-        if (maps && x < LEFT && y >= LIST_TOP && y < LIST_TOP + ROW * VISIBLE_MAPS) {
+        if (menu == Menu.MAPS && x < MENU_WIDTH && y >= LIST_TOP && y < LIST_TOP + ROW * VISIBLE_MAPS)
             offset += step;
-        } else if (objects && x >= width - RIGHT && y > TOP) pointOffset += step;
+        else if (!hidden && menu == null && objects && x >= objectsX() && x < objectsX() + objectsWidth && y > TOP)
+            pointOffset += step;
         else return covers(x, y);
         dirty = true;
         return true;
     }
 
     void render(GuiGraphics graphics, int mx, int my, float partial) {
-        if (dirty) build();
+        if (hidden) return;
+        if (dirty || activeMode != viewport.mode() || !viewport.tool().equals(activeTool) || selected != workspace.selected())
+            build();
         hud.render(graphics, mx, my, width, height);
-        if (maps && !modes) search.render(graphics, mx, my, partial);
+        if (menu == Menu.MAPS && !modes) search.render(graphics, mx, my, partial);
+        if (navigation) navigator.render(graphics, font, viewport, workspace.snapshot());
+        var location = viewport.position();
+        var hover = viewport.hovered();
+        int px = hover == null ? Mth.floor(location.x) : hover.getX();
+        int py = hover == null ? Mth.floor(location.y) : hover.getY();
+        int pz = hover == null ? Mth.floor(location.z) : hover.getZ();
+        int rate = (int) Math.round(viewport.speed() * 10);
+        if (coordinates == null || coordinateX != px || coordinateY != py || coordinateZ != pz || rate != speed) {
+            coordinateX = px;
+            coordinateY = py;
+            coordinateZ = pz;
+            speed = rate;
+            coordinates = "X " + px + "   Y " + py + "   Z " + pz + "    ·    " + t("speed", rate / 10.0);
+        }
+        graphics.drawString(font, coordinates, width - 10 - font.width(coordinates), height - 15, WHITE, false);
+        if (menu == null) {
+            String hint = viewport.hint();
+            if (hint != null && !hint.isEmpty()) {
+                int x = left + 7, y = TOP + 7;
+                String text = font.plainSubstrByWidth(hint, right - left - (navigation ? 164 : 35));
+                graphics.fill(x, y, x + font.width(text) + 14, y + 19, PANEL);
+                graphics.drawString(font, text, x + 7, y + 5, WHITE, false);
+            }
+        }
     }
 
     private void build() {
         dirty = false;
+        activeMode = viewport.mode();
+        activeTool = viewport.tool();
+        selected = workspace.selected();
         hud.clear();
         hud.panel(0, 0, width, TOP, BAR);
         hud.panel(9, 10, 4, 12, GOLD);
-        hud.text(18, 10, 32, "CDP", GOLD);
-        hud.button(48, 6, 80, t("maps"), maps, () -> maps = !maps);
-        hud.button(135, 6, 68, admin("refresh"), false, workspace::refresh);
+        hud.text(18, 10, 30, "CDP", GOLD);
+        for (Menu entry : Menu.values()) {
+            int x = 47 + entry.ordinal() * 54;
+            hud.add(x, 6, 53, 20, menu == entry ? TILE : BAR, menu == entry ? GOLD : WHITE,
+                    t(entry.name().toLowerCase(Locale.ROOT)), () -> menu = entry);
+        }
         String room = catalog.selected() == null ? admin("select") : catalog.selected().mapName() + "   ·   "
                 + modeName(catalog.selected().gameType());
-        hud.text(222, 10, width - 485, room, WHITE);
-        hud.text(width - 252, 10, 70, t("readonly"), GOLD);
-        hud.button(width - 184, 6, 115, t("objects", workspace.layer().size()), objects, () -> objects = !objects);
+        hud.button(330, 6, width - 624, room, false, () -> menu = Menu.MAPS);
+        hud.text(width - 280, 10, 78, t("readonly"), GOLD);
+        hud.button(width - 184, 6, 115, t("objects", workspace.layer().size()), objects, this::toggleObjects);
         hud.button(width - 62, 6, 54, admin("back"), false, close);
-        if (maps) {
-            hud.panel(0, TOP, LEFT, height - TOP - BOTTOM, PANEL);
-            catalogPanel();
-            if (workspace.snapshot() != null) options(workspace.snapshot());
-        }
+        if (tools) options(toolsX(), toolsWidth);
         if (objects) points();
+        int x = (left + right) / 2 - 125, y = height - BOTTOM - 32;
+        hud.panel(x, y, 250, 26, BAR);
+        for (int i = 1; i <= 3; i++) {
+            int index = i;
+            hud.button(x + 3 + 82 * (i - 1), y + 3, 80, i + "   " + t("camera" + i),
+                    activeMode == i, () -> viewport.mode(index));
+        }
         hud.panel(0, height - BOTTOM, width, BOTTOM, BAR);
         String status = status();
         if (catalog.partialErrors() > 0) status += "    ·    " + admin("partial", catalog.partialErrors());
-        hud.text(10, height - 17, width - 20, status, workspace.error().isEmpty() ? MUTED : WARNING);
+        hud.text(10, height - 17, width - 260, status, workspace.error().isEmpty() ? MUTED : WARNING);
+        if (menu != null) dropdown();
+    }
+
+    private void toggleObjects() { objects = !objects; layout(); }
+
+    private void entry(int index, String name, boolean chosen, Runnable action) {
+        hud.button(10, TOP + 6 + index * ROW, MENU_WIDTH - 20, name, chosen, () -> { dismiss(); action.run(); });
+    }
+
+    private void dropdown() {
+        hud.beginOverlay();
+        if (menu == Menu.MAPS) { catalogPanel(); return; }
+        int count = switch (menu) {
+            case VIEW -> 5;
+            case WINDOW -> 6;
+            case HELP -> 8;
+            default -> 2;
+        };
+        hud.panel(0, TOP, MENU_WIDTH, count * ROW + 10, BAR);
+        switch (menu) {
+            case EDIT -> {
+                entry(0, t("select"), activeTool.equals("select"), () -> viewport.tool("select"));
+                entry(1, t("measure"), activeTool.equals("measure"), () -> viewport.tool("measure"));
+            }
+            case VIEW -> {
+                for (int i = 1; i <= 3; i++) {
+                    int index = i;
+                    entry(i - 1, i + "    " + t("camera" + i), activeMode == i, () -> viewport.mode(index));
+                }
+                entry(3, "F    " + t("focus"), false, viewport::focus);
+                entry(4, "H    " + t("reset"), false, viewport::reset);
+            }
+            case WINDOW -> {
+                entry(0, t("options"), tools, () -> { tools = !tools; layout(); });
+                entry(1, t("objects", workspace.layer().size()), objects, this::toggleObjects);
+                entry(2, t("navigation"), navigation, () -> navigation = !navigation);
+                entry(3, t("swap"), swapped, () -> { swapped = !swapped; layout(); });
+                entry(4, t("restore"), false, () -> {
+                    tools = navigation = true;
+                    swapped = objects = false;
+                    toolsWidth = 196;
+                    objectsWidth = 202;
+                    layout();
+                });
+                entry(5, "Tab    " + t("toggle"), false, this::toggle);
+            }
+            case HELP -> {
+                for (int i = 0; i < count - 1; i++)
+                    hud.text(10, TOP + 8 + i * ROW, MENU_WIDTH - 20, t("help" + i), i == 0 ? GOLD : WHITE);
+                var mapping = MapToolKeyMappings.DEPLOYMENT;
+                String keys = mapping.isUnbound() ? "Esc" : "Esc / " + mapping.getTranslatedKeyMessage().getString();
+                hud.text(10, TOP + 8 + (count - 1) * ROW, MENU_WIDTH - 20, keys + "    " + admin("back"), MUTED);
+            }
+            default -> throw new IllegalStateException("Unrecognized menu");
+        }
     }
 
     private void catalogPanel() {
-        hud.button(10, 39, LEFT - 20, modeName(catalog.filter()) + "  ▾", modes, () -> {
+        hud.panel(0, TOP, MENU_WIDTH, LIST_TOP + VISIBLE_MAPS * ROW - TOP + 7, BAR);
+        hud.button(10, 39, MENU_WIDTH - 93, modeName(catalog.filter()), modes, () -> {
             offset = 0;
             modes = !modes;
         });
-        if (modes) hud.text(10, 70, LEFT - 20, admin("choose_mode"), GOLD);
+        hud.button(MENU_WIDTH - 79, 39, 69, admin("refresh"), false, workspace::refresh);
+        if (modes) hud.text(10, 70, MENU_WIDTH - 20, admin("choose_mode"), GOLD);
         else search.setHint(Component.literal(admin("search")));
         int count = modes ? catalog.modes().size() + 1 : catalog.visible().size();
         offset = Mth.clamp(offset, 0, Math.max(0, count - VISIBLE_MAPS));
-        if (count == 0) hud.text(10, LIST_TOP, LEFT - 20, admin(catalog.loadingList() ? "loading" : "empty"), MUTED);
+        if (count == 0) hud.text(10, LIST_TOP, MENU_WIDTH - 20, admin(catalog.loadingList() ? "loading" : "empty"), MUTED);
         for (int i = offset; i < Math.min(offset + VISIBLE_MAPS, count); i++) {
             int y = LIST_TOP + (i - offset) * ROW;
             if (modes) {
                 String id = i == 0 ? "" : catalog.modes().get(i - 1).id();
-                hud.button(10, y, LEFT - 20, modeName(id), catalog.filter().equals(id), () -> {
+                hud.button(10, y, MENU_WIDTH - 20, modeName(id), catalog.filter().equals(id), () -> {
                     offset = pointOffset = 0;
                     modes = false;
                     workspace.mode(id);
@@ -150,8 +316,9 @@ final class DeploymentPanel {
                 var id = row.roomId();
                 String label = id.mapName() + "    ·    " + (catalog.filter().isEmpty() ? modeName(id.gameType()) + " / " : "")
                         + admin("status." + row.status());
-                hud.button(10, y, LEFT - 20, label, id.equals(catalog.selected()), () -> {
+                hud.button(10, y, MENU_WIDTH - 20, label, id.equals(catalog.selected()), () -> {
                     pointOffset = 0;
+                    dismiss();
                     workspace.select(id);
                 });
             }
@@ -159,29 +326,47 @@ final class DeploymentPanel {
         if (count > VISIBLE_MAPS) {
             int range = VISIBLE_MAPS * ROW;
             int thumb = Math.max(8, range * VISIBLE_MAPS / count);
-            hud.panel(LEFT - 6, LIST_TOP + offset * (range - thumb) / (count - VISIBLE_MAPS), 2, thumb, GOLD);
+            hud.panel(MENU_WIDTH - 6, LIST_TOP + offset * (range - thumb) / (count - VISIBLE_MAPS), 2, thumb, GOLD);
         }
-        hud.panel(0, 214, LEFT, 1, TILE);
     }
 
-    private void options(DeploymentSnapshot data) {
-        hud.text(10, 223, LEFT - 20, t("options"), GOLD);
-        if (data.dimension().isBlank()) {
-            hud.text(10, 243, LEFT - 20, admin("map_unavailable"), WARNING);
-            return;
+    private void options(int x, int w) {
+        hud.panel(x, TOP, w, height - TOP - BOTTOM, PANEL);
+        hud.panel(swapped ? x : x + w - 2, TOP, 2, height - TOP - BOTTOM, TILE);
+        int a = (w - 24) / 2, b = (w - 28) / 3;
+        x += 10;
+        hud.text(x, 42, w - 55, t("tools"), WHITE);
+        hud.button(x + w - 40, 38, 20, "×", false, () -> { tools = false; layout(); });
+        hud.button(x, 66, a, t("select"), activeTool.equals("select"), () -> viewport.tool("select"));
+        hud.button(x + a + 4, 66, a, t("measure"), activeTool.equals("measure"), () -> viewport.tool("measure"));
+        hud.button(x, 91, b, t("grid"), viewport.grid, () -> viewport.grid = !viewport.grid);
+        hud.button(x + b + 4, 91, b, t("bounds"), viewport.bounds, () -> viewport.bounds = !viewport.bounds);
+        hud.button(x + 2 * b + 8, 91, b, t("labels"), viewport.labels, () -> viewport.labels = !viewport.labels);
+        hud.panel(x, 121, w - 20, 1, TILE);
+        hud.text(x, 130, w - 20, t("options"), GOLD);
+        var data = workspace.snapshot();
+        if (data != null && !data.dimension().isBlank()) {
+            hud.text(x, 150, w - 20, data.dimension(), MUTED);
+            var first = data.first();
+            var second = data.second();
+            hud.text(x, 166, w - 20, "A   " + pos(first), WHITE);
+            hud.text(x, 181, w - 20, "B   " + pos(second), WHITE);
+            hud.text(x, 196, w - 20, admin("size", Math.abs(first.getX() - second.getX()) + 1,
+                    Math.abs(first.getY() - second.getY()) + 1, Math.abs(first.getZ() - second.getZ()) + 1), MUTED);
+            hud.text(x, 211, w - 20, data.endConfigured() ? t("configured") : admin("end_point_unset"), MUTED);
+            if (!data.teams().isEmpty()) layers(data, x, w);
+        } else {
+            hud.text(x, 150, w - 20, data == null ? status() : admin("map_unavailable"), WARNING);
+            hud.button(x, 172, w - 20, t("maps"), false, () -> menu = Menu.MAPS);
         }
-        hud.text(10, 243, LEFT - 20, data.dimension(), MUTED);
-        var a = data.first();
-        var b = data.second();
-        hud.text(10, 258, LEFT - 20, "A   " + pos(a), WHITE);
-        hud.text(10, 273, LEFT - 20, "B   " + pos(b), WHITE);
-        hud.text(10, 288, LEFT - 20, admin("size", Math.abs(a.getX() - b.getX()) + 1,
-                Math.abs(a.getY() - b.getY()) + 1, Math.abs(a.getZ() - b.getZ()) + 1), MUTED);
-        hud.text(10, 303, LEFT - 20, data.endConfigured() ? t("configured") : admin("end_point_unset"), MUTED);
-        if (data.teams().isEmpty()) return;
+        hud.button(x, height - 53, a, t("focus"), false, viewport::focus);
+        hud.button(x + a + 4, height - 53, a, t("reset"), false, viewport::reset);
+    }
+
+    private void layers(DeploymentSnapshot data, int x, int w) {
         String team = workspace.team();
         String teamKey = "screen.codpattern.room.team." + team;
-        hud.button(10, 326, LEFT - 20, t("team", I18n.exists(teamKey) ? I18n.get(teamKey) : team) + "  ›", false, () -> {
+        hud.button(x, 236, w - 20, t("team", I18n.exists(teamKey) ? I18n.get(teamKey) : team) + "  ›", false, () -> {
             int index = data.teams().indexOf(team);
             if (index < 0) return;
             workspace.layer(data.teams().get((index + 1) % data.teams().size()), workspace.kind());
@@ -190,32 +375,34 @@ final class DeploymentPanel {
         var layers = DeploymentSchema.find(data.room().gameType()).orElseThrow().layers();
         for (int i = 0; i < layers.size(); i++) {
             var layer = layers.get(i);
-            int column = (LEFT - 16) / layers.size();
-            hud.button(10 + i * column, 352, column - 4, I18n.get(layer.displayNameKey()), workspace.kind() == layer.kind(),
-                    () -> { workspace.layer(team, layer.kind()); pointOffset = 0; objects = true; });
+            int column = (w - 16) / layers.size();
+            hud.button(x + i * column, 262, column - 4, I18n.get(layer.displayNameKey()), workspace.kind() == layer.kind(),
+                    () -> { workspace.layer(team, layer.kind()); pointOffset = 0; });
         }
-        hud.button(10, 379, LEFT - 20, t("objects", workspace.layer().size()), objects, () -> objects = !objects);
-        var point = workspace.selected();
-        if (point != null) {
-            hud.text(10, 412, LEFT - 20, point.dimension(), MUTED);
-            hud.text(10, 430, LEFT - 20, pos(point.pos()), WHITE);
-            hud.text(10, 448, LEFT - 20, t("orientation", angle(point.yaw()), angle(point.pitch())), BLUE);
+        hud.button(x, 289, w - 20, t("objects", workspace.layer().size()), objects, this::toggleObjects);
+        if (selected != null) {
+            hud.text(x, 322, w - 20, selected.dimension(), MUTED);
+            hud.text(x, 340, w - 20, pos(selected.pos()), WHITE);
+            hud.text(x, 358, w - 20, t("orientation", angle(selected.yaw()), angle(selected.pitch())), BLUE);
+            hud.button(x, 380, w - 20, t("preview"), false, () -> viewport.mode(3));
         }
     }
 
     private void points() {
-        int x = width - RIGHT;
-        hud.panel(x, TOP, RIGHT, height - TOP - BOTTOM, PANEL);
+        int x = objectsX(), w = objectsWidth;
+        hud.panel(x, TOP, w, height - TOP - BOTTOM, PANEL);
+        hud.panel(swapped ? x + w - 2 : x, TOP, 2, height - TOP - BOTTOM, TILE);
         var points = workspace.layer();
-        hud.text(x + 10, 42, RIGHT - 20, t("objects", points.size()), GOLD);
-        if (points.isEmpty()) hud.text(x + 10, 66, RIGHT - 20, t("empty"), MUTED);
+        hud.text(x + 10, 42, w - 50, t("objects", points.size()), GOLD);
+        hud.button(x + w - 30, 38, 20, "×", false, this::toggleObjects);
+        if (points.isEmpty()) hud.text(x + 10, 66, w - 20, t("empty"), MUTED);
         int visible = Math.max(1, (height - BOTTOM - 66) / ROW);
         pointOffset = Mth.clamp(pointOffset, 0, Math.max(0, points.size() - visible));
         for (int i = pointOffset; i < Math.min(pointOffset + visible, points.size()); i++) {
             var p = points.get(i);
             String label = "#" + (i + 1) + "    " + pos(p.pos()) + "    " + angle(p.yaw()) + "°";
-            hud.button(x + 10, 66 + (i - pointOffset) * ROW, RIGHT - 20, label, p.equals(workspace.selected()),
-                    () -> { workspace.selectPoint(p); maps = true; });
+            hud.button(x + 10, 66 + (i - pointOffset) * ROW, w - 20, label, p.equals(selected),
+                    () -> { workspace.selectPoint(p); viewport.focus(); });
         }
     }
 
