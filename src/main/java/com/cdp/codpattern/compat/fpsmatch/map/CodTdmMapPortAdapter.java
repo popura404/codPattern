@@ -3,6 +3,7 @@ package com.cdp.codpattern.compat.fpsmatch.map;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.service.TeamPlayerSnapshotService;
+import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -81,6 +82,11 @@ record CodTdmMapPortAdapter(CodTdmMap map)
     @Override
     public ServerLevel serverLevel() {
         return map.getServerLevel();
+    }
+
+    @Override
+    public AreaData mapArea() {
+        return map.getMapArea();
     }
 
     @Override

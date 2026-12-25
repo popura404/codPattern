@@ -37,7 +37,7 @@ public final class WaitingRoomSyncCompatTest {
     public static void main(String[] args) throws ReflectiveOperationException {
         var port = new Port();
         var sync = new CodTdmClientSyncCoordinator(port, () -> port.phase, () -> 0, () -> 0,
-                port::scores, () -> "");
+                port::scores, () -> "", () -> { throw new AssertionError("minimap outside PLAYING"); });
         publish(sync, 200, true);
         publish(sync, 200, false);
         int empty = port.rosters, audiences = port.audiences, scores = port.scores, keys = port.keys;

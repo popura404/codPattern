@@ -1,5 +1,6 @@
 package com.cdp.codpattern.network.handler;
 
+import com.cdp.codpattern.app.match.model.MinimapArea;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
@@ -136,11 +137,20 @@ public final class ClientPacketBridge {
     }
 
     public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView) {
-        handler.gamePhase(phase, remainingTicks, roomView);
+        gamePhase(phase, remainingTicks, roomView, "", null);
     }
 
     public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, String forcedWinnerTeam) {
-        handler.gamePhase(phase, remainingTicks, roomView, forcedWinnerTeam);
+        gamePhase(phase, remainingTicks, roomView, forcedWinnerTeam, null);
+    }
+
+    public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, MinimapArea minimap) {
+        gamePhase(phase, remainingTicks, roomView, "", minimap);
+    }
+
+    public static void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView,
+                                 String forcedWinnerTeam, MinimapArea minimap) {
+        handler.gamePhase(phase, remainingTicks, roomView, forcedWinnerTeam, minimap);
     }
 
     public static void countdown(int countdown, boolean blackout) {
@@ -259,6 +269,16 @@ public final class ClientPacketBridge {
 
         default void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, String forcedWinnerTeam) {
             gamePhase(phase, remainingTicks, roomView);
+        }
+
+        default void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView, MinimapArea minimap) {
+            gamePhase(phase, remainingTicks, roomView);
+        }
+
+        default void gamePhase(String phase, int remainingTicks, ModeRuntimeStateSnapshot roomView,
+                               String forcedWinnerTeam, MinimapArea minimap) {
+            if (minimap != null) gamePhase(phase, remainingTicks, roomView, minimap);
+            else gamePhase(phase, remainingTicks, roomView, forcedWinnerTeam);
         }
 
         default void countdown(int countdown, boolean blackout) {

@@ -1,7 +1,10 @@
 package com.cdp.codpattern.app.match.gametest;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.model.MinimapArea;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
+import com.cdp.codpattern.app.tdm.model.TdmScoreGoal;
+import com.cdp.codpattern.compat.fpsmatch.map.CodTacticalTdmMap;
 import com.cdp.codpattern.app.match.runtime.MatchOpeningTiming;
 import com.cdp.codpattern.app.match.service.ServerRoomViews;
 import com.cdp.codpattern.compat.fpsmatch.map.CodTdmMap;
@@ -125,6 +128,53 @@ public final class RoomSyncGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "room_sync")
+    public static void minimapAndScoreShareOnePhase(GameTestHelper helper) throws Exception {
+        var level = helper.getLevel();
+        var bounds = new AreaData(new BlockPos(6, 8, -7), new BlockPos(-4, 0, 9));
+        var expected = new MinimapArea(level.dimension().location(), -4, -7, 7, 10);
+        var config = CodTdmConfig.getConfig();
+        int previousLimit = config.getScoreLimit();
+        try {
+            config.setScoreLimit(128);
+            for (boolean tactical : new boolean[]{false, true}) {
+                String name = "area-" + UUID.randomUUID();
+                CodTdmMap map = tactical ? new CodTacticalTdmMap(level, name, bounds) : new CodTdmMap(level, name, bounds);
+                var player = MapDeletionGameTests.player(helper);
+                var wire = new Capture(player);
+                FPSMCore.getInstance().registerMap(map.getGameType(), map);
+                online(player, true);
+                level.players().add(player);
+                try {
+                    map.join(player);
+                    map.mapTick();
+                    helper.assertTrue("WAITING".equals(wire.phase) && wire.bounds == null, "no map before play");
+                    map.startGame();
+                    int opening = MatchOpeningTiming.beforeTeleportTicks() + MatchOpeningTiming.afterTeleportTicks();
+                    for (int i = 0; i < opening; i++) map.mapTick();
+                    wire.clear();
+                    map.syncToClient();
+                    helper.assertTrue(wire.phases == 1 && "PLAYING".equals(wire.phase)
+                            && expected.equals(wire.bounds) && wire.scoreLimit == 128,
+                            "one phase must carry arena and score goal in " + map.getGameType());
+                    map.victory();
+                    map.syncToClient();
+                    helper.assertTrue("ENDED".equals(wire.phase) && wire.bounds == null, "no map at settlement");
+                } finally {
+                    map.resetGame();
+                    if (map.hasRegisteredMember(player)) map.leave(player);
+                    level.players().remove(player);
+                    online(player, false);
+                    FPSMCore.getInstance().unregisterMap(map);
+                    map.getMapTeams().retireCreatedScoreboardTeams();
+                }
+            }
+        } finally {
+            config.setScoreLimit(previousLimit);
+        }
+        helper.succeed();
+    }
+
     /** Observe Forge payloads at the transport boundary and resolve IDs through the live channel. */
     private static final class Capture extends Connection {
         private final int scoreId = id(new ScoreUpdatePacket(0, 0, 0));
@@ -133,6 +183,8 @@ public final class RoomSyncGameTests {
         private final int rosterId = id(new TeamPlayerListPacket("", 0, Map.of()));
         private int scores, phases, markers, rosters, grace, remaining;
         private String phase;
+        private MinimapArea bounds;
+        private int scoreLimit;
         private RoomViewContext view;
 
         Capture(ServerPlayer player) {
@@ -163,8 +215,12 @@ public final class RoomSyncGameTests {
                     view = ScoreUpdatePacket.decode(data).frame().context();
                 } else if (id == phaseId) {
                     phases++;
-                    phase = data.readUtf();
-                    remaining = data.readInt();
+                    var packetPhase = GamePhasePacket.decode(data);
+                    var snapshot = packetPhase.roomView();
+                    phase = snapshot == null ? null : snapshot.phaseKey();
+                    remaining = snapshot == null ? 0 : snapshot.remainingTimeTicks();
+                    scoreLimit = snapshot == null ? 0 : TdmScoreGoal.limit(snapshot);
+                    bounds = packetPhase.minimap();
                 } else if (id == markerId) {
                     markers++;
                     data.skipBytes(Float.BYTES + Integer.BYTES + Double.BYTES);

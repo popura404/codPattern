@@ -1,6 +1,7 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.model.MinimapArea;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.model.RoomViewContext;
@@ -41,6 +42,7 @@ final class CodTdmClientSyncCoordinator {
     private final IntSupplier gameTimeTicksSupplier;
     private final Supplier<Map<String, Integer>> teamScoresSupplier;
     private final Supplier<String> forcedWinnerSupplier;
+    private final Supplier<MinimapArea> minimapArea;
     private final RoomRosterSyncCoordinator<ServerPlayer> rosterCoordinator;
     private Map<String, List<PlayerInfo>> settlementRoster;
     private boolean emptyWaitingRoom;
@@ -51,7 +53,8 @@ final class CodTdmClientSyncCoordinator {
             IntSupplier phaseTimerSupplier,
             IntSupplier gameTimeTicksSupplier,
             Supplier<Map<String, Integer>> teamScoresSupplier,
-            Supplier<String> forcedWinnerSupplier
+            Supplier<String> forcedWinnerSupplier,
+            Supplier<MinimapArea> minimapArea
     ) {
         this.port = port;
         this.phaseSupplier = phaseSupplier;
@@ -59,6 +62,7 @@ final class CodTdmClientSyncCoordinator {
         this.gameTimeTicksSupplier = gameTimeTicksSupplier;
         this.teamScoresSupplier = teamScoresSupplier;
         this.forcedWinnerSupplier = forcedWinnerSupplier;
+        this.minimapArea = minimapArea;
         this.rosterCoordinator = new RoomRosterSyncCoordinator<>(
                 new TdmRosterSource(),
                 new TdmRosterPublisher(),
@@ -160,7 +164,8 @@ final class CodTdmClientSyncCoordinator {
                 ModeCapability.READY_STATE, waiting,
                 ModeCapability.START_VOTE, waiting,
                 ModeCapability.END_VOTE, phase == TdmGamePhase.WARMUP || phase == TdmGamePhase.PLAYING));
-        return new GamePhasePacket(roomView, state.limit(), state.winner());
+        return new GamePhasePacket(roomView, state.limit(), state.winner(),
+                phase == TdmGamePhase.PLAYING ? minimapArea.get() : null);
     }
 
     void tick() {

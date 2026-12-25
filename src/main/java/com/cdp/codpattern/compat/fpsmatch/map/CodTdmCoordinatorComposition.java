@@ -1,10 +1,12 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
+import com.cdp.codpattern.app.match.model.MinimapArea;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.tdm.model.TdmGamePhase;
 import com.cdp.codpattern.app.match.team.TeamRules;
 import com.cdp.codpattern.app.tdm.service.TeamPlayerSnapshotService;
 import com.cdp.codpattern.app.tdm.service.VoteService;
+import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -52,6 +54,8 @@ final class CodTdmCoordinatorComposition {
         String gameType();
 
         ServerLevel serverLevel();
+
+        AreaData mapArea();
 
         List<ServerPlayer> joinedPlayers();
 
@@ -166,7 +170,9 @@ final class CodTdmCoordinatorComposition {
                 matchState::phaseTimer,
                 matchState::gameTimeTicks,
                 matchState::teamScores,
-                matchState::forcedWinnerTeam
+                matchState::forcedWinnerTeam,
+                () -> MinimapArea.fromBlockBounds(mapPort.serverLevel().dimension().location(),
+                        mapPort.mapArea().getBlockInclusiveAABB())
         );
 
         return new CoordinatorsBundle(
