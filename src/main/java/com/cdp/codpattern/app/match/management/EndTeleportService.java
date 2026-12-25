@@ -66,21 +66,22 @@ public final class EndTeleportService {
             return;
         }
         decode(ServerMapStorage.get(server).defaults().read()).ifPresent(value -> {
-            validate(server, value);
+            try { validate(server, value); }
+            catch (IllegalArgumentException invalid) { throw new MapDefaultsStore.Unavailable(invalid); }
             write(target.get(), value);
         });
     }
 
     public static void registerAndSaveNew(MinecraftServer server, BaseMap map) {
         var core = FPSMCore.getInstance();
-        boolean registered = false;
         try {
             applyCreationDefault(server, map);
             core.registerMap(map.getGameType(), map);
-            registered = true;
+            if (core.getMapByTypeWithName(map.getGameType(), map.getMapName()).orElse(null) != map)
+                throw new IllegalStateException("New map was not registered");
             CodMapPersistence.saveMap(map);
-        } catch (RuntimeException failure) {
-            if (registered) core.unregisterMap(map);
+        } catch (RuntimeException | LinkageError failure) {
+            core.unregisterMap(map);
             map.getMapTeams().retireCreatedScoreboardTeams();
             throw failure;
         }

@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
+import com.cdp.codpattern.app.match.deployment.DeploymentResult;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.ToolGrant;
 import com.cdp.codpattern.app.match.deployment.ToolKind;
@@ -12,16 +14,20 @@ import com.cdp.codpattern.network.map.MapAdminRequestPacket;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import com.cdp.codpattern.verification.MainOnlyVerificationBootstrap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 import static com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind.*;
 
 public final class DeploymentWorkspaceTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         MainOnlyVerificationBootstrap.install();
         var ftl = RoomId.of("frontline", "Port");
         var tdm = RoomId.of("teamdeathmatch", "Port");
@@ -70,7 +76,51 @@ public final class DeploymentWorkspaceTest {
         model.accept(MapAdminResponsePacket.list(requests.get(1), modes, List.of(), 0, 2, 0));
         check(catalog.selected() == null && catalog.modes().size() == 2 && reads.size() == 4,
                 "Empty modes without fallback read");
-        System.out.println("PASS deployment workspace: isolated replies, layers, timeout, empty modes and idle traffic");
+        var store = new DraftStore(Files.createTempDirectory("cdp-registration-"), UUID.randomUUID(), "local",
+                grant.world(), grant.dimension(), now::get);
+        var callbacks = new ArrayList<Consumer<DeploymentResult>>();
+        var creation = new DeploymentWorkspace(grant, catalog, (token, id) -> {
+            reads.add(id);
+            return (long) reads.size();
+        }, now::get, store, (token, packet, consumer) -> {
+            check(grant.equals(token) && packet.validate().isEmpty(), "valid registration under current grant");
+            callbacks.add(consumer);
+            return true;
+        });
+        check(!creation.newMap("unknown") && creation.newMap(ftl.gameType()), "creation capability");
+        var draft = creation.creation();
+        draft.name("West");
+        draft.pick(corner(BlockPos.ZERO));
+        draft.pick(corner(new BlockPos(16, 0, 32)));
+        creation.register();
+        check(callbacks.isEmpty() && creation.issue().equals("zero_y"), "reject same-level selection");
+        draft.heights("-20", "42");
+        creation.register();
+        creation.register();
+        creation.stopCreation(true);
+        check(creation.writing() && callbacks.size() == 1 && store.hasCreation(ftl.gameType()), "frozen while writing");
+        callbacks.get(0).accept(DeploymentResult.fail("create_failed"));
+        check(!creation.writing() && creation.creation() == draft && creation.notice().equals("create_failed"),
+                "server failure preserves the draft");
+        creation.register();
+        callbacks.get(1).accept(DeploymentResult.fail("unknown_result"));
+        creation.register();
+        check(callbacks.size() == 2 && creation.issue().equals("unknown_result"), "refresh before retry");
+        creation.refresh();
+        creation.accept(MapAdminResponsePacket.list(requests.get(2), modes, List.of(), 0, 3, 0));
+        creation.register();
+        var west = RoomId.of(ftl.gameType(), "West");
+        callbacks.get(2).accept(new DeploymentResult(west, "revision", ""));
+        check(creation.creation() == null && !store.hasCreation(ftl.gameType()) && west.equals(catalog.selected()),
+                "only a matching confirmation clears the draft");
+        creation.accept(MapAdminResponsePacket.list(requests.get(3), modes,
+                List.of(new MapAdminData.MapRow(west, "ftl", "idle", true, true, "")), 1, 4, 0));
+        check(reads.size() == 5 && west.equals(reads.get(4)), "registration reads the new map once");
+        System.out.println("PASS deployment workspace: isolated replies, layers, timeout, empty modes, idle traffic and creation");
+    }
+
+    private static Hit corner(BlockPos position) {
+        return new Hit(position.getCenter().add(0, 2, 0), new Vec3(0, -1, 0), position, Direction.UP, "");
     }
 
     private static void check(boolean ok, String reason) {

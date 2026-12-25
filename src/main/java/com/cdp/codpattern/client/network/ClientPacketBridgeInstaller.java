@@ -50,6 +50,10 @@ public final class ClientPacketBridgeInstaller {
                 MapToolsClient.reply(connection, reply);
             }
 
+            @Override public void deploymentReceipt(Connection connection, DeploymentReceipt reply) {
+                MapToolsClient.receipt(connection, reply);
+            }
+
             @Override public void deploymentPage(Connection connection, DeploymentPage page) {
                 MapToolsClient.page(connection, page);
             }

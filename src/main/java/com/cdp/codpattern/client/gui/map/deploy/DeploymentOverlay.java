@@ -58,6 +58,29 @@ public final class DeploymentOverlay {
     private DeploymentSnapshot map;
     private AABB area;
     private Vec3 cornerA, cornerB;
+    private BlockPos a, b;
+    private AABB usable;
+    private String size;
+
+    void selection(BlockPos first, BlockPos second) {
+        if (java.util.Objects.equals(a, first) && java.util.Objects.equals(b, second)) return;
+        a = first;
+        b = second;
+        usable = a == null || b == null ? null : new AreaData(a, b).getAABB();
+        size = usable == null ? "" : (1 + (int) usable.getXsize()) + " × " + (1 + (int) usable.getYsize())
+                + " × " + (1 + (int) usable.getZsize());
+    }
+
+    int cornerAt(double x, double y, BlockPos start, BlockPos end) {
+        double first = distance(start, x, y);
+        double second = distance(end, x, y);
+        return Math.min(first, second) > 13 ? 0 : first < second ? 1 : 2;
+    }
+
+    private double distance(BlockPos pos, double x, double y) {
+        var p = pos == null ? null : camera.project(Vec3.atCenterOf(pos));
+        return p == null ? Double.POSITIVE_INFINITY : Math.hypot(x - p.x(), y - p.y());
+    }
     private String dimensions;
     private Marker chosen;
     private Vec3 projectedFrom;
@@ -130,6 +153,12 @@ public final class DeploymentOverlay {
             pen.box(new AABB(map.first()).inflate(.008), CORAL);
             pen.box(new AABB(map.second()).inflate(.008), BLUE);
         }
+        if (a != null) pen.box(new AABB(a).inflate(.01), CORAL);
+        if (b != null) pen.box(new AABB(b).inflate(.01), BLUE);
+        if (usable != null) {
+            pen.box(usable.expandTowards(1, 1, 1), GOLD);
+            pen.box(usable.inflate(.003), 0xFF66E8C9);
+        }
         if (hover != null) pen.box(new AABB(hover).inflate(.006), WHITE);
         if (grid && hover != null) pen.grid(hover);
         if (measureA != null) {
@@ -163,6 +192,9 @@ public final class DeploymentOverlay {
 
     void drawLabels(GuiGraphics g, boolean labels, boolean bounds) {
         Arrays.fill(occupied, false);
+        if (a != null) caption(g, camera.project(Vec3.atCenterOf(a)), "A", CORAL, true);
+        if (b != null) caption(g, camera.project(Vec3.atCenterOf(b)), "B", BLUE, true);
+        if (usable != null) caption(g, camera.project(usable.getCenter()), size, GOLD, false);
         if (chosen != null) caption(g, chosen.pixel, chosen.label, GOLD, true);
         if (bounds && area != null) {
             caption(g, camera.project(cornerA), "A", CORAL, true);

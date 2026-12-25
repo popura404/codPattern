@@ -17,5 +17,11 @@ final class DeploymentPacketRegistrar {
         channel.messageBuilder(DeploymentPage.class, ModNetworkChannel.nextMessageId(), NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(DeploymentPage::encode).decoder(DeploymentPage::decode)
                 .consumerMainThread(DeploymentPage::handle).add();
+        channel.messageBuilder(CreateDeployment.class, ModNetworkChannel.nextMessageId(), NetworkDirection.PLAY_TO_SERVER)
+                .encoder(CreateDeployment::encode).decoder(CreateDeployment::decode)
+                .consumerMainThread(CreateDeployment::handle).add();
+        channel.messageBuilder(DeploymentReceipt.class, ModNetworkChannel.nextMessageId(), NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(DeploymentReceipt::encode).decoder(DeploymentReceipt::decode)
+                .consumerMainThread(DeploymentReceipt::handle).add();
     }
 }

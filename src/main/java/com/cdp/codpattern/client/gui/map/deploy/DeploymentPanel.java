@@ -21,7 +21,7 @@ import static com.cdp.codpattern.client.gui.map.deploy.DeploymentHud.*;
 final class DeploymentPanel {
     private static final int TOP = 32, BOTTOM = 21, ROW = 23;
     private static final int LIST_TOP = 93, VISIBLE_MAPS = 12, MENU_WIDTH = 252;
-    private enum Menu { MAPS, EDIT, VIEW, WINDOW, HELP }
+    private enum Menu { MAPS, EDIT, VIEW, WINDOW, HELP, CREATE, DISCARD, EXIT }
     private final DeploymentWorkspace workspace;
     private final DeploymentViewport viewport;
     private final MapCatalogController catalog;
@@ -29,6 +29,7 @@ final class DeploymentPanel {
     private final Font font;
     private final Runnable close;
     private final EditBox search;
+    private final CreationForm form;
     private final DeploymentNavigator navigator = new DeploymentNavigator();
     private Menu menu;
     private boolean modes, objects, swapped, hidden, tools = true, navigation = true, dirty = true;
@@ -46,6 +47,7 @@ final class DeploymentPanel {
         this.catalog = workspace.catalog();
         this.font = font;
         this.close = close;
+        form = new CreationForm(font, workspace);
         hud = new DeploymentHud(font);
         search = new EditBox(font, 10, 66, MENU_WIDTH - 20, 20, Component.literal(admin("search")));
         search.setMaxLength(100);
@@ -80,23 +82,32 @@ final class DeploymentPanel {
     }
     void changed() { dirty = true; coordinates = null; }
     void tick() {
-        if (typing()) search.tick();
+        if (search.isFocused()) search.tick();
+        form.tick();
         if (!hidden && navigation) navigator.tick(Minecraft.getInstance().level, viewport.position());
     }
     void close() { navigator.close(); }
-    boolean typing() { return search.isFocused(); }
+    boolean typing() { return search.isFocused() || form.typing(); }
     boolean capturing() { return menu != null || resize != 0 || typing(); }
-    void key(int key, int scanCode, int modifiers) { search.keyPressed(key, scanCode, modifiers); }
-    boolean character(char character, int modifiers) { return typing() && search.charTyped(character, modifiers); }
+    void key(int key, int scanCode, int modifiers) {
+        if (form.typing()) form.key(key, scanCode, modifiers);
+        else search.keyPressed(key, scanCode, modifiers);
+    }
+    boolean character(char character, int modifiers) {
+        return form.character(character, modifiers) || search.isFocused() && search.charTyped(character, modifiers);
+    }
     private void dismiss() {
         search.setFocused(false);
+        form.blur();
         modes = false;
         menu = null;
         dirty = true;
     }
 
     boolean back() {
-        if (typing()) search.setFocused(false);
+        if (workspace.writing()) return true;
+        if (form.typing()) form.blur();
+        else if (search.isFocused()) search.setFocused(false);
         else if (modes) modes = false;
         else if (menu != null) dismiss();
         else if (resize != 0) cancel();
@@ -125,8 +136,10 @@ final class DeploymentPanel {
     void cancel() { resize = 0; }
 
     boolean click(double x, double y, int button) {
+        if (workspace.writing()) return true;
         if (hidden) return false;
-        if (dirty) build();
+        if (dirty || form.changed()) build();
+        if (menu == null && tools && form.click(x, y, button)) return true;
         if (menu == Menu.MAPS && !modes && search.isMouseOver(x, y)) {
             search.setFocused(true);
             search.mouseClicked(x, y, button);
@@ -170,10 +183,11 @@ final class DeploymentPanel {
 
     void render(GuiGraphics graphics, int mx, int my, float partial) {
         if (hidden) return;
-        if (dirty || activeMode != viewport.mode() || !viewport.tool().equals(activeTool) || selected != workspace.selected())
+        if (dirty || form.changed() || activeMode != viewport.mode() || !viewport.tool().equals(activeTool) || selected != workspace.selected())
             build();
         hud.render(graphics, mx, my, width, height);
         if (menu == Menu.MAPS && !modes) search.render(graphics, mx, my, partial);
+        if (tools && menu == null && workspace.creation() != null) form.render(graphics, mx, my, partial);
         if (navigation) navigator.render(graphics, font, viewport, workspace.snapshot());
         var location = viewport.position();
         var hover = viewport.hovered();
@@ -205,20 +219,30 @@ final class DeploymentPanel {
         activeMode = viewport.mode();
         activeTool = viewport.tool();
         selected = workspace.selected();
+        form.sync();
+        if (!catalog.search().equals(search.getValue())) search.setValue(catalog.search());
         hud.clear();
         hud.panel(0, 0, width, TOP, BAR);
         hud.panel(9, 10, 4, 12, GOLD);
         hud.text(18, 10, 30, "CDP", GOLD);
         for (Menu entry : Menu.values()) {
+            if (entry.ordinal() > Menu.HELP.ordinal()) break;
             int x = 47 + entry.ordinal() * 54;
             hud.add(x, 6, 53, 20, menu == entry ? TILE : BAR, menu == entry ? GOLD : WHITE,
                     t(entry.name().toLowerCase(Locale.ROOT)), () -> menu = entry);
         }
         String room = catalog.selected() == null ? admin("select") : catalog.selected().mapName() + "   ·   "
                 + modeName(catalog.selected().gameType());
-        hud.button(330, 6, width - 624, room, false, () -> menu = Menu.MAPS);
-        hud.text(width - 280, 10, 78, t("readonly"), GOLD);
-        hud.button(width - 184, 6, 115, t("objects", workspace.layer().size()), objects, this::toggleObjects);
+        if (workspace.creation() == null) {
+            hud.button(330, 6, width - 647, room, false, () -> menu = Menu.MAPS);
+            hud.button(width - 310, 6, 118, t("create"), false, this::begin);
+            hud.button(width - 184, 6, 115, t("objects", workspace.layer().size()), objects, this::toggleObjects);
+        } else {
+            hud.button(330, 6, width - 647, t("create") + "  ·  " + modeName(workspace.creation().mode()), false,
+                    () -> menu = Menu.CREATE);
+            hud.button(width - 310, 6, 118, t("stash"), false, workspace::saveDraft);
+            hud.button(width - 184, 6, 115, t("leave_create"), false, () -> workspace.stopCreation(false));
+        }
         hud.button(width - 62, 6, 54, admin("back"), false, close);
         if (tools) options(toolsX(), toolsWidth);
         if (objects) points();
@@ -230,13 +254,65 @@ final class DeploymentPanel {
                     activeMode == i, () -> viewport.mode(index));
         }
         hud.panel(0, height - BOTTOM, width, BOTTOM, BAR);
-        String status = status();
+        String status = workspace.notice().isEmpty() ? status() : t(workspace.notice());
+        if (workspace.creation() != null && workspace.creation().memoryOnly() && !"memory_only".equals(workspace.notice()))
+            status += "    ·    " + t("memory_only");
         if (catalog.partialErrors() > 0) status += "    ·    " + admin("partial", catalog.partialErrors());
         hud.text(10, height - 17, width - 260, status, workspace.error().isEmpty() ? MUTED : WARNING);
         if (menu != null) dropdown();
     }
 
     private void toggleObjects() { objects = !objects; layout(); }
+
+    private void begin() {
+        String mode = catalog.filter();
+        if (mode.isEmpty() && catalog.selected() != null) mode = catalog.selected().gameType();
+        if (!workspace.canCreate(mode)) menu = Menu.CREATE;
+        else begin(mode);
+    }
+
+    private void begin(String mode) {
+        if (!workspace.newMap(mode)) return;
+        dismiss();
+        tools = true;
+        objects = false;
+        viewport.tool("select");
+        viewport.mode(2);
+        layout();
+    }
+
+    boolean guardExit() {
+        if (workspace.creation() == null || !workspace.creation().dirty()) return false;
+        if (hidden) toggle();
+        menu = Menu.EXIT;
+        dirty = true;
+        return true;
+    }
+
+    private void creationMenu() {
+        hud.panel(0, TOP, MENU_WIDTH, 138, BAR);
+        hud.text(10, TOP + 6, MENU_WIDTH - 20, admin("choose_mode"), GOLD);
+        int i = 1;
+        for (var option : catalog.modes()) {
+            if (!workspace.canCreate(option.id())) continue;
+            entry(i++, modeName(option.id()), false, () -> begin(option.id()));
+        }
+        if (i == 1) hud.text(10, TOP + 33, MENU_WIDTH - 20, t("unsupported"), WARNING);
+    }
+
+    private void exitMenu() {
+        boolean exiting = menu == Menu.EXIT;
+        hud.panel(0, TOP, MENU_WIDTH, 119, BAR);
+        hud.text(10, TOP + 6, MENU_WIDTH - 20, t(exiting ? "pending_create" : "discard_create"), WARNING);
+        entry(1, admin("continue"), false, this::dismiss);
+        if (exiting) entry(2, admin("keep"), true, () -> {
+            if (workspace.finishCreation(false)) close.run();
+        });
+        entry(3, admin("discard"), false, () -> {
+            if (!exiting) workspace.stopCreation(true);
+            else if (workspace.finishCreation(true)) close.run();
+        });
+    }
 
     private void entry(int index, String name, boolean chosen, Runnable action) {
         hud.button(10, TOP + 6 + index * ROW, MENU_WIDTH - 20, name, chosen, () -> { dismiss(); action.run(); });
@@ -245,6 +321,8 @@ final class DeploymentPanel {
     private void dropdown() {
         hud.beginOverlay();
         if (menu == Menu.MAPS) { catalogPanel(); return; }
+        if (menu == Menu.CREATE) { creationMenu(); return; }
+        if (menu == Menu.EXIT || menu == Menu.DISCARD) { exitMenu(); return; }
         int count = switch (menu) {
             case VIEW -> 5;
             case WINDOW -> 6;
@@ -254,8 +332,13 @@ final class DeploymentPanel {
         hud.panel(0, TOP, MENU_WIDTH, count * ROW + 10, BAR);
         switch (menu) {
             case EDIT -> {
-                entry(0, t("select"), activeTool.equals("select"), () -> viewport.tool("select"));
-                entry(1, t("measure"), activeTool.equals("measure"), () -> viewport.tool("measure"));
+                if (workspace.creation() != null) {
+                    entry(0, t("stash"), false, workspace::saveDraft);
+                    entry(1, t("discard_create"), false, () -> menu = Menu.DISCARD);
+                } else {
+                    entry(0, t("select"), activeTool.equals("select"), () -> viewport.tool("select"));
+                    entry(1, t("measure"), activeTool.equals("measure"), () -> viewport.tool("measure"));
+                }
             }
             case VIEW -> {
                 for (int i = 1; i <= 3; i++) {
@@ -297,12 +380,17 @@ final class DeploymentPanel {
             modes = !modes;
         });
         hud.button(MENU_WIDTH - 79, 39, 69, admin("refresh"), false, workspace::refresh);
+        if (workspace.creation() == null) {
+            hud.button(10, LIST_TOP + VISIBLE_MAPS * ROW - ROW, MENU_WIDTH - 20, t("create"), true,
+                    () -> menu = Menu.CREATE);
+        }
         if (modes) hud.text(10, 70, MENU_WIDTH - 20, admin("choose_mode"), GOLD);
         else search.setHint(Component.literal(admin("search")));
         int count = modes ? catalog.modes().size() + 1 : catalog.visible().size();
-        offset = Mth.clamp(offset, 0, Math.max(0, count - VISIBLE_MAPS));
+        int visible = workspace.creation() == null ? VISIBLE_MAPS - 1 : VISIBLE_MAPS;
+        offset = Mth.clamp(offset, 0, Math.max(0, count - visible));
         if (count == 0) hud.text(10, LIST_TOP, MENU_WIDTH - 20, admin(catalog.loadingList() ? "loading" : "empty"), MUTED);
-        for (int i = offset; i < Math.min(offset + VISIBLE_MAPS, count); i++) {
+        for (int i = offset; i < Math.min(offset + visible, count); i++) {
             int y = LIST_TOP + (i - offset) * ROW;
             if (modes) {
                 String id = i == 0 ? "" : catalog.modes().get(i - 1).id();
@@ -323,10 +411,10 @@ final class DeploymentPanel {
                 });
             }
         }
-        if (count > VISIBLE_MAPS) {
-            int range = VISIBLE_MAPS * ROW;
-            int thumb = Math.max(8, range * VISIBLE_MAPS / count);
-            hud.panel(MENU_WIDTH - 6, LIST_TOP + offset * (range - thumb) / (count - VISIBLE_MAPS), 2, thumb, GOLD);
+        if (count > visible) {
+            int range = visible * ROW;
+            int thumb = Math.max(8, range * visible / count);
+            hud.panel(MENU_WIDTH - 6, LIST_TOP + offset * (range - thumb) / (count - visible), 2, thumb, GOLD);
         }
     }
 
@@ -335,6 +423,11 @@ final class DeploymentPanel {
         hud.panel(swapped ? x : x + w - 2, TOP, 2, height - TOP - BOTTOM, TILE);
         int a = (w - 24) / 2, b = (w - 28) / 3;
         x += 10;
+        if (workspace.creation() != null) {
+            form.build(hud, x, w - 20, modeName(workspace.creation().mode()), () -> menu = Menu.CREATE,
+                    () -> workspace.stopCreation(false), () -> menu = Menu.DISCARD);
+            return;
+        }
         hud.text(x, 42, w - 55, t("tools"), WHITE);
         hud.button(x + w - 40, 38, 20, "×", false, () -> { tools = false; layout(); });
         hud.button(x, 66, a, t("select"), activeTool.equals("select"), () -> viewport.tool("select"));
@@ -409,6 +502,10 @@ final class DeploymentPanel {
     private String status() {
         if (workspace.loading()) return admin("loading");
         if (!workspace.error().isEmpty()) return t(workspace.error());
+        if (workspace.creation() != null) {
+            if (workspace.creation().next() == 0) return t("locked_corners");
+            return t("pick_corner", workspace.creation().next() == 1 ? "A" : "B");
+        }
         var data = workspace.snapshot();
         if (data == null) return admin(catalog.selected() == null && "ready".equals(catalog.statusKey())
                 ? "select" : catalog.statusKey());

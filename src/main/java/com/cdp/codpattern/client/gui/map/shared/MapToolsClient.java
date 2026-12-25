@@ -19,6 +19,7 @@ import net.minecraftforge.fml.common.Mod;
 
 import java.util.ArrayList;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static com.cdp.codpattern.network.map.MapToolRequest.Action.*;
 
@@ -39,6 +40,8 @@ public final class MapToolsClient {
     private static ToolGrant grant;
     private static long sequence;
     private static Read pending;
+    private static Write writing;
+    private record Write(UUID id, Runnable send, Consumer<DeploymentResult> callback, long until, boolean retried) {}
     private static final class Read {
         final RoomId room;
         final long id;
@@ -75,12 +78,40 @@ public final class MapToolsClient {
         return sequence;
     }
 
+    public static boolean create(ToolGrant expected, DeploymentCreation data, Consumer<DeploymentResult> done) {
+        if (!active(expected) || writing != null || !data.validate().isEmpty()) return false;
+        var id = UUID.randomUUID();
+        var packet = new CreateDeployment(expected.session(), id, ++sequence,
+                new DeploymentCreation(data.mode(), data.name().trim(), data.first(), data.second(), data.minY(), data.maxY()));
+        return send(id, () -> ModNetworkChannel.sendToServer(packet), done);
+    }
+
+    private static boolean send(UUID id, Runnable sender, Consumer<DeploymentResult> done) {
+        writing = new Write(id, sender, done, System.nanoTime() + 10_000_000_000L, false);
+        try {
+            sender.run();
+            return true;
+        } catch (RuntimeException error) {
+            writing = null;
+            return false;
+        }
+    }
+
+    public static void receipt(Connection connection, DeploymentReceipt receipt) {
+        if (writing == null || !active(grant) || connection != context.connection()
+                || !receipt.session().equals(grant.session()) || !receipt.operation().equals(writing.id())) return;
+        var finished = writing;
+        writing = null;
+        finished.callback().accept(receipt.result());
+    }
+
     public static void close(ToolGrant expected) {
         if (grant == null || !grant.equals(expected)) return;
         var connection = context.connection();
         context = null;
         grant = null;
         pending = null;
+        writing = null;
         var listener = Minecraft.getInstance().getConnection();
         if (listener != null && listener.getConnection() == connection && connection.isConnected())
             ModNetworkChannel.sendToServer(new MapToolRequest(CLOSE, expected.session(), ++sequence,
@@ -94,6 +125,19 @@ public final class MapToolsClient {
             if (mc.screen != null || !context.valid() || context.until() < System.nanoTime()) context = null;
         } else if (!context.valid() || !(mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen)) {
             close(grant);
+        } else if (writing != null && writing.until() < System.nanoTime()) {
+            var previous = writing;
+            writing = new Write(previous.id(), previous.send(), previous.callback(), System.nanoTime() + 10_000_000_000L, true);
+            if (!previous.retried()) {
+                try {
+                    previous.send().run();
+                    return;
+                } catch (RuntimeException ignored) {
+                    // Do not claim failure if the server may have accepted the first request.
+                }
+            }
+            writing = null;
+            previous.callback().accept(DeploymentResult.fail("unknown_result"));
         } else if (pending != null && pending.until < System.nanoTime()) {
             finish(null, "error");
         }

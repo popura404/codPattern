@@ -22,6 +22,12 @@ public final class DeploymentViewport {
     private final DeploymentCamera camera = new DeploymentCamera();
     private final DeploymentOverlay overlay = new DeploymentOverlay(camera);
     private Hit hover;
+    private int corner;
+    private double pressX, pressY;
+
+    private boolean editingCorners() {
+        return workspace.creation() != null && mode() != 3 && !workspace.writing() && !"measure".equals(tool);
+    }
     private DeploymentSnapshot last;
     private BlockPos measureA, measureB;
     private String tool = "select", feedback = "";
@@ -124,12 +130,44 @@ public final class DeploymentViewport {
     public boolean press(double x, double y, int button) {
         if (!camera.contains(x, y)) return false;
         hover = pick(x, y);
+        corner = 0;
+        if (editingCorners() && button == 0 && noModifier()) {
+            var data = workspace.creation().data();
+            corner = overlay.cornerAt(x, y, data.a(), data.b());
+            if (corner != 0) {
+                pressX = x;
+                pressY = y;
+                return true;
+            }
+        }
         return camera.press(x, y, button, hovered() == null ? null : Vec3.atCenterOf(hovered()));
     }
 
-    public void drag(double x, double y, int button) { camera.drag(x, y, button); }
+    private static boolean noModifier() {
+        return !net.minecraft.client.gui.screens.Screen.hasControlDown()
+                && !net.minecraft.client.gui.screens.Screen.hasShiftDown()
+                && !net.minecraft.client.gui.screens.Screen.hasAltDown();
+    }
+
+    public void drag(double x, double y, int button) {
+        if (corner != 0) {
+            if (button != 0 || !noModifier() || !camera.contains(x, y)) cancel();
+            else hover = pick(x, y);
+            return;
+        }
+        camera.drag(x, y, button);
+    }
 
     public void release(double x, double y, int button) {
+        if (corner != 0) {
+            int index = corner;
+            corner = 0;
+            if (!editingCorners() || !noModifier() || button != 0 || Math.hypot(x - pressX, y - pressY) < 3) return;
+            hover = pick(x, y);
+            if (hovered() != null) workspace.creation().move(index, hover);
+            feedback = "";
+            return;
+        }
         if (!camera.release(x, y, button) || mode() == 3 || !camera.contains(x, y)) return;
         feedback = "";
         hover = pick(x, y);
@@ -142,6 +180,10 @@ public final class DeploymentViewport {
                 measureB = hovered();
                 feedback = t("measured", String.format(Locale.ROOT, "%.2f", Math.sqrt(measureA.distSqr(measureB))));
             }
+            return;
+        }
+        if (workspace.creation() != null) {
+            if (editingCorners() && hovered() != null && !workspace.creation().pick(hover)) feedback = t("locked_corners");
             return;
         }
         var point = overlay.pointAt(x, y);
@@ -163,12 +205,12 @@ public final class DeploymentViewport {
     public void keyUp(int key) { camera.key(key, false); }
     public boolean back() {
         if (camera.leavePreview()) return true;
-        if (camera.dragging()) { cancel(); return true; }
+        if (corner != 0 || camera.dragging()) { cancel(); return true; }
         if (measureA != null) { resetMeasure(); return true; }
         return false;
     }
 
-    public void cancel() { camera.cancel(); hover = null; }
+    public void cancel() { corner = 0; camera.cancel(); hover = null; }
     private void resetMeasure() { measureA = measureB = null; feedback = ""; }
 
     public void render(GuiGraphics g, double x, double y, float partial) {
@@ -177,8 +219,24 @@ public final class DeploymentViewport {
         overlay.drawLabels(g, labels, bounds);
     }
 
+    private BlockPos preview(BlockPos prior, Integer y) {
+        var block = hovered();
+        if (block == null) return prior;
+        return y == null ? block : new BlockPos(block.getX(), y, block.getZ());
+    }
+
     void renderWorld(RenderLevelStageEvent event) {
         if (!opened || mode() == 3) return;
+        var draft = workspace.creation();
+        if (draft == null) overlay.selection(null, null);
+        else {
+            var data = draft.data();
+            var a = data.a();
+            var b = data.b();
+            if (corner == 1 || a == null && draft.next() == 1) a = preview(a, data.minY());
+            if (corner == 2 || b == null && draft.next() == 2) b = preview(b, data.maxY());
+            overlay.selection(a, b);
+        }
         overlay.renderWorld(event, inDimension() ? last : null, workspace.selected(), hovered(),
                 bounds, grid, measureA, measureB);
     }

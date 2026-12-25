@@ -186,7 +186,7 @@ final class MapMutationEngine {
                 ? "Saved map definition differs from expected" : "Replacement map definition differs from expected");
     }
 
-    private static boolean destinationOccupied(MinecraftServer server, ServerMapStorage storage, RoomId target) throws IOException {
+    static boolean destinationOccupied(MinecraftServer server, ServerMapStorage storage, RoomId target) throws IOException {
         if (FPSMCore.getInstance().getMapNamesWithType(target.gameType()).stream()
                 .anyMatch(name -> name.equalsIgnoreCase(target.mapName()))) return true;
         if (RoomTerminationService.get(server).hasRecordedIdentity(target)) return true;

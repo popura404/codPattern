@@ -24,7 +24,7 @@ public final class DeploymentScreen extends Screen {
     private final DeploymentViewport viewport;
     private DeploymentPanel panel;
     private Language language;
-    private boolean closed, escapeHeld, tabHeld, released;
+    private boolean closed, escapeHeld, tabHeld, saveHeld, released;
     private int canvasWidth, canvasHeight;
     private double scale, unitX, unitY;
 
@@ -78,7 +78,7 @@ public final class DeploymentScreen extends Screen {
             return;
         }
         if (!minecraft.isWindowActive()) {
-            tabHeld = escapeHeld = released = false;
+            saveHeld = tabHeld = escapeHeld = released = false;
             panel.cancel();
             viewport.cancel();
         }
@@ -142,7 +142,11 @@ public final class DeploymentScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
-        if (closeKey.pressed(key, scan, panel.typing())) onClose();
+        if (key == GLFW.GLFW_KEY_S && hasControlDown() && workspace.creation() != null) {
+            if (!saveHeld) workspace.saveDraft();
+            saveHeld = true;
+            panel.changed();
+        } else if (closeKey.pressed(key, scan, panel.typing())) onClose();
         else if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (!escapeHeld) onClose();
             escapeHeld = true;
@@ -158,6 +162,7 @@ public final class DeploymentScreen extends Screen {
         closeKey.released(key, scan);
         if (key == GLFW.GLFW_KEY_ESCAPE) escapeHeld = false;
         if (key == GLFW.GLFW_KEY_TAB) tabHeld = false;
+        if (key == GLFW.GLFW_KEY_S) saveHeld = false;
         viewport.keyUp(key);
         return true;
     }
@@ -167,13 +172,14 @@ public final class DeploymentScreen extends Screen {
     }
 
     @Override public void onClose() {
-        if (!closed && !panel.back() && !viewport.back()) minecraft.setScreen(null);
+        if (!closed && !panel.back() && !viewport.back() && !panel.guardExit()) minecraft.setScreen(null);
     }
 
     @Override public void removed() {
         if (closed) return;
         closed = true;
         try {
+            workspace.close();
             if (panel != null) panel.close();
         } finally {
             try {

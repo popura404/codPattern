@@ -30,6 +30,12 @@ public final class MapMutationService {
         return supportsRename(server, room);
     }
 
+    /** Shared by rename and creation, including offline recovery identities and unloaded map directories. */
+    public static boolean destinationOccupied(MinecraftServer server, RoomId room) throws java.io.IOException {
+        if (!server.isSameThread()) throw new IllegalStateException("Identity checks require the server thread");
+        return MapMutationEngine.destinationOccupied(server, com.cdp.codpattern.config.storage.ServerMapStorage.get(server), room);
+    }
+
     public static Result rename(MinecraftServer server, RoomId room, String expectedRevision, String newName) {
         return MapMutationEngine.rename(server, room, expectedRevision, newName);
     }

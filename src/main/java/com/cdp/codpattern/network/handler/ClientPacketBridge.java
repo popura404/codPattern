@@ -7,6 +7,7 @@ import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import com.cdp.codpattern.network.map.MapToolReply;
 import com.cdp.codpattern.network.map.DeploymentPage;
+import com.cdp.codpattern.network.map.DeploymentReceipt;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import com.cdp.codpattern.network.match.RoomSyncInfo;
@@ -42,6 +43,10 @@ public final class ClientPacketBridge {
 
     public static void toolReply(Connection connection, MapToolReply reply) {
         handler.toolReply(connection, reply);
+    }
+
+    public static void deploymentReceipt(Connection connection, DeploymentReceipt reply) {
+        handler.deploymentReceipt(connection, reply);
     }
 
     public static void deploymentPage(Connection connection, DeploymentPage page) {
@@ -196,6 +201,7 @@ public final class ClientPacketBridge {
         }
 
         default void toolReply(Connection connection, MapToolReply reply) {}
+        default void deploymentReceipt(Connection connection, DeploymentReceipt reply) {}
         default void deploymentPage(Connection connection, DeploymentPage page) {}
 
         default void mapAdminResponse(MapAdminResponsePacket packet) {

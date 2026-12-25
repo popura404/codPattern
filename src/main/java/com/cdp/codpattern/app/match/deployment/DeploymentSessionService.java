@@ -38,6 +38,7 @@ public final class DeploymentSessionService {
         long sequence;
         int touched;
         DeploymentSnapshot baseline;
+        final DeploymentWrites writes = new DeploymentWrites();
 
         Session(ServerPlayer owner, ToolGrant grant) {
             this.owner = owner;
@@ -75,7 +76,7 @@ public final class DeploymentSessionService {
         return session.grant.kind() == ToolKind.MANAGEMENT || op == MapAdminRequestPacket.Operation.LIST;
     }
 
-    private static boolean limit(ServerPlayer player) {
+    static boolean limit(ServerPlayer player) {
         int now = player.server.getTickCount();
         var window = WINDOWS.compute(player.getUUID(), (id, previous) ->
                 previous == null || now - previous.tick() >= 20 ? new Window(now, 1)
