@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking;
+import com.cdp.codpattern.app.match.deployment.DeploymentRange;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot.Point;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
@@ -27,9 +28,10 @@ final class DeploymentChecks {
     private final List<Issue> problems = new ArrayList<>();
     private int cursor;
 
-    DeploymentChecks(DeploymentSnapshot snapshot) {
+    DeploymentChecks(DeploymentSnapshot snapshot, DeploymentRange preview) {
         this.snapshot = snapshot;
-        area = new AreaData(snapshot.first(), snapshot.second());
+        area = preview == null ? new AreaData(snapshot.first(), snapshot.second())
+                : new AreaData(preview.first(), preview.second());
     }
 
     int cursor() { return cursor; }
@@ -46,8 +48,8 @@ final class DeploymentChecks {
             if (!seen.add(new Location(layer, p.dimension(), p.pos(), p.yaw())))
                 problems.add(new Issue(p, index, "duplicate_point"));
             String state;
-            if (!p.dimension().equals(snapshot.dimension())) state = "wrong_dimension";
-            else if (!area.isBlockPosInArea(p.pos())) state = "out_of_bounds";
+            if (!area.isBlockPosInArea(p.pos())) state = "out_of_bounds";
+            else if (!p.dimension().equals(snapshot.dimension())) state = "wrong_dimension";
             else if (world == null || !world.dimension().location().toString().equals(p.dimension())) state = "unloaded";
             else state = DeploymentPicking.standing(world, p.pos(), null);
             if (!state.isEmpty()) problems.add(new Issue(p, index, state));

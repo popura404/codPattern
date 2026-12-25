@@ -158,6 +158,30 @@ public final class PlayerStateRuleService {
 
     public void retired(BaseMap map) { checkThread(); rooms.remove(map); }
 
+    /** The deployment exchange is generation-neutral. Keep the exact room patch and its generation binding. */
+    public void transferIdleScope(BaseMap detached, BaseMap registered) {
+        checkThread();
+        if (core.isRegistered(detached) || !core.isRegistered(registered)
+                || !RoomTerminationService.id(detached).equals(RoomTerminationService.id(registered))
+                || detached.getServerLevel() != registered.getServerLevel()
+                || !com.cdp.codpattern.config.storage.ServerMapStorage.get(core.getServer())
+                .managementReserved(registered.getGameType())
+                || detached.getMapTeams().hasMembers() || registered.getMapTeams().hasMembers()
+                || rooms.containsKey(registered))
+            throw new IllegalStateException("Invalid room rule exchange");
+        var scope = rooms.get(detached);
+        if (scope == null) return;
+        if (!scope.players.isEmpty() || !scope.resolved.isEmpty())
+            throw new IllegalStateException("Room still owns player rules");
+        rooms.put(registered, scope);
+        rooms.remove(detached);
+    }
+
+    public Optional<PlayerStateRules> roomPatch(BaseMap map) {
+        checkThread();
+        return Optional.ofNullable(rooms.get(map)).map(scope -> scope.patch);
+    }
+
     public void close() {
         checkThread();
         modes.clear();

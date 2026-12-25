@@ -1,6 +1,7 @@
 package com.cdp.codpattern.compat.fpsmatch.map;
 
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.cdp.codpattern.app.match.management.MapMutationResources;
 import com.cdp.codpattern.app.teammatch.TeamMatchPolicy;
 import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.app.tdm.port.CodTdmActionPort;
@@ -97,7 +98,7 @@ final class CodTdmMapRuntimeAssembly {
                 components
         );
         for (BaseTeam team : map.getMapTeams().createRegisteredTeams()) {
-            applyDefaultNameTagRule(team);
+            if (!MapMutationResources.borrowingScoreboardTeams()) applyDefaultNameTagRule(team);
             matchState.putTeamScore(team.name, 0);
         }
         return CodTdmMapAssemblyOutputBuilder.build(

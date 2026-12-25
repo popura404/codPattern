@@ -41,13 +41,14 @@ final class DeploymentReview {
 
     void open(Page next) {
         if (workspace.writing() || workspace.snapshot() == null) return;
+        if (next == Page.CHECKS && workspace.resizing() && !workspace.selection().validate().isEmpty()) return;
         if (next != Page.CHECKS && next != Page.TEAMS && workspace.draft() == null) return;
         data = workspace.snapshot();
         team = workspace.team();
         kind = workspace.kind();
         page = next;
         offset = 0;
-        checks = page == Page.CHECKS ? new DeploymentChecks(data) : null;
+        checks = page == Page.CHECKS ? new DeploymentChecks(data, workspace.range()) : null;
         if (page == Page.HISTORY) offset = Math.max(0, workspace.draft().step() - VISIBLE + 2);
         viewport.cancel();
     }
@@ -122,8 +123,11 @@ final class DeploymentReview {
             case EXIT, SUBMIT -> {
                 boolean exit = page == Page.EXIT;
                 summary(draft.summary(), draft.conflict() ? t("conflict_note") : t("submit_note"));
-                if (workspace.editable()) action(0, 2, t(exit ? "save_exit" : "submit"), true, () -> workspace.save(exit));
-                else hud.text(x, y + 317, WIDTH / 2, reason(data.blocked().isEmpty() ? workspace.notice() : data.blocked()), WARNING);
+                String issue = workspace.saveIssue();
+                if (issue.isEmpty()) action(0, 2, t(exit ? "save_exit" : "submit"), true, () -> workspace.save(exit));
+                else if ("outside_range".equals(issue))
+                    action(0, 2, t("excluded", workspace.excluded()), true, () -> open(Page.CHECKS));
+                else hud.text(x, y + 317, WIDTH / 2, reason(issue), WARNING);
                 action(1, 2, admin("continue"), false, this::dismiss);
                 if (exit) {
                     action(0, 2, t("keep_exit"), false, workspace::keepAndExit, 341);
@@ -186,8 +190,15 @@ final class DeploymentReview {
 
     private void summary(List<PointDraft.Delta> changes, String note) {
         hud.text(x, y + 46, WIDTH, note, WARNING);
+        var draft = workspace.draft();
+        var area = workspace.resizing() ? workspace.range() : draft.conflict() ? draft.conflictRange() : draft.changes().range();
+        if (area != null) {
+            String current = AreaForm.pos(draft.baseline().first()) + " / " + AreaForm.pos(draft.baseline().second());
+            String next = AreaForm.pos(area.first()) + " / " + AreaForm.pos(area.second());
+            hud.text(x, y + 64, WIDTH, t("range_resize") + "    " + current + "    →    " + next, GOLD);
+        }
         rows(changes.size());
-        if (changes.isEmpty() && page != Page.MERGE) hud.text(x, y + 91, WIDTH, t("no_changes"), MUTED);
+        if (area == null && changes.isEmpty() && page != Page.MERGE) hud.text(x, y + 91, WIDTH, t("no_changes"), MUTED);
         for (int i = offset; i < stop(); i++) {
             var delta = changes.get(i);
             String info = teamName(delta.team()) + "    " + kindName(data, delta.kind()) + "    "

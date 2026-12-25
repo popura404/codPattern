@@ -31,7 +31,7 @@ final class DeploymentPanel {
     private final Font font;
     private final Runnable close;
     private final EditBox search;
-    private final CreationForm form;
+    private final AreaForm form;
     private final DeploymentReview review;
     private final PointOptions pointOptions;
     private DeploymentSnapshot displayed;
@@ -54,7 +54,7 @@ final class DeploymentPanel {
         this.catalog = workspace.catalog();
         this.font = font;
         this.close = close;
-        form = new CreationForm(font, workspace);
+        form = new AreaForm(font, workspace);
         hud = new DeploymentHud(font);
         review = new DeploymentReview(workspace, viewport, hud);
         pointOptions = new PointOptions(font, workspace, viewport, review, hud);
@@ -216,7 +216,8 @@ final class DeploymentPanel {
         if (review.active()) return;
         if (tools && menu == null) pointOptions.render(graphics, mx, my, partial);
         if (menu == Menu.MAPS && !modes) search.render(graphics, mx, my, partial);
-        if (tools && menu == null && workspace.creation() != null) form.render(graphics, mx, my, partial);
+        if (tools && menu == null && (workspace.creation() != null || workspace.resizing()))
+            form.render(graphics, mx, my, partial);
         if (navigation) navigator.render(graphics, font, viewport, workspace.snapshot());
         var location = viewport.position();
         var hover = viewport.hovered();
@@ -268,14 +269,20 @@ final class DeploymentPanel {
         }
         String room = catalog.selected() == null ? admin("select") : catalog.selected().mapName() + "   ·   "
                 + modeName(catalog.selected().gameType());
-        if (workspace.creation() == null) {
+        if (workspace.resizing()) {
+            hud.button(330, 6, width - 647, room, false, () -> menu = Menu.MAPS);
+            hud.button(width - 310, 6, 118, t("range_resize"), true, () -> { tools = true; layout(); });
+            hud.button(width - 184, 6, 115, t("cancel_range"), false, workspace::cancelRange);
+        } else if (workspace.creation() == null) {
             hud.button(330, 6, width - 825, room, false, () -> menu = Menu.MAPS);
             hud.button(width - 488, 6, 75, t("create"), false, this::begin);
             var draft = workspace.draft();
             command(width - 408, 45, t("undo"), workspace.editable() && draft.canUndo(), workspace::undo);
             command(width - 359, 45, t("redo"), workspace.editable() && draft.canRedo(), workspace::redo);
             command(width - 310, 54, t("history"), draft != null, () -> review.open(HISTORY));
-            command(width - 252, 68, t("checks"), displayed != null, () -> review.open(CHECKS));
+            if (workspace.canResize())
+                command(width - 252, 68, t("range_resize"), true, this::beginRange);
+            else command(width - 252, 68, t("checks"), displayed != null, () -> review.open(CHECKS));
             int count = draft == null ? 0 : draft.count();
             if (workspace.dirty()) hud.button(width - 180, 6, 114, t("unsaved", count), true, this::submit);
             else command(width - 180, 114, t("submit"), false, this::submit);
@@ -316,7 +323,7 @@ final class DeploymentPanel {
 
     void submit() {
         if (review.active() || workspace.writing()) return;
-        if (workspace.creation() != null) workspace.saveDraft();
+        if (workspace.creation() != null || workspace.resizing()) workspace.saveDraft();
         else if (workspace.dirty()) {
             if (hidden) toggle();
             dismiss();
@@ -326,6 +333,16 @@ final class DeploymentPanel {
     }
 
     private void toggleObjects() { objects = !objects; layout(); }
+
+    private void beginRange() {
+        if (!workspace.beginRange()) return;
+        dismiss();
+        tools = true;
+        objects = false;
+        viewport.tool("select");
+        viewport.bounds = true;
+        layout();
+    }
 
     private void begin() {
         String mode = catalog.filter();
@@ -394,7 +411,7 @@ final class DeploymentPanel {
         if (menu == Menu.EXIT || menu == Menu.DISCARD) { exitMenu(); return; }
         int count = switch (menu) {
             case VIEW -> 5;
-            case EDIT -> workspace.editable() ? workspace.dirty() ? 10 : 9 : displayed == null ? 2 : 4;
+            case EDIT -> workspace.editable() ? workspace.dirty() ? 10 : 9 : workspace.resizing() || displayed == null ? 2 : 4;
             case WINDOW -> 6;
             case HELP -> 10;
             default -> 2;
@@ -402,7 +419,10 @@ final class DeploymentPanel {
         hud.panel(0, TOP, MENU_WIDTH, count * ROW + 10, BAR);
         switch (menu) {
             case EDIT -> {
-                if (workspace.creation() != null) {
+                if (workspace.resizing()) {
+                    entry(0, t("stash"), false, workspace::saveDraft);
+                    entry(1, t("cancel_range"), false, workspace::cancelRange);
+                } else if (workspace.creation() != null) {
                     entry(0, t("stash"), false, workspace::saveDraft);
                     entry(1, t("discard_create"), false, () -> menu = Menu.DISCARD);
                 } else {
@@ -505,6 +525,11 @@ final class DeploymentPanel {
         hud.panel(swapped ? x : x + w - 2, TOP, 2, height - TOP - BOTTOM, TILE);
         int a = (w - 24) / 2, b = (w - 28) / 3;
         x += 10;
+        if (workspace.resizing()) {
+            pointOptions.hide();
+            form.buildRange(hud, x, w - 20, () -> review.open(CHECKS));
+            return;
+        }
         if (workspace.creation() != null) {
             pointOptions.hide();
             form.build(hud, x, w - 20, modeName(workspace.creation().mode()), () -> menu = Menu.CREATE,
@@ -561,10 +586,12 @@ final class DeploymentPanel {
     private String status() {
         if (workspace.loading()) return admin("loading");
         if (!workspace.error().isEmpty()) return t(workspace.error());
-        if (workspace.creation() != null) {
-            if (workspace.creation().next() == 0) return t("locked_corners");
-            return t("pick_corner", workspace.creation().next() == 1 ? "A" : "B");
+        if (workspace.creation() != null || workspace.resizing()) {
+            int next = workspace.resizing() ? workspace.corner() : workspace.creation().next();
+            if (next == 0) return t("locked_corners");
+            return t("pick_corner", next == 1 ? "A" : "B");
         }
+        if (workspace.excluded() > 0) return t("outside_range");
         var data = workspace.snapshot();
         if (data == null) return admin(catalog.selected() == null && "ready".equals(catalog.statusKey())
                 ? "select" : catalog.statusKey());

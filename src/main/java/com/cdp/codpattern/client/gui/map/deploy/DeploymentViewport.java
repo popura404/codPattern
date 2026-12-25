@@ -31,7 +31,7 @@ public final class DeploymentViewport {
     private double pressX, pressY;
 
     private boolean editingCorners() {
-        return workspace.creation() != null && mode() != 3 && !workspace.writing() && !"measure".equals(tool);
+        return (workspace.creation() != null || workspace.resizing()) && mode() != 3 && !workspace.writing() && !"measure".equals(tool);
     }
     private DeploymentSnapshot last;
     private BlockPos measureA, measureB;
@@ -141,8 +141,12 @@ public final class DeploymentViewport {
         hover = pick(x, y);
         corner = 0;
         if (editingCorners() && button == 0 && noModifier()) {
-            var data = workspace.creation().data();
-            corner = overlay.cornerAt(x, y, data.a(), data.b());
+            var range = workspace.range();
+            if (range != null) corner = overlay.cornerAt(x, y, range.first(), range.second());
+            else {
+                var data = workspace.creation().data();
+                corner = overlay.cornerAt(x, y, data.a(), data.b());
+            }
             if (corner != 0) {
                 pressX = x;
                 pressY = y;
@@ -194,7 +198,10 @@ public final class DeploymentViewport {
             corner = 0;
             if (!editingCorners() || !noModifier() || button != 0 || Math.hypot(x - pressX, y - pressY) < 3) return;
             hover = pick(x, y);
-            if (hovered() != null) workspace.creation().move(index, hover);
+            if (hovered() != null) {
+                if (workspace.resizing()) workspace.corner(index, hover);
+                else workspace.creation().move(index, hover);
+            }
             feedback = "";
             return;
         }
@@ -209,6 +216,13 @@ public final class DeploymentViewport {
             } else {
                 measureB = hovered();
                 feedback = t("measured", String.format(Locale.ROOT, "%.2f", Math.sqrt(measureA.distSqr(measureB))));
+            }
+            return;
+        }
+        if (workspace.resizing()) {
+            if (editingCorners() && hovered() != null) {
+                if (workspace.corner() == 0) feedback = t("locked_corners");
+                else workspace.corner(workspace.corner(), hover);
             }
             return;
         }
@@ -290,7 +304,17 @@ public final class DeploymentViewport {
     void renderWorld(RenderLevelStageEvent event) {
         if (!opened || mode() == 3) return;
         var draft = workspace.creation();
-        if (draft == null) overlay.selection(null, null);
+        var range = workspace.range();
+        if (range != null) {
+            var a = range.first();
+            var b = range.second();
+            var selection = workspace.draft().selection();
+            if (corner == 1 || a == null && workspace.corner() == 1)
+                a = preview(a, a != null && !selection.minY().isBlank() ? a.getY() : null);
+            if (corner == 2 || b == null && workspace.corner() == 2)
+                b = preview(b, b != null && !selection.maxY().isBlank() ? b.getY() : null);
+            overlay.selection(a, b);
+        } else if (draft == null) overlay.selection(null, null);
         else {
             var data = draft.data();
             var a = data.a();

@@ -4,6 +4,7 @@ import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet;
 import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet.Entry;
 import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet.Layer;
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
+import com.cdp.codpattern.app.match.deployment.DeploymentRange;
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot.Point;
@@ -20,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
 
 import static com.cdp.codpattern.app.match.deployment.DeploymentSnapshot.MAX_POINTS;
+import static com.cdp.codpattern.client.gui.map.deploy.RangeSelection.outside;
 
 /** One room and one authoritative revision. History shares unchanged layers between edits. */
 public final class PointDraft {
@@ -28,9 +30,11 @@ public final class PointDraft {
     record Key(String team, SpawnPointKind kind) {
         static Key of(Point point) { return new Key(point.team(), point.kind()); }
     }
-    private record Edit(String action, Map<Key, List<Entry>> layers) {}
+    private record Edit(String action, Map<Key, List<Entry>> layers, DeploymentRange range) {}
     private static final int HISTORY_LIMIT = 256;
     private final DeploymentSnapshot baseline;
+    private final DeploymentRange baseRange;
+    private final boolean supportsRange;
     private final DraftStore.Slot slot;
     private final LongSupplier millis;
     private final Map<Key, List<Entry>> original;
@@ -40,6 +44,9 @@ public final class PointDraft {
     private PointDraftFile.Recovery conflict;
     private DeploymentSnapshot snapshot;
     private DeploymentChangeSet changes;
+    private DeploymentRange range;
+    private RangeSelection selection;
+    private int outsideCount;
     private List<Delta> summary = List.of();
     private List<String> history = List.of();
     private PointMerge preview;
@@ -57,6 +64,8 @@ public final class PointDraft {
         this.millis = millis;
         var layers = new LinkedHashMap<Key, List<Entry>>();
         var schema = DeploymentSchema.find(baseline.room().gameType()).orElseThrow();
+        supportsRange = schema.resize();
+        baseRange = new DeploymentRange(baseline.first(), baseline.second(), null, null);
         for (var team : baseline.teams()) {
             for (var layer : schema.layers()) layers.put(new Key(team, layer.kind()), new ArrayList<>());
         }
@@ -64,7 +73,7 @@ public final class PointDraft {
         layers.replaceAll((key, list) -> List.copyOf(list));
         original = Collections.unmodifiableMap(layers);
         file = new PointDraftFile(baseline, original);
-        activate(original);
+        activate(original, baseRange);
         var saved = file.load(slot);
         if (saved != null) {
             restored = true;
@@ -72,8 +81,8 @@ public final class PointDraft {
             if (saved.stale()) {
                 conflict = saved;
                 summary = saved.summary();
-                count = summary.stream().mapToInt(Delta::changed).sum();
-            } else record("point_restore", saved.candidate());
+                count = summary.stream().mapToInt(Delta::changed).sum() + (saved.range() == null ? 0 : 1);
+            } else restore(saved);
         }
         due = Long.MAX_VALUE;
     }
@@ -83,7 +92,7 @@ public final class PointDraft {
     public DeploymentChangeSet changes() { return changes; }
     public long version() { return version; }
     public int count() { return count; }
-    public boolean dirty() { return count != 0 || conflict(); }
+    public boolean dirty() { return count != 0 || conflict() || selection != null && selection.dirty(); }
     public boolean restored() { return restored; }
     public boolean memoryOnly() { return slot.memoryOnly(); }
     public boolean conflict() { return conflict != null; }
@@ -92,11 +101,63 @@ public final class PointDraft {
     public List<Delta> summary() { return summary; }
     public List<String> history() { return history; }
     public int step() { return step; }
-    public boolean canUndo() { return !conflict() && step > 0; }
-    public boolean canRedo() { return !conflict() && step < edits.size(); }
+    public boolean canUndo() { return !conflict() && selection == null && step > 0; }
+    public boolean canRedo() { return !conflict() && selection == null && step < edits.size(); }
+    public DeploymentRange range() { return range; }
+    public RangeSelection selection() { return selection; }
+    public int outsideCount() {
+        if (outsideCount < 0) outsideCount = RangeSelection.outside(snapshot, range);
+        return outsideCount;
+    }
+    public DeploymentRange conflictRange() { return conflict == null ? null : conflict.preview(); }
+
+    public boolean beginRange() {
+        if (selection != null) return true;
+        if (!canResize()) return false;
+        selection = new RangeSelection(baseRange, range, snapshot, null, this::selectionChanged);
+        version++;
+        return true;
+    }
+
+    private void selectionChanged(RangeSelection source) {
+        if (source != selection) return;
+        version++;
+        error = "";
+        due = millis.getAsLong() + 750;
+    }
+
+    public boolean cancelRange() {
+        if (selection == null) return false;
+        if (selection.dirty()) selectionChanged(selection);
+        else version++;
+        selection = null;
+        return true;
+    }
+
+    public boolean applyRange() {
+        if (selection == null || !canResize()) return false;
+        error = selection.validate();
+        if (!error.isEmpty()) return false;
+        return resize(selection.data());
+    }
+
+    public boolean resize(DeploymentRange value) {
+        if (!canResize()) return false;
+        error = RangeSelection.validate(baseRange, value);
+        if (!error.isEmpty()) return false;
+        cancelRange();
+        if (value.first().equals(range.first()) && value.second().equals(range.second())) return true;
+        if (value.first().equals(baseRange.first()) && value.second().equals(baseRange.second())) value = baseRange;
+        return record("range_resize", current, value);
+    }
+
+    private boolean canResize() {
+        error = conflict() ? "stale" : !supportsRange ? "unsupported" : baseline.blocked();
+        return error.isEmpty();
+    }
 
     private boolean editable() {
-        error = conflict() ? "stale" : baseline.blocked();
+        error = conflict() ? "stale" : selection != null ? "range_invalid" : baseline.blocked();
         return error.isEmpty();
     }
 
@@ -108,16 +169,14 @@ public final class PointDraft {
             error = "invalid_target";
         else {
             var p = hit.block().above();
-            var a = baseline.first();
-            var b = baseline.second();
+            var a = range.first();
+            var b = range.second();
             if (outside(p.getX(), a.getX(), b.getX())) error = "outside_x";
             else if (outside(p.getY(), a.getY(), b.getY())) error = "outside_y";
             else if (outside(p.getZ(), a.getZ(), b.getZ())) error = "outside_z";
         }
         return error.isEmpty();
     }
-
-    private static boolean outside(int n, int a, int b) { return n < Math.min(a, b) || n >= Math.max(a, b); }
 
     public Point add(String team, SpawnPointKind kind, Hit hit, float yaw) {
         if (!editable() || !target(hit)) return null;
@@ -234,9 +293,18 @@ public final class PointDraft {
 
     public boolean reapply() {
         if (!canReapply()) return false;
-        var candidate = conflict.candidate();
+        var saved = conflict;
         conflict = null;
-        return record("point_restore", candidate);
+        restore(saved);
+        return true;
+    }
+
+    private void restore(PointDraftFile.Recovery saved) {
+        if (saved.range() != null || !saved.candidate().equals(original))
+            record("point_restore", saved.candidate(), saved.range() == null ? baseRange : saved.range());
+        else activate(original, baseRange);
+        if (saved.selection() != null)
+            selection = new RangeSelection(baseRange, range, snapshot, saved.selection(), this::selectionChanged);
     }
 
     public boolean undo() { return jump(step - 1); }
@@ -244,7 +312,11 @@ public final class PointDraft {
     public boolean jump(int target) {
         if (!editable() || target < 0 || target > edits.size() || target == step) return false;
         step = target;
-        activate(step == 0 ? original : edits.get(step - 1).layers);
+        if (step == 0) activate(original, baseRange);
+        else {
+            var edit = edits.get(step - 1);
+            activate(edit.layers, edit.range);
+        }
         return true;
     }
 
@@ -255,12 +327,16 @@ public final class PointDraft {
     }
 
     private boolean record(String action, Map<Key, List<Entry>> next) {
+        return record(action, next, range);
+    }
+
+    private boolean record(String action, Map<Key, List<Entry>> next, DeploymentRange bounds) {
         if (step < edits.size()) edits.subList(step, edits.size()).clear();
         if (edits.size() == HISTORY_LIMIT) edits.remove(0);
-        edits.add(new Edit(action, Collections.unmodifiableMap(next)));
+        edits.add(new Edit(action, Collections.unmodifiableMap(next), bounds));
         history = edits.stream().map(Edit::action).toList();
         step = edits.size();
-        activate(edits.get(step - 1).layers);
+        activate(edits.get(step - 1).layers, bounds);
         return true;
     }
 
@@ -276,15 +352,17 @@ public final class PointDraft {
         return new Delta(key.team, key.kind, before.size(), after.size(), changed, false, before.size());
     }
 
-    private void activate(Map<Key, List<Entry>> next) {
+    private void activate(Map<Key, List<Entry>> next, DeploymentRange bounds) {
         version++;
         current = next;
+        range = bounds;
         preview = null;
         error = "";
         due = millis.getAsLong() + 750;
         var layers = new ArrayList<Layer>();
         var deltas = new ArrayList<Delta>();
-        count = 0;
+        boolean resized = !range.equals(baseRange);
+        count = resized ? 1 : 0;
         for (var pair : next.entrySet()) {
             var key = pair.getKey();
             var before = original.get(key);
@@ -296,16 +374,20 @@ public final class PointDraft {
             layers.add(new Layer(key.team, key.kind, after));
         }
         summary = List.copyOf(deltas);
-        changes = new DeploymentChangeSet(baseline.room(), baseline.revision(), layers);
-        if (layers.isEmpty()) snapshot = baseline;
-        else {
-            int size = 0;
-            for (var layer : next.values()) size += layer.size();
-            var points = new ArrayList<Point>(size);
-            for (var layer : next.values()) for (var entry : layer) points.add(entry.point());
-            snapshot = new DeploymentSnapshot(baseline.room(), baseline.revision(), baseline.dimension(),
-                    baseline.first(), baseline.second(), baseline.teams(), points, baseline.blocked(), baseline.endConfigured());
-        }
+        changes = new DeploymentChangeSet(baseline.room(), baseline.revision(), layers, resized ? range : null);
+        if (layers.isEmpty() && !resized) snapshot = baseline;
+        else snapshot = new DeploymentSnapshot(baseline.room(), baseline.revision(), baseline.dimension(),
+                range.first(), range.second(), baseline.teams(), layers.isEmpty() ? baseline.points() : points(next),
+                baseline.blocked(), baseline.endConfigured());
+        outsideCount = -1;
+    }
+
+    private static List<Point> points(Map<Key, List<Entry>> layers) {
+        int size = 0;
+        for (var layer : layers.values()) size += layer.size();
+        var points = new ArrayList<Point>(size);
+        for (var layer : layers.values()) for (var entry : layer) points.add(entry.point());
+        return points;
     }
 
     public void tick() {
@@ -314,7 +396,13 @@ public final class PointDraft {
         due = Long.MAX_VALUE;
         // Large layers can take more than a frame to encode. One immutable snapshot in flight per editor.
         var layers = dirty() ? current : null;
-        saving = CompletableFuture.runAsync(() -> slot.save(layers == null ? null : file.encode(layers)));
+        var bounds = changes.range();
+        var pending = pendingRange();
+        saving = CompletableFuture.runAsync(() -> slot.save(layers == null ? null : file.encode(layers, bounds, pending)));
+    }
+
+    private RangeSelection.State pendingRange() {
+        return selection == null || !selection.dirty() ? null : selection.state();
     }
 
     private void awaitSave() {
@@ -328,18 +416,19 @@ public final class PointDraft {
         awaitSave();
         if (conflict() || due == Long.MAX_VALUE && !memoryOnly()) return !memoryOnly();
         due = Long.MAX_VALUE;
-        return slot.save(dirty() ? file.encode(current) : null);
+        return slot.save(dirty() ? file.encode(current, changes.range(), pendingRange()) : null);
     }
 
     public boolean discard() {
         awaitSave();
         if (!slot.save(null)) return false;
         conflict = null;
+        selection = null;
         restored = false;
         step = 0;
         edits.clear();
         history = List.of();
-        activate(original);
+        activate(original, baseRange);
         due = Long.MAX_VALUE;
         return true;
     }

@@ -119,7 +119,7 @@ public final class DeploymentWorkspaceTest {
         check(creation.receive(5, west, new DeploymentSnapshot(west, "revision", dimension, data.first(), data.second(),
                 data.teams(), List.of(), "", true), ""), "new map ready");
         points(creation, grant, reads);
-        System.out.println("PASS deployment workspace: isolated replies, layers, timeout, empty modes, idle traffic, creation, points and conflicts");
+        System.out.println("PASS deployment workspace: isolated replies, layers, timeout, empty modes, idle traffic, creation, points, conflicts and bounds");
     }
 
     private static void points(DeploymentWorkspace editor, ToolGrant grant, List<RoomId> reads) {
@@ -160,6 +160,43 @@ public final class DeploymentWorkspaceTest {
         editor.save(false, submit);
         replies.get(2).accept(new DeploymentResult(fresh.room(), "revision3", ""));
         check(!editor.dirty() && editor.loading() && reads.size() == 7 && "saved".equals(editor.notice()), "read back");
+        bounds(editor, fresh);
+    }
+
+    private static void bounds(DeploymentWorkspace editor, DeploymentSnapshot map) {
+        var one = new DeploymentSnapshot.Point(0, "one", INITIAL, map.dimension(), new BlockPos(3, 1, 2), 90, 0);
+        var two = new DeploymentSnapshot.Point(0, "two", INITIAL, map.dimension(), new BlockPos(0, 1, 0), 120, 0);
+        var data = new DeploymentSnapshot(map.room(), "revision3", map.dimension(), map.first(), map.second(),
+                map.teams(), List.of(one, two), "", true);
+        check(editor.receive(7, map.room(), data, "") && editor.beginRange() && !editor.editable(), "begin bound changes");
+        check(editor.corner() == 0 && editor.range().first().equals(data.first()) && !editor.dirty(), "starts locked and unchanged");
+        editor.selection().reset();
+        editor.corner(1, corner(new BlockPos(2, 0, 0)));
+        check(editor.corner() == 2 && !editor.applyRange() && editor.resizing(), "incomplete selection stays local");
+        editor.select(map.room());
+        check(editor.receive(8, map.room(), data, "") && editor.resizing() && editor.corner() == 2, "resume partial selection");
+        editor.corner(2, corner(data.second()));
+        check(editor.excluded() == 1 && editor.snapshot().first().equals(data.first()), "preview without mutating live draft");
+        check(editor.applyRange() && editor.excluded() == 1 && editor.snapshot().points().equals(data.points()),
+                "applying bounds never crops points");
+        editor.save(false, (grant, changes, done) -> { throw new AssertionError("cannot save with excluded points"); });
+        check("outside_range".equals(editor.notice()), "explicit save warning");
+        editor.undo();
+        check(!editor.dirty() && editor.snapshot().first().equals(map.first()), "undo restores the original bounds");
+        editor.redo();
+        editor.layer("two", INITIAL);
+        check(editor.move(two, corner(new BlockPos(4, 0, 3))).isEmpty() && editor.excluded() == 0, "resolve excluded point");
+        check(editor.beginRange(), "reopen selection");
+        editor.selection().heights("0", "4");
+        editor.cancelRange();
+        check(!editor.resizing() && editor.snapshot().second().equals(map.second()), "cancel keeps applied changes");
+        editor.save(true, (grant, changes, done) -> {
+            check(changes.range() != null && changes.range().firstHit() != null && changes.layers().size() == 1
+                    && changes.layers().get(0).team().equals("two"), "one mixed submission");
+            done.accept(new DeploymentResult(map.room(), "revision4", ""));
+            return true;
+        });
+        check(editor.finish() && !editor.dirty(), "confirmed mixed save and exit");
     }
 
     private static Hit corner(BlockPos position) {

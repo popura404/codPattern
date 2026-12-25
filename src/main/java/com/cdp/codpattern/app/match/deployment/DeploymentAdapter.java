@@ -17,6 +17,11 @@ public interface DeploymentAdapter {
 
     Content read(ModeRoomHandle handle, DeploymentSchema schema);
 
+    /** The persisted definition contains points outside the layers exposed by the editor. */
+    final class ExcludedPoint extends IllegalArgumentException {
+        public ExcludedPoint(String team) { super(team); }
+    }
+
     /** Detached candidates. The runtime codec may deliberately omit opaque fields kept on disk. */
     record Definitions(JsonObject persisted, JsonObject runtime) { }
 

@@ -36,6 +36,8 @@ public final class DeploymentUploadTest {
         }
         var changes = new DeploymentChangeSet(RoomId.of("teamdeathmatch", "A"), "1".repeat(64),
                 List.of(new Layer("specgru", DYNAMIC_CANDIDATE, List.of()), new Layer("kortac", INITIAL, entries)));
+        if (count == 100) changes = new DeploymentChangeSet(changes.room(), changes.revision(), changes.layers(),
+                new DeploymentRange(entries.get(0).hit().block(), new BlockPos(48, 90, 25), entries.get(0).hit(), null));
         var parts = DeploymentUpload.split(SESSION, ID, 1, changes);
         var receiver = new DeploymentFragments();
         var buf = new FriendlyByteBuf(Unpooled.buffer());

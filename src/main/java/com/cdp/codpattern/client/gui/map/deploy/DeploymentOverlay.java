@@ -165,7 +165,7 @@ public final class DeploymentOverlay {
         Vec3 eye = event.getCamera().getPosition();
         var pen = new Pen(stack, lines, eye);
         if (bounds && area != null) {
-            pen.box(area, GOLD);
+            pen.box(area, a != null || b != null ? 0xA0849EB1 : GOLD);
             pen.box(new AABB(map.first()).inflate(.008), CORAL);
             pen.box(new AABB(map.second()).inflate(.008), BLUE);
         }
@@ -202,7 +202,8 @@ public final class DeploymentOverlay {
             if (project) marker.pixel = !focus && distance > 224 * 224 ? null : camera.project(marker.anchor);
             if (marker.pixel == null) continue;
             if (focus) chosen = marker;
-            pen.marker(marker.foot, marker.arrow, focus ? GOLD : marker.color, focus, distance);
+            int color = usable != null && !usable.contains(marker.foot) ? 0xFFFF364E : marker.color;
+            pen.marker(marker.foot, marker.arrow, focus ? GOLD : color, focus, distance);
         }
         source.endBatch(RenderType.lines());
     }
@@ -213,7 +214,7 @@ public final class DeploymentOverlay {
         if (b != null) caption(g, camera.project(Vec3.atCenterOf(b)), "B", BLUE, true);
         if (usable != null) caption(g, camera.project(usable.getCenter()), size, GOLD, false);
         if (chosen != null) caption(g, chosen.pixel, chosen.label, GOLD, true);
-        if (bounds && area != null) {
+        if (bounds && area != null && a == null && b == null) {
             caption(g, camera.project(cornerA), "A", CORAL, true);
             caption(g, camera.project(cornerB), "B", BLUE, true);
             caption(g, camera.project(area.getCenter()), dimensions, GOLD, false);

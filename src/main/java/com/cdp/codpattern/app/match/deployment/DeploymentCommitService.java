@@ -25,7 +25,7 @@ import static com.cdp.codpattern.app.match.deployment.DeploymentResult.fail;
 public final class DeploymentCommitService {
     private static final Logger LOGGER = LogUtils.getLogger();
     private record Key(String team, SpawnPointKind kind) { }
-    enum Stage { LAYER, BEFORE_WRITE, PUBLISHED }
+    enum Stage { LAYER, BEFORE_WRITE, PUBLISHED, PREPARED, SWAPPED, TRANSFERRED }
     @FunctionalInterface interface Checkpoint { void at(Stage stage) throws IOException; }
 
     private DeploymentCommitService() { }
@@ -56,10 +56,12 @@ public final class DeploymentCommitService {
             var failure = DeploymentValidation.validate(player, current, changes);
             if (failure != null) return failure;
             var effective = differences(current, changes);
-            if (effective.layers().isEmpty()) return new DeploymentResult(room, current.revision(), "");
+            if (effective.layers().isEmpty() && effective.range() == null) return new DeploymentResult(room, current.revision(), "");
             var adapter = ModeModules.catalog().deployment(mode).orElseThrow().adapter();
             var storage = ServerMapStorage.get(player.server);
             try (var reservation = storage.beginManagement(mode)) {
+                if (effective.range() != null)
+                    return DeploymentRangeTransaction.execute(storage, reservation, map, adapter, provider, effective, checkpoint);
                 return execute(storage, reservation, map, adapter, provider, effective, checkpoint);
             }
         } catch (RuntimeException | LinkageError ex) {
@@ -118,7 +120,9 @@ public final class DeploymentCommitService {
                 if (!before.get(i).equals(layer.points().get(i).point())) return true;
             return false;
         }).toList();
-        return new DeploymentChangeSet(changes.room(), changes.revision(), changed);
+        var range = changes.range();
+        if (range != null && range.first().equals(current.first()) && range.second().equals(current.second())) range = null;
+        return new DeploymentChangeSet(changes.room(), changes.revision(), changed, range);
     }
 
     private static DeploymentResult conflict(DeploymentSnapshot baseline, DeploymentSnapshot current) {

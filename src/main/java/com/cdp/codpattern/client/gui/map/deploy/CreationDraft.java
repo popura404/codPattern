@@ -123,7 +123,7 @@ public final class CreationDraft {
         data = new DeploymentCreation(mode, name, first, second, min, max);
     }
 
-    private static Integer height(String value) {
+    static Integer height(String value) {
         if (value.isBlank()) return null;
         try {
             int y = Integer.parseInt(value.trim());

@@ -4,6 +4,7 @@ import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet;
 import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet.Entry;
 import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet.Layer;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
+import com.cdp.codpattern.app.match.deployment.DeploymentRange;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot.Point;
 import com.cdp.codpattern.app.match.deployment.DeploymentWrites;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
@@ -55,6 +56,17 @@ public record DeploymentUpload(UUID session, UUID operation, long sequence, int 
         try {
             MapAdminData.writeRoom(buf, change.room());
             buf.writeUtf(change.revision(), 128);
+            var range = change.range();
+            buf.writeBoolean(range != null);
+            if (range != null) {
+                if (!range.validate().isEmpty()) throw new IllegalArgumentException("Invalid bounds");
+                buf.writeBlockPos(range.first());
+                buf.writeBlockPos(range.second());
+                buf.writeBoolean(range.firstHit() != null);
+                if (range.firstHit() != null) DeploymentWire.writeHit(buf, range.firstHit());
+                buf.writeBoolean(range.secondHit() != null);
+                if (range.secondHit() != null) DeploymentWire.writeHit(buf, range.secondHit());
+            }
             buf.writeVarInt(change.layers().size());
             for (var layer : change.layers()) {
                 buf.writeUtf(layer.team(), 64);
@@ -93,6 +105,9 @@ public record DeploymentUpload(UUID session, UUID operation, long sequence, int 
         try {
             var room = MapAdminData.readRoom(buf);
             var revision = buf.readUtf(128);
+            var range = buf.readBoolean() ? new DeploymentRange(buf.readBlockPos(), buf.readBlockPos(),
+                    buf.readBoolean() ? DeploymentWire.readHit(buf) : null,
+                    buf.readBoolean() ? DeploymentWire.readHit(buf) : null) : null;
             int count = buf.readVarInt();
             if (count < 0 || count > DeploymentSnapshot.MAX_TEAMS * 2)
                 throw new IllegalArgumentException("Too many layers");
@@ -114,7 +129,7 @@ public record DeploymentUpload(UUID session, UUID operation, long sequence, int 
                 layers.add(new Layer(team, kind, points));
             }
             if (buf.isReadable()) throw new IllegalArgumentException("Trailing deployment bytes");
-            return new DeploymentChangeSet(room, revision, layers);
+            return new DeploymentChangeSet(room, revision, layers, range);
         } finally {
             buf.release();
         }

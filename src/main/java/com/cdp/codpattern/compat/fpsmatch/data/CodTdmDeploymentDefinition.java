@@ -50,6 +50,29 @@ public final class CodTdmDeploymentDefinition {
             }
             patchLayer(saved.getAsJsonObject(keys.get(name)), current.getAsJsonObject(name), layer);
         }
+        var range = changes.range();
+        if (range != null) {
+            var area = new com.phasetranscrystal.fpsmatch.core.data.AreaData(range.first(), range.second());
+            var finalData = MapDefinitionCodec.decode(CodTdmMapData.MapData.CODEC, disk);
+            var originalBox = finalData.areaData().getAABB();
+            var candidateBox = area.getAABB();
+            // Include stored candidates on modes where the editor does not expose that layer.
+            // Do not require repairing a pre-existing outlier to expand the map.
+            for (var team : finalData.teams().values()) {
+                for (var point : team.dynamicSpawnCandidates()) {
+                    var center = point.getPosition().getCenter();
+                    if (originalBox.contains(center) && !candidateBox.contains(center))
+                        throw new DeploymentAdapter.ExcludedPoint(team.name());
+                }
+            }
+            var encoded = MapDefinitionCodec.encode(com.phasetranscrystal.fpsmatch.core.data.AreaData.CODEC, area);
+            runtime.add("areaData", encoded);
+            var previousArea = disk.getAsJsonObject("areaData");
+            for (var key : new String[]{"Position1", "Position2"}) {
+                if (encoded.has(key)) previousArea.add(key, encoded.get(key).deepCopy());
+                else previousArea.remove(key);
+            }
+        }
         verifyReload(disk, runtime, missing);
         return new DeploymentAdapter.Definitions(disk, runtime);
     }

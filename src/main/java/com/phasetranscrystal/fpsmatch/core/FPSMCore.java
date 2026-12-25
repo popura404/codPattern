@@ -2,10 +2,12 @@ package com.phasetranscrystal.fpsmatch.core;
 
 import com.cdp.codpattern.compat.fpsmatch.FpsMatchCoreGateway;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
+import com.cdp.codpattern.app.match.deployment.DeploymentJournal;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.player.PlayerStateRuleService;
 import com.cdp.codpattern.app.match.port.ModeRoomLifecyclePort;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.mojang.datafixers.util.Function3;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
@@ -40,7 +42,7 @@ public class FPSMCore {
     private final Map<String, List<BaseMap>> games = new LinkedHashMap<>();
     private final Map<String, Function3<ServerLevel, String, AreaData, BaseMap>> registry = new LinkedHashMap<>();
     private final FPSMDataManager fpsmDataManager;
-    private final RoomMembershipIndex index = new RoomMembershipIndex();
+    private RoomMembershipIndex index = new RoomMembershipIndex();
     private final MinecraftServer server;
     private final PlayerStateRuleService rules = new PlayerStateRuleService(this);
 
@@ -142,6 +144,38 @@ public class FPSMCore {
         index.rebuild(games);
         CodTdmRoomManager.getInstance().markRoomListDirty();
         return true;
+    }
+
+    /** Same-room, same-slot exchange. Build all lookup tables off to the side before publishing either change. */
+    public void replaceIdleMap(BaseMap previous, BaseMap replacement) {
+        String mode = previous.getGameType();
+        String name = previous.getMapName();
+        if (this != INSTANCE || !server.isSameThread() || !ServerMapStorage.get(server).managementReserved(mode)
+                || previous.getClass() != replacement.getClass() || !mode.equals(replacement.getGameType())
+                || !name.equals(replacement.getMapName()) || previous.getServerLevel() != replacement.getServerLevel()
+                || previous.getMapTeams().hasMembers() || replacement.getMapTeams().hasMembers()
+                || index.find(mode, name) != previous || index.registered(replacement))
+            throw new IllegalStateException("Invalid room exchange");
+        java.util.Objects.requireNonNull(replacement.forceEndHandler(), "forceEndHandler");
+        var handle = FpsMatchCoreGateway.recoveryHandle(replacement).orElseThrow();
+        if (!RoomId.of(mode, name).equals(handle.roomId()) || handle.summaryPort().isRunning())
+            throw new IllegalStateException("Invalid replacement handle");
+        com.cdp.codpattern.app.match.editor.ModeEndTeleportSupport.requireHandle(mode, handle);
+        List<BaseMap> live = games.get(mode);
+        int slot = 0;
+        while (slot < live.size() && live.get(slot) != previous) slot++;
+        if (slot == live.size()) throw new IllegalStateException("Missing original map slot");
+        var proposed = new LinkedHashMap<>(games);
+        var list = new ArrayList<>(live);
+        list.set(slot, replacement);
+        proposed.put(mode, list);
+        var updated = new RoomMembershipIndex();
+        updated.rebuild(proposed);
+        if (updated.find(mode, name) != replacement || updated.registered(previous))
+            throw new IllegalStateException("Room exchange index mismatch");
+        CodTdmRoomManager.getInstance().markRoomListDirty();
+        live.set(slot, replacement);
+        index = updated;
     }
 
     public Optional<BaseMap> getMapByTypeWithName(String type, String name) {
@@ -277,6 +311,7 @@ public class FPSMCore {
         INSTANCE = new FPSMCore(event.getServer());
         MinecraftForge.EVENT_BUS.post((Event) new RegisterFPSMapEvent(INSTANCE));
         MinecraftForge.EVENT_BUS.post((Event) new RegisterFPSMSaveDataEvent(INSTANCE.fpsmDataManager));
+        DeploymentJournal.recover(ServerMapStorage.get(event.getServer()));
         new com.cdp.codpattern.app.match.management.MapManagementJournal(
                 event.getServer(), com.cdp.codpattern.config.storage.ServerMapStorage.get(event.getServer()))
                 .recoverAll();

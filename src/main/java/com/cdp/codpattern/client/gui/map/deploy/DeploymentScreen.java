@@ -71,7 +71,8 @@ public final class DeploymentScreen extends Screen {
 
     public void snapshot(long request, RoomId room, DeploymentSnapshot data, String error) {
         if (active() && workspace.receive(request, room, data, error)) {
-            if (workspace.beginPlacement()) viewport.tool("place");
+            if (workspace.resizing()) viewport.tool("select");
+            else if (workspace.beginPlacement()) viewport.tool("place");
             else if (!workspace.editable() && !"measure".equals(viewport.tool())) viewport.tool("select");
             panel.changed();
         }
@@ -148,7 +149,7 @@ public final class DeploymentScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
-        if (key == GLFW.GLFW_KEY_S && hasControlDown() && (!panel.typing() || workspace.creation() != null)) {
+        if (key == GLFW.GLFW_KEY_S && hasControlDown() && (!panel.typing() || workspace.creation() != null || workspace.resizing())) {
             if (!saveHeld) panel.submit();
             saveHeld = true;
             panel.changed();

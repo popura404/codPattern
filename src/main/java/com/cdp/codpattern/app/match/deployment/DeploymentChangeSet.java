@@ -9,7 +9,11 @@ import java.util.List;
 import java.util.Objects;
 
 /** Omitted layers are untouched. A present layer with no entries is an explicit clear. */
-public record DeploymentChangeSet(RoomId room, String revision, List<Layer> layers) {
+public record DeploymentChangeSet(RoomId room, String revision, List<Layer> layers, DeploymentRange range) {
+    public DeploymentChangeSet(RoomId room, String revision, List<Layer> layers) {
+        this(room, revision, layers, null);
+    }
+
     public record Layer(String team, SpawnPointKind kind, List<Entry> points) {
         public Layer {
             Objects.requireNonNull(team);

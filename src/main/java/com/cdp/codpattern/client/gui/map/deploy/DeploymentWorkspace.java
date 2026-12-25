@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.map.deploy;
 import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet;
 import com.cdp.codpattern.app.match.deployment.DeploymentCreation;
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
+import com.cdp.codpattern.app.match.deployment.DeploymentRange;
 import com.cdp.codpattern.app.match.deployment.DeploymentResult;
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
@@ -80,6 +81,55 @@ public final class DeploymentWorkspace {
     public String target() { return target; }
     public boolean finish() { return finish; }
     public boolean dirty() { return draft != null && (draft.dirty() || draft.conflict()); }
+    RangeSelection selection() { return draft == null ? null : draft.selection(); }
+    public boolean resizing() { return selection() != null; }
+    public int corner() { return resizing() ? selection().next() : 0; }
+    public DeploymentRange range() { return resizing() ? selection().data() : null; }
+
+    boolean canResize() {
+        return editable() && DeploymentSchema.find(snapshot.room().gameType()).filter(DeploymentSchema::resize).isPresent();
+    }
+
+    public boolean beginRange() {
+        if (!canResize() || !draft.beginRange()) return false;
+        selected = null;
+        notice("");
+        return true;
+    }
+
+    public void corner(int index, Hit hit) {
+        if (resizing() && !writing && !closed && hit != null && hit.valid() && selection().move(index, hit)) notice("");
+    }
+
+    public boolean applyRange() {
+        if (!resizing() || writing || closed) return false;
+        String issue = selection().validate();
+        if (!issue.isEmpty()) {
+            notice(issue);
+            return false;
+        }
+        if (!draft.applyRange()) {
+            notice(draft.error().isEmpty() ? "no_changes" : draft.error());
+            return false;
+        }
+        updated(true, null);
+        return true;
+    }
+
+    public void cancelRange() {
+        if (resizing() && !writing && draft.cancelRange()) notice("");
+    }
+
+    int excluded() {
+        return draft == null ? 0 : resizing() ? selection().outsideCount()
+                : draft.changes().range() == null ? 0 : draft.outsideCount();
+    }
+
+    String saveIssue() {
+        if (resizing()) return "range_pending";
+        if (!editable()) return blocked();
+        return excluded() > 0 ? "outside_range" : "";
+    }
     public float yaw() { return yaw; }
     public void yaw(float angle) { if (Float.isFinite(angle)) yaw = Mth.wrapDegrees(angle); }
     boolean beginPlacement() {
@@ -221,7 +271,9 @@ public final class DeploymentWorkspace {
     }
 
     public void saveDraft() {
-        if (!closed && !writing && creation != null) notice(creation.flush() ? "stashed" : "memory_only");
+        if (closed || writing) return;
+        if (creation != null) notice(creation.flush() ? "stashed" : "memory_only");
+        else if (draft != null) notice(draft.flush() ? "stashed" : "memory_only");
     }
 
     private boolean leave(boolean discard) {
@@ -306,7 +358,7 @@ public final class DeploymentWorkspace {
     }
 
     public boolean editable() {
-        return draft != null && !closed && !writing && !uncertain && !draft.conflict()
+        return draft != null && !closed && !finish && !writing && !uncertain && !draft.conflict() && !resizing()
                 && snapshot.blocked().isEmpty() && !team.isEmpty();
     }
 
@@ -390,7 +442,12 @@ public final class DeploymentWorkspace {
     public void save() { save(false); }
     public void save(boolean exit) { save(exit, MapToolsClient::save); }
     void save(boolean exit, Submission submit) {
-        if (!editable() || !draft.dirty()) return;
+        if (draft == null || !draft.dirty()) return;
+        String issue = saveIssue();
+        if (!issue.isEmpty()) {
+            if (!writing) notice(issue);
+            return;
+        }
         draft.flush();
         var current = draft;
         var changes = current.changes();
@@ -402,13 +459,9 @@ public final class DeploymentWorkspace {
             if (!result.success() || !changes.room().equals(result.room()) || result.revision().isBlank()) {
                 String failure = result.success() ? "unknown_result" : result.error();
                 uncertain = "unknown_result".equals(failure);
+                if ("stale".equals(failure)) load();
                 notice(failure);
                 target = result.target();
-                if ("stale".equals(failure)) {
-                    load();
-                    notice("stale");
-                    target = result.target();
-                }
                 return;
             }
             boolean discarded = current.discard();

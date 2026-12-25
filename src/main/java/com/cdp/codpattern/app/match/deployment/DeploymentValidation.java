@@ -25,11 +25,11 @@ public final class DeploymentValidation {
     private final Set<Surface> dynamic = new HashSet<>();
     private final Map<Float, Set<String>> dynamicPitch = new HashMap<>();
 
-    private DeploymentValidation(ServerPlayer player, DeploymentSnapshot before, DeploymentSchema schema) {
+    private DeploymentValidation(ServerPlayer player, DeploymentSnapshot before, DeploymentSchema schema, DeploymentRange range) {
         this.player = player;
         this.before = before;
         this.schema = schema;
-        area = new AreaData(before.first(), before.second());
+        area = range == null ? new AreaData(before.first(), before.second()) : new AreaData(range.first(), range.second());
         for (var point : before.points()) {
             original.computeIfAbsent(new Key(point.team(), point.kind()), key -> new ArrayList<>()).add(point);
             if (point.kind() == DYNAMIC_CANDIDATE && before.dimension().equals(point.dimension())) {
@@ -52,7 +52,24 @@ public final class DeploymentValidation {
             return DeploymentResult.fail("wrong_dimension");
         var schema = DeploymentSchema.find(base.room().gameType()).orElse(null);
         if (schema == null) return DeploymentResult.fail("unsupported");
-        return new DeploymentValidation(player, base, schema).validate(changes);
+        var range = changes.range();
+        if (range != null) {
+            if (!schema.resize()) return DeploymentResult.fail("unsupported");
+            var error = range.validate();
+            if (!error.isEmpty()) return DeploymentResult.fail(error);
+            error = corner(player, base.first(), range.first(), range.firstHit());
+            if (!error.isEmpty()) return new DeploymentResult(null, "", error, "A");
+            error = corner(player, base.second(), range.second(), range.secondHit());
+            if (!error.isEmpty()) return new DeploymentResult(null, "", error, "B");
+        }
+        return new DeploymentValidation(player, base, schema, range).validate(changes);
+    }
+
+    private static String corner(ServerPlayer player, BlockPos old, BlockPos pos, DeploymentPicking.Hit hit) {
+        var level = player.serverLevel();
+        if (!level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos)) return "border";
+        if (hit != null) return DeploymentPicking.verify(player, hit, false);
+        return old.getX() == pos.getX() && old.getZ() == pos.getZ() ? "" : "range_invalid";
     }
 
     private DeploymentResult validate(DeploymentChangeSet changes) {
@@ -75,6 +92,7 @@ public final class DeploymentValidation {
                         || !p.team().equals(key.team()) || p.kind() != kind) return DeploymentResult.fail("invalid_target");
                 var old = p.source() < 0 ? null : source.get(p.source());
                 if (old != null) retained++;
+                if (changes.range() != null && !area.isBlockPosInArea(p.pos())) return outside(p, i);
                 boolean unchanged = p.equals(old);
                 var previous = seen.put(new Position(p.dimension(), p.pos(), p.yaw()), unchanged);
                 String issue = previous != null && (!unchanged || !previous) ? "duplicate_point"
@@ -85,7 +103,18 @@ public final class DeploymentValidation {
             if (retained < source.size() && !schema.supports(kind, layer.points().isEmpty() ? CLEAR : DELETE))
                 return DeploymentResult.fail("unsupported");
         }
+        if (changes.range() != null) {
+            for (var layer : original.entrySet()) {
+                if (touched.contains(layer.getKey())) continue;
+                for (var p : layer.getValue()) if (!area.isBlockPosInArea(p.pos())) return outside(p, p.source());
+            }
+        }
         return total > DeploymentSnapshot.MAX_POINTS ? DeploymentResult.fail("too_large") : null;
+    }
+
+    private static DeploymentResult outside(Point p, int index) {
+        return new DeploymentResult(null, "", "outside_range",
+                p.team() + (p.kind() == DYNAMIC_CANDIDATE ? " +" : " ") + "#" + (index + 1));
     }
 
     private String validatePoint(Entry entry, Point old) {

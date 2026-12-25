@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet.Entry;
+import com.cdp.codpattern.app.match.deployment.DeploymentRange;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot.Point;
 import com.cdp.codpattern.app.match.team.TeamDefinition;
@@ -24,8 +25,10 @@ import static com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind.DYNAMIC_CA
 
 /** A layer fingerprint guards every original index. Never interpret it against a different array. */
 final class PointDraftFile {
-    record Recovery(boolean stale, Map<Key, List<Entry>> candidate, List<Delta> summary, int nextSource) {}
-    record Saved(String revision, String dimension, long first, long second, List<Target> targets) {}
+    record Recovery(boolean stale, Map<Key, List<Entry>> candidate, List<Delta> summary, int nextSource,
+                    DeploymentRange range, RangeSelection.State selection, DeploymentRange preview) {}
+    record Saved(String revision, String dimension, long first, long second, List<Target> targets,
+                 RangeSelection.Shape range, RangeSelection.State selection) {}
     private record Target(String team, SpawnPointKind kind, int before, String digest, int[] order, List<Change> changes) {}
     private record Donor(String dimension, BlockPos pos, float pitch) {
         static Donor of(Point p) { return new Donor(p.dimension(), p.pos(), p.pitch()); }
@@ -76,7 +79,7 @@ final class PointDraftFile {
         });
     }
 
-    Saved encode(Map<Key, List<Entry>> current) {
+    Saved encode(Map<Key, List<Entry>> current, DeploymentRange range, RangeSelection.State selection) {
         var targets = new ArrayList<Target>();
         for (var layer : current.entrySet()) {
             var key = layer.getKey();
@@ -97,7 +100,7 @@ final class PointDraftFile {
             targets.add(new Target(key.team(), key.kind(), before.size(), fingerprint(key), order, changes));
         }
         return new Saved(baseline.revision(), baseline.dimension(), baseline.first().asLong(),
-                baseline.second().asLong(), targets);
+                baseline.second().asLong(), targets, RangeSelection.Shape.of(range), selection);
     }
 
     Recovery load(DraftStore.Slot slot) {
@@ -113,9 +116,14 @@ final class PointDraftFile {
     }
 
     private Recovery decode(Saved saved) {
+        var prior = new DeploymentRange(BlockPos.of(saved.first), BlockPos.of(saved.second), null, null);
+        var range = saved.range == null ? null : saved.range.range();
+        if (range != null && !RangeSelection.validate(prior, range).isEmpty()) throw new IllegalArgumentException();
         boolean sameArea = baseline.dimension().equals(saved.dimension) && baseline.first().asLong() == saved.first
                 && baseline.second().asLong() == saved.second;
-        boolean stale = !sameArea || !baseline.revision().equals(saved.revision);
+        var preview = saved.selection != null ? saved.selection.preview() : range != null ? range : sameArea ? null : prior;
+        boolean stale = !sameArea || !baseline.revision().equals(saved.revision)
+                || saved.selection != null && !baseline.blocked().isEmpty();
         boolean applicable = sameArea;
         var candidate = new LinkedHashMap<>(original);
         var summary = new ArrayList<Delta>();
@@ -180,6 +188,7 @@ final class PointDraftFile {
             applicable = false;
             stale = true;
         }
-        return new Recovery(stale, applicable ? candidate : null, List.copyOf(summary), nextSource);
+        return new Recovery(stale, applicable ? candidate : null, List.copyOf(summary), nextSource,
+                range, saved.selection, preview);
     }
 }

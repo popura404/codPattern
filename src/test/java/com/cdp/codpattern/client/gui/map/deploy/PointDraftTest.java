@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
+import com.cdp.codpattern.app.match.deployment.DeploymentRange;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot.Point;
 import com.cdp.codpattern.app.match.model.RoomId;
@@ -33,8 +34,10 @@ public final class PointDraftTest {
             editing(sandbox.resolve("ftl"));
             dynamic(sandbox.resolve("tdm"));
             conflicts(sandbox.resolve("conflicts"));
+            resize(sandbox.resolve("range"));
+            rangeRecovery(sandbox.resolve("selection"));
             performance(sandbox.resolve("bulk"));
-            System.out.println("PASS point drafts: source and pitch, net changes, merge, history, restore and stale targets");
+            System.out.println("PASS point drafts: source and pitch, net changes, merge, combined range history, restore and stale targets");
         } finally {
             try (var files = Files.walk(sandbox)) {
                 for (var item : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(item);
@@ -145,6 +148,104 @@ public final class PointDraftTest {
                 "same source with new meaning is not reused");
         check(blocked.flush() && store(root).points(v2).restored(), "conflict close keeps earlier draft");
         check(blocked.discard() && !blocked.conflict() && blocked.snapshot().equals(v3), "discard stale content");
+    }
+
+    private static Hit corner(int x, int y, int z) {
+        var block = new BlockPos(x, y, z);
+        return new Hit(block.getCenter().add(4, 0, 0), new Vec3(-1, 0, 0), block, Direction.EAST, "");
+    }
+
+    private static void resize(Path root) {
+        var one = original(0, A, 10, 0);
+        var two = original(0, B, 20, 5);
+        var live = baseline(TDM, "r1", List.of(one, two));
+        var draft = store(root).points(live);
+        var start = draft.range();
+        check(draft.beginRange() && !draft.selection().dirty() && draft.selection().data().equals(start)
+                && draft.selection().next() == 0 && draft.applyRange() && !draft.dirty() && draft.step() == 0,
+                "enter and leave without changes");
+        var edge = corner(20, 15, 50);
+        check(!draft.resize(new DeploymentRange(start.first(), edge.block(), null, null))
+                && draft.error().equals("range_invalid"), "changing XZ needs original hit");
+        check(!draft.resize(new DeploymentRange(start.first(), edge.block(), null, corner(21, 15, 50)))
+                && draft.error().equals("range_invalid"), "mismatched hit");
+        check(draft.beginRange() && draft.selection().move(2, edge), "wall can be a corner");
+        check(draft.selection().outsideCount() == 1 && draft.outsideCount() == 0 && draft.snapshot() == live,
+                "preview only, upper bound exclusive");
+        check(draft.move(two, hit(11)) == null && !draft.undo(), "finish selecting before point operations");
+        check(draft.applyRange() && draft.selection() == null && draft.outsideCount() == 1
+                && draft.snapshot().points().equals(live.points()) && draft.count() == 1
+                && draft.changes().range().secondHit().equals(edge) && draft.changes().layers().isEmpty(),
+                "never clip existing points");
+        check(draft.add(A, INITIAL, hit(20), 0) == null && draft.error().equals("outside_x"), "use new area");
+        var moved = draft.move(two, hit(11));
+        check(moved != null && draft.outsideCount() == 0 && draft.count() == 2 && draft.changes().layers().size() == 1,
+                "move excluded point in the same batch");
+        var mixed = draft.changes();
+        check(draft.undo() && draft.outsideCount() == 1 && draft.undo() && !draft.dirty()
+                && draft.snapshot().equals(live) && draft.jump(2) && draft.changes().equals(mixed),
+                "mixed undo and jump");
+        check(draft.flush(), "stash mixed range");
+        var recovered = store(root).points(live);
+        check(recovered.restored() && recovered.changes().equals(mixed) && recovered.snapshot().equals(draft.snapshot()),
+                "restore mixed proof data");
+        check(recovered.resize(start) && recovered.changes().range() == null && recovered.count() == 1,
+                "restore original corners keeps points");
+        check(recovered.discard() && recovered.snapshot().equals(live) && recovered.range().equals(start),
+                "discard whole batch");
+        var reversed = new DeploymentSnapshot(live.room(), "r2", DIM, live.second(), live.first(), live.teams(),
+                live.points(), "", false);
+        var vertical = store(root).points(reversed);
+        check(vertical.beginRange(), "reversed start");
+        vertical.selection().heights("-2", "20");
+        check(vertical.applyRange() && vertical.range().second().getY() == -2 && vertical.range().first().getY() == 20
+                && vertical.range().firstHit() == null && vertical.range().secondHit() == null,
+                "adjust height without swapping original corners");
+        check(vertical.beginRange(), "reopen applied height");
+        vertical.selection().useCorners();
+        check(vertical.applyRange() && !vertical.dirty(), "return to raw heights");
+    }
+
+    private static void rangeRecovery(Path root) {
+        var live = baseline(FTL, "r1", List.of(original(0, A, 5, 0)));
+        var draft = store(root).points(live);
+        check(draft.beginRange(), "selection");
+        draft.selection().reset();
+        var a = corner(1, 4, 1);
+        check(draft.selection().pick(a) && draft.selection().next() == 2 && !draft.applyRange()
+                && draft.error().equals("incomplete"), "one corner");
+        draft.selection().heights("-", "10");
+        check(draft.dirty() && draft.changes().range() == null && draft.flush(), "persist half selection only");
+        var loaded = store(root).points(live);
+        check(loaded.restored() && loaded.selection().data().firstHit().equals(a)
+                && loaded.selection().data().second() == null && loaded.selection().minY().equals("-")
+                && loaded.selection().validate().equals("invalid_height") && loaded.step() == 0, "resume exact half selection");
+        var occupied = new DeploymentSnapshot(live.room(), live.revision(), DIM, live.first(), live.second(), live.teams(),
+                live.points(), "occupied", false);
+        var readOnly = store(root).points(occupied);
+        check(readOnly.selection() == null && readOnly.conflict() && !readOnly.canReapply()
+                && !readOnly.beginRange(), "pending selection locked in read-only room");
+        loaded.selection().heights("0", "10");
+        check(loaded.selection().pick(corner(45, 4, 35)) && loaded.selection().next() == 0 && loaded.applyRange()
+                && loaded.range().first().getY() == 0 && loaded.range().firstHit().equals(a)
+                && loaded.flush(), "manual height preserves original horizontal proof");
+        var newRevision = baseline(FTL, "r2", live.points());
+        var stale = store(root).points(newRevision);
+        check(stale.conflict() && stale.conflictRange().equals(loaded.range()) && stale.snapshot().equals(newRevision)
+                && stale.canReapply() && stale.reapply() && stale.changes().range().equals(loaded.range()),
+                "same physical baseline still requires manual reapply");
+        check(stale.beginRange(), "range over pending resize");
+        stale.selection().reset();
+        check(stale.flush(), "save resize and unfinished replacement");
+        var overlap = store(root).points(newRevision);
+        check(overlap.selection().data().first() == null && overlap.range().equals(loaded.range())
+                && overlap.cancelRange() && overlap.range().equals(loaded.range()) && overlap.flush(),
+                "cancel only pending replacement");
+        var different = new DeploymentSnapshot(live.room(), "r3", DIM, new BlockPos(-1, 0, 0), live.second(),
+                live.teams(), live.points(), "", false);
+        var conflict = store(root).points(different);
+        check(conflict.conflict() && !conflict.canReapply() && !conflict.reapply() && conflict.changes().range() == null
+                && conflict.snapshot().equals(different), "changed server bounds cannot be overwritten");
     }
 
     private static void performance(Path root) throws IOException {

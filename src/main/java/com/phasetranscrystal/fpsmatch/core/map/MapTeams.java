@@ -41,10 +41,14 @@ public class MapTeams {
         this.spectatorTeam.addSpawnPointData(new SpawnPointData(map.getServerLevel().dimension(), center, 0.0F, 0.0F));
     }
 
+    private String scoreboardName(String gameType, String teamName) {
+        // Preserve existing faction keys. A suffix such as red_kortac must not alias another map's kortac.
+        return gameType + "_" + map.getMapName() + "_" + teamName.replace("%", "%25").replace("_", "%5F");
+    }
+
     public BaseTeam addTeam(String teamName, int limit, boolean addToSystem) {
         String gameType = constructionGameType != null ? constructionGameType : map.getGameType();
-        // Preserve existing faction keys. A suffix such as red_kortac must not alias another map's kortac.
-        String fixedName = gameType + "_" + map.getMapName() + "_" + teamName.replace("%", "%25").replace("_", "%5F");
+        String fixedName = scoreboardName(gameType, teamName);
         PlayerTeam playerTeam = level.getScoreboard().getPlayerTeam(fixedName);
         if (playerTeam == null) {
             com.cdp.codpattern.app.match.management.MapMutationResources.beforeCreateScoreboardTeam(fixedName);
@@ -110,6 +114,47 @@ public class MapTeams {
                     });
         }
         return java.util.Set.copyOf(exclusive);
+    }
+
+    /** Snapshot actual scoreboard identities. A pre-existing team loaded from a world is borrowed, never adopted. */
+    public Map<String, PlayerTeam> replacementTeams() {
+        if (hasMembers()) throw new IllegalStateException("Occupied room");
+        var entries = new LinkedHashMap<String, PlayerTeam>();
+        var all = getTeams();
+        all.add(spectatorTeam);
+        for (var team : all) {
+            String name = scoreboardName(map.getGameType(), team.name);
+            var entry = team.getPlayerTeam();
+            if (entry != level.getScoreboard().getPlayerTeam(name) || !entry.getPlayers().isEmpty()
+                    || entries.put(name, entry) != null)
+                throw new IllegalStateException("Unavailable scoreboard entry: " + name);
+        }
+        if (!entries.keySet().containsAll(createdScoreboardTeams))
+            throw new IllegalStateException("Unaccounted scoreboard ownership");
+        var core = FPSMCore.getInstance();
+        if (core.isRegistered(map)) {
+            for (BaseMap other : core.registeredMaps()) {
+                if (other == map) continue;
+                var roster = other.getMapTeams();
+                if (entries.containsKey(roster.spectatorTeam.getPlayerTeam().getName())
+                        || roster.teams.values().stream().anyMatch(team -> entries.containsKey(team.getPlayerTeam().getName())))
+                    throw new IllegalStateException("Shared scoreboard ownership");
+            }
+        }
+        return Map.copyOf(entries);
+    }
+
+    /** After an indexed exchange move only the original instance's retirement responsibility. */
+    public void transferScoreboardTeamsTo(MapTeams target) {
+        var core = FPSMCore.getInstance();
+        if (!level.getServer().isSameThread() || level != target.level || core.isRegistered(map)
+                || !core.isRegistered(target.map) || !map.getGameType().equals(target.map.getGameType())
+                || !map.getMapName().equals(target.map.getMapName()) || !target.createdScoreboardTeams.isEmpty()
+                || !com.cdp.codpattern.config.storage.ServerMapStorage.get(level.getServer()).managementReserved(map.getGameType())
+                || !replacementTeams().equals(target.replacementTeams()))
+            throw new IllegalStateException("Invalid scoreboard exchange");
+        target.createdScoreboardTeams.addAll(createdScoreboardTeams);
+        createdScoreboardTeams.clear();
     }
 
     public Optional<BaseTeam> getTeamByPlayer(Player player) {

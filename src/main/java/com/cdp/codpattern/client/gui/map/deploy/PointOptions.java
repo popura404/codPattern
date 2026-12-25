@@ -135,6 +135,11 @@ final class PointOptions {
         hud.text(x, 391, w, admin("size", Math.abs(a.getX() - b.getX()) + 1,
                 Math.abs(a.getY() - b.getY()) + 1, Math.abs(a.getZ() - b.getZ()) + 1), MUTED);
         hud.text(x, 407, w, t(data.endConfigured() ? "configured" : "end_missing"), data.endConfigured() ? BLUE : WARNING);
+        if (workspace.excluded() > 0) {
+            hud.add(x, 425, w, 20, 0xFF48262B, WARNING, t("excluded", workspace.excluded()), () -> review.open(CHECKS));
+        } else if (workspace.draft() != null && workspace.draft().changes().range() != null) {
+            hud.text(x, 428, w, t("range_staged"), GOLD);
+        }
         if (workspace.dirty()) {
             boolean conflict = workspace.draft().conflict();
             hud.button(x, 452, w, t(conflict ? "conflict" : "discard"), conflict, () -> review.open(conflict ? CONFLICT : DISCARD));

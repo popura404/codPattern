@@ -140,31 +140,10 @@ public final class RoomSyncGameTests {
             for (boolean tactical : new boolean[]{false, true}) {
                 String name = "area-" + UUID.randomUUID();
                 CodTdmMap map = tactical ? new CodTacticalTdmMap(level, name, bounds) : new CodTdmMap(level, name, bounds);
-                var player = MapDeletionGameTests.player(helper);
-                var wire = new Capture(player);
                 FPSMCore.getInstance().registerMap(map.getGameType(), map);
-                online(player, true);
-                level.players().add(player);
                 try {
-                    map.join(player);
-                    map.mapTick();
-                    helper.assertTrue("WAITING".equals(wire.phase) && wire.bounds == null, "no map before play");
-                    map.startGame();
-                    int opening = MatchOpeningTiming.beforeTeleportTicks() + MatchOpeningTiming.afterTeleportTicks();
-                    for (int i = 0; i < opening; i++) map.mapTick();
-                    wire.clear();
-                    map.syncToClient();
-                    helper.assertTrue(wire.phases == 1 && "PLAYING".equals(wire.phase)
-                            && expected.equals(wire.bounds) && wire.scoreLimit == 128,
-                            "one phase must carry arena and score goal in " + map.getGameType());
-                    map.victory();
-                    map.syncToClient();
-                    helper.assertTrue("ENDED".equals(wire.phase) && wire.bounds == null, "no map at settlement");
+                    assertNextRound(helper, map, expected, 128);
                 } finally {
-                    map.resetGame();
-                    if (map.hasRegisteredMember(player)) map.leave(player);
-                    level.players().remove(player);
-                    online(player, false);
                     FPSMCore.getInstance().unregisterMap(map);
                     map.getMapTeams().retireCreatedScoreboardTeams();
                 }
@@ -173,6 +152,35 @@ public final class RoomSyncGameTests {
             config.setScoreLimit(previousLimit);
         }
         helper.succeed();
+    }
+
+    public static void assertNextRound(GameTestHelper helper, CodTdmMap map, MinimapArea expected, int limit) throws Exception {
+        var level = helper.getLevel();
+        var player = MapDeletionGameTests.player(helper);
+        var wire = new Capture(player);
+        online(player, true);
+        level.players().add(player);
+        try {
+            map.join(player);
+            map.mapTick();
+            helper.assertTrue("WAITING".equals(wire.phase) && wire.bounds == null, "no map before play");
+            map.startGame();
+            int opening = MatchOpeningTiming.beforeTeleportTicks() + MatchOpeningTiming.afterTeleportTicks();
+            for (int i = 0; i < opening; i++) map.mapTick();
+            wire.clear();
+            map.syncToClient();
+            helper.assertTrue(wire.phases == 1 && "PLAYING".equals(wire.phase)
+                    && expected.equals(wire.bounds) && wire.scoreLimit == limit,
+                    "one phase must carry arena and score goal in " + map.getGameType());
+            map.victory();
+            map.syncToClient();
+            helper.assertTrue("ENDED".equals(wire.phase) && wire.bounds == null, "no map at settlement");
+        } finally {
+            map.resetGame();
+            if (map.hasRegisteredMember(player)) map.leave(player);
+            level.players().remove(player);
+            online(player, false);
+        }
     }
 
     /** Observe Forge payloads at the transport boundary and resolve IDs through the live channel. */
