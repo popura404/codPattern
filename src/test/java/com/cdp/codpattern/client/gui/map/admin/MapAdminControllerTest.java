@@ -1,0 +1,75 @@
+package com.cdp.codpattern.client.gui.map.admin;
+
+import com.cdp.codpattern.app.match.management.MapDeletionCoordinator;
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.client.gui.map.shared.MapSelectionModel;
+import com.cdp.codpattern.network.map.MapAdminData;
+import com.cdp.codpattern.network.map.MapAdminRequestPacket;
+import com.cdp.codpattern.network.map.MapAdminResponsePacket;
+import net.minecraft.core.BlockPos;
+
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static com.cdp.codpattern.network.map.MapAdminRequestPacket.Operation.*;
+import static com.cdp.codpattern.network.map.MapAdminResponsePacket.Code.*;
+
+public final class MapAdminControllerTest {
+    public static void main(String[] args) {
+        var out = new ArrayDeque<MapAdminRequestPacket>();
+        var time = new AtomicLong(2000);
+        var admin = new MapAdminController(new MapSelectionModel("server/player"), out::add, time::get);
+        var id = RoomId.of("frontline", "north");
+        var generation = UUID.randomUUID();
+        var row = new MapAdminData.MapRow(id, "ftl", "idle", true, true, "");
+        var detail = new MapAdminData.DetailRow(row, "minecraft:overworld", "idle", BlockPos.ZERO,
+                new BlockPos(2, 2, 2), 3, 3, 3, Optional.empty(), true, generation, "r1");
+        admin.refresh();
+        admin.accept(MapAdminResponsePacket.list(out.remove(), List.of(new MapAdminData.ModeRow("frontline", "ftl")),
+                List.of(row), 1, 1, 0));
+        admin.accept(MapAdminResponsePacket.detail(out.remove(), detail));
+        for (int i = 0; i < 400; i++) admin.tick();
+        check(out.isEmpty() && admin.ready());
+        admin.editName("south");
+        admin.rename();
+        var rename = out.remove();
+        check(rename.operation() == RENAME && rename.room().equals(id) && rename.expectedRevision().equals("r1"));
+        admin.accept(MapAdminResponsePacket.status(rename, STALE, "STALE"));
+        check(admin.name().equals("south"));
+        admin.accept(MapAdminResponsePacket.list(out.remove(), List.of(new MapAdminData.ModeRow("frontline", "ftl")),
+                List.of(row), 1, 1, 0));
+        admin.accept(MapAdminResponsePacket.detail(out.remove(), detail));
+        check(admin.dirtyName());
+        admin.discardName();
+        check(admin.prepare(DELETE));
+        admin.confirm(false);
+        check(out.isEmpty() && admin.prepare(DELETE));
+        admin.confirm(true);
+        var delete = out.remove();
+        check(delete.operation() == DELETE && generation.equals(delete.generation()));
+        time.addAndGet(15_001);
+        admin.tick();
+        check(out.remove().equals(delete));
+        var view = new MapDeletionCoordinator.View(UUID.randomUUID(), id, MapDeletionCoordinator.Stage.WAITING_RECOVERY,
+                "", 2, 0, 1, 1, 0);
+        admin.accept(MapAdminResponsePacket.status(delete, OK, "WAITING_RECOVERY").withDeletion(view));
+        admin.accept(MapAdminResponsePacket.detail(out.remove(), detail).withDeletion(view));
+        for (int i = 0; i < 39; i++) admin.tick();
+        check(out.isEmpty());
+        admin.tick();
+        var poll = out.remove();
+        check(poll.operation() == DELETE_STATUS && poll.generation().equals(view.id()));
+        for (int i = 0; i < 100; i++) admin.tick();
+        check(out.isEmpty());
+        admin.accept(MapAdminResponsePacket.status(poll, OK, "NO_DELETION"));
+        check(!"CANCELLED".equals(admin.actionResult()));
+        System.out.println("PASS map admin confirmation, stale input, replay and task polling");
+    }
+
+    private static void check(boolean condition) {
+        if (!condition) throw new AssertionError();
+    }
+}
