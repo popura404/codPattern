@@ -98,15 +98,6 @@ public final class MapManagementGameTests {
                     "unsaved definition edits invalidate old management revisions");
             provider.save(map, core.getFPSMDataManager());
             revision = MapManagementService.revision(server, room);
-            Path unsafeLink = root.resolve("rules/revision-link");
-            Files.createSymbolicLink(unsafeLink, root.resolve("map.json"));
-            var readable = MapManagementService.detail(server, room).orElseThrow();
-            helper.assertTrue(!readable.summary().canRename() && !readable.summary().canDelete()
-                            && readable.endPoint().isPresent(), "unsafe storage disables mutations without hiding room details");
-            helper.assertTrue(MapManagementService.forceEnd(server.createCommandSourceStack(), room, readable.generation()).outcome()
-                            == com.cdp.codpattern.app.match.runtime.termination.ForceEndCoordinator.Outcome.NOTHING_TO_END,
-                    "storage inspection failure does not block shared force-end");
-            Files.delete(unsafeLink);
             helper.assertTrue(MapMutationService.rename(server, room, revision, " ").outcome() == MapMutationService.Outcome.INVALID_NAME,
                     "blank map names are rejected");
             helper.assertTrue(MapMutationService.rename(server, room, revision, name.toUpperCase(java.util.Locale.ROOT)).outcome()
@@ -160,6 +151,35 @@ public final class MapManagementGameTests {
                 core.unregisterMap(value);
                 value.getMapTeams().retireCreatedScoreboardTeams();
             });
+            core.unregisterMap(map);
+            map.getMapTeams().retireCreatedScoreboardTeams();
+        }
+    }
+
+    // Keep rename and rollback checks runnable on hosts without symlink privileges.
+    @GameTest(template = "empty", batch = "map_management")
+    public static void unsafeMapLinkStillAllowsForceEnd(GameTestHelper helper) throws Exception {
+        var server = helper.getLevel().getServer();
+        var core = FPSMCore.getInstance();
+        var room = new RoomId("frontline", "links-" + UUID.randomUUID().toString().substring(0, 8));
+        var map = new CodTdmMap(helper.getLevel(), room.mapName(), new AreaData(BlockPos.ZERO, new BlockPos(8, 4, 6)));
+        var root = ServerMapStorage.get(server).paths().map("builtin/frontline", room.mapName());
+        core.registerMap(room.gameType(), map);
+        try {
+            map.setMatchEndTeleportPoint(new SpawnPointData(Level.NETHER, new BlockPos(-4, 72, 14), 12.3F, -9.7F));
+            ModeMapPersistenceRegistry.find(room.gameType()).orElseThrow().save(map, core.getFPSMDataManager());
+            Files.createDirectories(root.resolve("rules"));
+            Path unsafeLink = root.resolve("rules/revision-link");
+            Files.createSymbolicLink(unsafeLink, root.resolve("map.json"));
+            var readable = MapManagementService.detail(server, room).orElseThrow();
+            helper.assertTrue(!readable.summary().canRename() && !readable.summary().canDelete()
+                            && readable.endPoint().isPresent(), "unsafe storage disables mutations without hiding room details");
+            helper.assertTrue(MapManagementService.forceEnd(server.createCommandSourceStack(), room, readable.generation()).outcome()
+                            == com.cdp.codpattern.app.match.runtime.termination.ForceEndCoordinator.Outcome.NOTHING_TO_END,
+                    "storage inspection failure does not block shared force-end");
+            Files.delete(unsafeLink);
+            helper.succeed();
+        } finally {
             core.unregisterMap(map);
             map.getMapTeams().retireCreatedScoreboardTeams();
         }

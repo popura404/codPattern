@@ -47,10 +47,10 @@ public final class MapDefaultsCompatTest {
             }
             Files.writeString(file, " ".repeat(16385));
             expectUnavailable(store::read);
+            editorChecks();
             Path linked = root.resolve("linked.json");
             Files.createSymbolicLink(linked, file);
             expectUnavailable(() -> new MapDefaultsStore(linked).read());
-            editorChecks();
             System.out.println("PASS map defaults/editor compatibility (" + checks + " assertions)");
         } finally {
             try (var paths = Files.walk(root)) {

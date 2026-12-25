@@ -11,7 +11,6 @@ public final class MapStorageMigrationCompatTest {
     private record Fixture(Path base, MapStoragePaths paths, MapStorageMigration migration) {}
     public static void main(String[] args) throws Exception {
         testReadOnlyAndMove();
-        testAutomaticReminders();
         testReversibleArchiveMetadata();
         testConflict();
         testInterruptedResume();
@@ -20,7 +19,6 @@ public final class MapStorageMigrationCompatTest {
         testDeletedMapDoesNotReturn();
         testRulesAndAddonIsolation();
         testMissingRulesAndCollision();
-        testSymlinks();
         testCorruptJournal();
         testMarkerFailure();
         testSourceChanged();
@@ -29,6 +27,8 @@ public final class MapStorageMigrationCompatTest {
         testCommonRules();
         testOtherSaveClaims();
         testGlobalDataIgnored();
+        testAutomaticReminders();
+        testSymlinks();
         System.out.println("PASS map storage filesystem suite (" + checks + " assertions)");
     }
     private static Fixture fixture() throws Exception {
