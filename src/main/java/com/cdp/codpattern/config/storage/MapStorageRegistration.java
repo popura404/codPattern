@@ -34,6 +34,10 @@ public record MapStorageRegistration(
     /** Opt-in for modes whose runtime codec represents only a subset of the on-disk document. */
     public interface DefinitionPolicy extends Consumer<JsonObject> {
         void preserveExtensions(JsonObject previous, JsonObject encoded);
+
+        /** Opt in only when every map mutation is persisted by the editor itself.
+         * A later shutdown save may verify the file but must never replace it. */
+        default boolean requireUnchangedBatchDefinition() { return false; }
     }
 
     public JsonObject readDefinition(String text) throws IOException {

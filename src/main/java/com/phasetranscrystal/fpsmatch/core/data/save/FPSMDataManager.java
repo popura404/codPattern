@@ -1,5 +1,6 @@
 package com.phasetranscrystal.fpsmatch.core.data.save;
 
+import com.cdp.codpattern.app.match.management.MapDefinitionComparison;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.cdp.codpattern.config.storage.*;
@@ -110,6 +111,18 @@ public class FPSMDataManager {
                     if (!overwrite) value = savePort.mergeHandler(old, data);
                 }
                 var definition = registration.prepareDefinition(fileName, previous, savePort.encodeToJson(value).getAsJsonObject());
+                if (batch != null && registration.validateMap() instanceof MapStorageRegistration.DefinitionPolicy policy
+                        && policy.requireUnchangedBatchDefinition()) {
+                    // Editors publish synchronously or by transaction. A bulk callback owns no changes.
+                    // Compare both codec projections to tolerate omitted defaults in historical layouts.
+                    if (previous == null) throw new IllegalStateException("Map missing during bulk save: " + file);
+                    var disk = savePort.encodeToJson(savePort.decodeFromJson(previous.deepCopy()));
+                    var live = savePort.encodeToJson(savePort.decodeFromJson(definition));
+                    if (!MapDefinitionComparison.compare(disk, live).matches()) {
+                        throw new IllegalStateException("Map changed outside editor: " + file);
+                    }
+                    return; // Keep exact bytes, including extensions unrepresented by the codec.
+                }
                 String after = MAP_JSON.toJson(definition);
                 if (before == null) {
                     StorageFiles.create(file, after);

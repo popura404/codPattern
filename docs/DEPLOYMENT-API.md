@@ -98,6 +98,8 @@ BOOLEAN 接受 true 或 false。INTEGER 使用十进制整数，DECIMAL 必须�
 
 ## 6. 批量变更和完整定义
 
+所有修改均由编辑事务即时持久化的模式，可在 `MapStorageRegistration.DefinitionPolicy` 实现 `public boolean requireUnchangedBatchDefinition()` 并返回 `true`。默认关闭，以保留需要批量落盘的原有模式行为。启用后，批量保存和停服回调只核验已有地图，磁盘缺图或编解码后内容与运行态不符会记入该图的失败报告。核验成功保留原文，包括未建模字段。单图编辑、结束点设置和清除仍走原有授权写入。兼容不含该默认方法的旧主包时，附属需在旧包批量回调中自行保持相同的只读约束。
+
 `DeploymentDelta(room, revision, fingerprint, range, edits)` 绑定整份视图。range 可空，非空为带选角依据的 DeploymentRange。先模拟有序操作，最后检查身份、基数、引用和边界，允许同批移走越界对象再缩图。每个 Edit 的 Key 为 section、layer、scope、id。以下操作仍受图层 actions 约束。
 
 |动作|输入与语义|
