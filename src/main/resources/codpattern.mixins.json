@@ -22,6 +22,7 @@
     "accessor.EntityAccessor",
     "accessor.AbstractContainerScreenAccessor",
     "client.MouseHandlerMixin",
+    "client.ModernUiFontLicenseMixin",
     "client.DeploymentCameraMixin",
     "client.DeploymentRendererMixin",
     "client.MarkerSmokeEngineMixin",

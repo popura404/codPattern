@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.bootstrap;
 
 import com.cdp.codpattern.client.DamageDirectionClient;
+import com.cdp.codpattern.client.compat.ModernUiCompatibility;
 import com.cdp.codpattern.client.extension.ModeGuiOverlayContributor;
 import com.cdp.codpattern.client.extension.ModeHudReplacementPolicy;
 import com.cdp.codpattern.client.gui.minimap.MinimapOverlay;
@@ -22,6 +23,7 @@ public final class CoreClientBootstrap {
         if (!INSTALLED.compareAndSet(false, true)) {
             return;
         }
+        ModernUiCompatibility.prepareShaderCompiler();
         ModeGuiOverlayContributors.register(new ModeGuiOverlayContributor() {
             @Override
             public String id() {
