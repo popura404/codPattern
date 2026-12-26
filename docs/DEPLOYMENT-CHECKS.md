@@ -25,3 +25,18 @@ $dir = 'build/deployment-qa/' + [Guid]::NewGuid().ToString('N')
 | P04、P05、P06 | 报文与本地写入、并发保存耗时、关闭切服和内存释放 |
 
 每个项目分别记基线、候选、样本数、失败及未测路径。内嵌连接只能证明 Forge 通道判定。模拟管理员、控制器和编解码器测试须与真实联机、渲染和对局分开记录。
+
+## V2 专项
+
+```powershell
+.\gradlew.bat runDeploymentApiCompat runDeploymentFrames runDeploymentPayload runDeploymentDelta runDeploymentStaging
+.\gradlew.bat runElementDraft runElementProjection runDeploymentComponents runDeploymentWorkspace
+$dir = 'build/deployment-qa/' + [Guid]::NewGuid().ToString('N')
+.\gradlew.bat runGameTestServer -PwithDeploymentFixture=true -PmeasureDeploymentFixtures=true "-PgameTestRunDir=$dir"
+```
+
+检查日志里有 `PASS external V2`、`PASS T09`、`PASS T11`、四次 `PASS T15` 和 36 行 `P05 combined`。额外的投掷物用例只在安装 LR Tactical 的测试副本启用 `codpattern_throwables` 命名空间。仅检查 GameTest 进程退出值无法确认提供者有没有被发现。Windows 缺创建符号链接特权时，原样记录错误并在支持链接的文件系统重跑同一组断言。
+
+组合负载只使用一次性世界。测试配置在消费者声明的费用文件之外注册 13 项索引，使主定义、归属清单和附加文件共达 16 项。按 1、64、256 个方块分别交替放置和移除，每 Tick 至多一次。每组前两次预热，余下十次按最近秩计算。各列单位为微秒，覆盖捕获与读盘、编码校验、资源计划、回执查询、日志准备、文件、世界、移交、复核和最终决策。第一个采样点在构造测试数据之后，最后一个在提交返回后，未包含输入排队、网络往返和完整游戏 Tick。确认每个变更文件只发布一次、读回一致且没有遗留写锁。首次恢复也要用相同的测量配置与资源注册表。
+
+测量时保持机器负载、JVM、世界和磁盘条件可比。避免用会独占打开文件的监测程序读取事务目录。复现故障时保留全部日志、回执和原有世界路径，尤其注意迁移日志绑定了世界绝对路径。

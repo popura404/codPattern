@@ -147,7 +147,7 @@ public final class DeploymentBlockGameTests {
 
     /** Find a 4 x 16 x 4 prism with a one-block air border over the empty structure.
      * Only inspect already loaded chunks. Never load a neighbour or clear a pre-existing block. */
-    private static BlockPos findAirVolume(GameTestHelper h) {
+    static BlockPos findAirVolume(GameTestHelper h) {
         var center = h.absolutePos(new BlockPos(0, 12, 0));
         int x = center.getX(), z = center.getZ();
         int minX = x & ~15, minZ = z & ~15;

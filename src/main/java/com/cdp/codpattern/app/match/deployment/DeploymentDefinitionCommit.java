@@ -7,7 +7,7 @@ import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentProblem.Severity;
 import com.cdp.codpattern.app.match.deployment.DeploymentSessionService.Session;
 import com.cdp.codpattern.app.match.management.MapDefinitionComparison;
-import com.cdp.codpattern.app.match.management.MapManagementService;
+
 import com.cdp.codpattern.app.match.persistence.*;
 import com.cdp.codpattern.config.storage.*;
 import com.cdp.codpattern.network.map.DeploymentPayload;
@@ -88,7 +88,8 @@ final class DeploymentDefinitionCommit {
                 return fail("source_conflict");
             var file = new DeploymentPublication(path,registration,original,text,candidate,expected);
             var replacement = new DeploymentReplacement(map,codec,file);
-            if (!view.revision().equals(MapManagementService.revision(player.server,room))) return fail("stale");
+            // The journal re-hashes the entire directory under this reservation, both before
+            // preparing and before publishing. Do not add a third adjacent pre-lock scan.
             try (var reservation = storage.beginManagement(mode)) {
                 var receipt = DeploymentTransactionJournal.commit(storage,reservation,player,operation,digest,
                         view,file,replacement,stage -> {

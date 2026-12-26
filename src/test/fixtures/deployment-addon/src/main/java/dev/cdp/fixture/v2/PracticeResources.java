@@ -19,7 +19,16 @@ enum PracticeResources implements DeploymentResources {
     INSTANCE;
 
     private static final String FEES = "fees";
-    private static final Map<String, String> FILES = Map.of(FEES, "deployment/fees.json");
+    private static final Map<String, String> FILES = registerFiles();
+    private static Map<String, String> registerFiles() {
+        var result = new LinkedHashMap<String,String>();
+        result.put(FEES, "deployment/fees.json");
+        // Opt-in GameTest profile. Use a separate world for the entire lifetime of this registry.
+        if (Boolean.getBoolean("deployment.fixture.measure")) {
+            for (int i = 0; i < 13; i++) result.put("index_" + i, "deployment/index_" + i + ".txt");
+        }
+        return Map.copyOf(result);
+    }
     private static final Map<String, ResourceLocation> BLOCKS = Map.of(
             "device", ResourceLocation.parse("minecraft:gold_block"),
             "barrel", ResourceLocation.parse("minecraft:barrel"),
@@ -52,6 +61,14 @@ enum PracticeResources implements DeploymentResources {
         }
         // Always report both complete native layouts, even for a no-op or a missing legacy fee file.
         // Only the host can verify ownership and decide whether an explicitly repaired cell is vacant.
+        if (FILES.size() > 1 && changes.containsKey(FEES)
+                && (fees.containsKey("benchmark") || updated.containsKey("benchmark"))) {
+            for (int i = 0; i < 13; i++) {
+                String key = "index_" + i;
+                var value = changes.get(FEES).map(s -> key + " " + s.length());
+                if (!value.equals(previous.get(key))) changes.put(key, value);
+            }
+        }
         return new Plan(changes, List.copyOf(before.values()), List.copyOf(after.values()));
     }
 

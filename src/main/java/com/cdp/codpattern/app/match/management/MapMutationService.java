@@ -22,9 +22,16 @@ public final class MapMutationService {
     }
 
     public static boolean supportsRename(MinecraftServer server, RoomId room) {
-        return room != null && !com.cdp.codpattern.app.match.deployment.DeploymentGateway.hasAssets(server,room)
-                && ModeMapPersistenceRegistry.find(room.gameType())
-                .filter(ModeMapMutationProvider.class::isInstance).isPresent();
+        return room != null && mutationSupport(server,room) == Support.AVAILABLE;
+    }
+
+    enum Support { AVAILABLE, ASSETS, UNSUPPORTED }
+
+    /** Shared for the two buttons of one summary only. Always re-evaluate on a mutation request. */
+    static Support mutationSupport(MinecraftServer server, RoomId room) {
+        if (com.cdp.codpattern.app.match.deployment.DeploymentGateway.hasAssets(server,room)) return Support.ASSETS;
+        return ModeMapPersistenceRegistry.find(room.gameType()).filter(ModeMapMutationProvider.class::isInstance)
+                .isPresent() ? Support.AVAILABLE : Support.UNSUPPORTED;
     }
 
     public static boolean supportsDelete(MinecraftServer server, RoomId room) {

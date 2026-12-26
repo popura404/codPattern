@@ -302,12 +302,11 @@ public final class MapManagementService {
                 : handle.summaryPort().isRunning() ? "running" : occupied ? "occupied" : "idle";
         String reason = editBlockedReason(server, id, status, progress.offlinePending() > 0);
         boolean available = reason.isEmpty();
-        boolean canRename = available && MapMutationService.supportsRename(server, id);
-        boolean canDelete = available && MapMutationService.supportsDelete(server, id)
-                || MapDeletionCoordinator.get(server).canSubmit(id, map);
-        if (available && !canRename && !canDelete) reason =
-                com.cdp.codpattern.app.match.deployment.DeploymentGateway.hasAssets(server,id)
-                        ? "managed_assets" : "mutation_unsupported";
+        var support = available ? MapMutationService.mutationSupport(server,id) : null;
+        boolean canRename = support == MapMutationService.Support.AVAILABLE;
+        boolean canDelete = available ? canRename : MapDeletionCoordinator.get(server).canSubmit(id, map);
+        if (available && !canRename) reason = support == MapMutationService.Support.ASSETS
+                ? "managed_assets" : "mutation_unsupported";
         return new MapSummary(id, GameModeRegistry.getOrDefault(id.gameType()).displayNameKey(), status,
                 canRename, canDelete, reason);
     }
@@ -373,18 +372,15 @@ public final class MapManagementService {
             StorageFiles.checkPath(root);
             if (!Files.isRegularFile(root.resolve("map.json"))) return "unpersisted";
             List<Path> files = new ArrayList<>();
-            try (var tree = Files.walk(root)) {
-                var iterator = tree.iterator();
-                int entries = 0;
-                while (iterator.hasNext()) {
-                    Path candidate = iterator.next();
-                    if (++entries > 512) throw new IllegalStateException("Map has too many entries to inspect");
-                    if (!Files.isRegularFile(candidate)) continue;
-                    files.add(candidate);
-                    if (files.size() > MAX_REVISION_FILES) {
-                        throw new IllegalStateException("Map has too many files to inspect");
-                    }
-                }
+            // Reuse attributes from the walk, but still recheck every path at open time.
+            int[] entries = {0};
+            try (var tree = Files.find(root, Integer.MAX_VALUE, (path, attributes) -> {
+                if (++entries[0] > 512) throw new IllegalStateException("Map has too many entries to inspect");
+                if (attributes.isSymbolicLink()) throw new IllegalStateException("Unsafe map entry " + path);
+                return attributes.isRegularFile();
+            })) {
+                tree.limit(MAX_REVISION_FILES + 1L).forEach(files::add);
+                if (files.size() > MAX_REVISION_FILES) throw new IllegalStateException("Map has too many files to inspect");
             }
             files.sort(Comparator.naturalOrder());
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -400,13 +396,22 @@ public final class MapManagementService {
                         com.cdp.codpattern.app.match.editor.ModeMapEditorSchemas.MATCH_END_TELEPORT)).ifPresent(point ->
                         digest.update(point.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             }
-            long totalBytes = 0L;
+            // The revision format stays path || raw SHA-256. Count bytes actually read,
+            // including a file that grows after enumeration. Never cache across transactions.
+            MessageDigest content = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[8192];
+            long remaining = MAX_REVISION_BYTES;
             for (Path file : files) {
                 StorageFiles.checkPath(file);
-                totalBytes = Math.addExact(totalBytes, Files.size(file));
-                if (totalBytes > MAX_REVISION_BYTES) throw new IllegalStateException("Map files are too large");
+                try (var stream = Files.newInputStream(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    int length;
+                    while ((length = stream.read(buffer)) >= 0) {
+                        if ((remaining -= length) < 0) throw new IllegalStateException("Map files are too large");
+                        content.update(buffer,0,length);
+                    }
+                }
                 digest.update(root.relativize(file).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                digest.update(HexFormat.of().parseHex(StorageFiles.digest(file)));
+                digest.update(content.digest());
             }
             return HexFormat.of().formatHex(digest.digest());
         } catch (IOException | NoSuchAlgorithmException failure) {

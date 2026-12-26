@@ -49,8 +49,115 @@ public final class DeploymentTransactionJournalGameTests {
             if (resources.isEmpty() || !resources.get().files().containsKey("fees")
                     || !resources.get().blocks().containsKey("device")) continue;
             exerciseResources(h, provider);
+            if (Boolean.getBoolean("deployment.fixture.measure")) {
+                measureCombined(h, provider);
+                return;
+            }
         }
         h.succeed();
+    }
+
+    /** Opt-in profile, always using a disposable world. Each callback executes only one transaction. */
+    private static void measureCombined(GameTestHelper h, DeploymentProvider provider) {
+        var level = h.getLevel();
+        h.assertTrue(level.getServer() instanceof net.minecraft.gametest.framework.GameTestServer,
+                "Dedicated GameTest world required");
+        var origin = DeploymentBlockGameTests.findAirVolume(h);
+        var first = origin.offset(-1,-1,-1);
+        var second = origin.offset(4,16,4);
+        var player = admin(h);
+        var server = player.server;
+        var storage = ServerMapStorage.get(server);
+        var mode = provider.descriptor().mode();
+        var room = RoomId.of(mode, "bulk-" + UUID.randomUUID().toString().substring(0,8));
+        var registration = storage.migration().registration(mode);
+        var codec = (ModeMapMutationProvider) ModeMapPersistenceRegistry.find(mode).orElseThrow();
+        var root = storage.paths().map(registration.directory(), room.mapName());
+        var definition = root.resolve("map.json");
+        var core = FPSMCore.getInstance();
+        var created = MapCreationService.instance().createMap(player,mode,room.mapName(),first,second);
+        h.assertTrue(created.success(), "bulk creation failed");
+        int tick = 0;
+        for (int cells : List.of(1,64,256)) for (int i=0; i<12; i++) {
+            final int iteration = i;
+            h.runAfterDelay(++tick, () -> {
+                boolean add = iteration % 2 == 0;
+                try {
+                    var map = core.getMapByTypeWithName(mode,room.mapName()).orElseThrow();
+                    var elements = new ArrayList<DeploymentData.Element>();
+                    if (add) {
+                        elements.add(new DeploymentData.Element("sec","sector","global",
+                                Map.of("first",first,"second",second),0,0,Map.of("name",List.of("Zone"))));
+                        for (int k=0;k<cells;k++) {
+                            var pos = origin.offset(k % 4,k / 16,(k / 4) % 4);
+                            elements.add(new DeploymentData.Element(k==0 ? "benchmark" : "obj-"+k,"device","global",
+                                    Map.of("pos",pos),0,0,Map.of("sector",List.of("sec"),"price",List.of("25"),
+                                    "material",List.of("gold"))));
+                        }
+                    }
+                    var t = new long[11];
+                    int[] writes = {0};
+                    t[0] = System.nanoTime();
+                    var view = DeploymentGateway.capture(DeploymentSessionService.find(player),room);
+                    var original = Files.readString(definition);
+                    var source = new DeploymentWriter.Base(room,view.revision(),view.dimension(),
+                            registration.readDefinition(original),codec.captureDefinition(map),view.elements());
+                    t[1] = System.nanoTime();
+                    var candidate = new DeploymentWriter.Candidate(first,second,List.copyOf(elements),
+                            Set.of("sector","device"),Set.of());
+                    var prepared = provider.writer().orElseThrow().prepare(source,candidate);
+                    var problems = provider.validator().orElseThrow().validate(prepared,candidate,
+                            com.cdp.codpattern.app.match.deployment.api.DeploymentValidator.Purpose.SAVE);
+                    h.assertTrue(problems.isEmpty(),"bulk validation " + problems);
+                    var publication = new DeploymentPublication(definition,registration,original,
+                            prepared.persisted().toString(),prepared.persisted(),prepared.runtime());
+                    t[2] = System.nanoTime();
+                    var plan = DeploymentResourcesPlan.prepare(provider,level,source,candidate,root);
+                    h.assertTrue(plan.blocks().size()==cells && plan.after().size()==15,"incomplete plan");
+                    t[3] = System.nanoTime();
+                    try (var guard = storage.beginManagement(mode)) {
+                        var result = DeploymentTransactionJournal.commit(storage,guard,player,UUID.randomUUID(),
+                                "f".repeat(64),view,publication,new DeploymentReplacement(map,codec,publication),
+                                stage -> {
+                                    if (stage==Stage.BEFORE_WRITE) t[5] = System.nanoTime();
+                                    if (stage==Stage.TRANSFERRED) t[8] = System.nanoTime();
+                                },plan,boundary -> {
+                                    switch (boundary) {
+                                        case BEFORE_PREPARE -> t[4] = System.nanoTime();
+                                        case AFTER_FILE -> writes[0]++;
+                                        case BEFORE_WORLD -> t[6] = System.nanoTime();
+                                        case AFTER_WORLD -> t[7] = System.nanoTime();
+                                        case BEFORE_DECISION -> t[9] = System.nanoTime();
+                                    }
+                                });
+                        h.assertTrue(result.success(),"bulk publication " + result);
+                    }
+                    t[10] = System.nanoTime();
+                    h.assertTrue(writes[0]==16 && !storage.blocked(mode),"expected one publication per file");
+                    for (var id : plan.after().keySet()) {
+                        var file = root.resolve(plan.paths().get(id));
+                        h.assertTrue(add ? Files.readString(file).equals(plan.after().get(id).orElseThrow())
+                                : Files.notExists(file),"after image " + id);
+                    }
+                    var out = new StringBuilder("P05 combined files=16 cells=").append(cells)
+                            .append(" round=").append(iteration).append(" add=").append(add);
+                    var labels = List.of("read","encode","resources","status","journal","files","world",
+                            "transfer","verify","decision");
+                    for (int j=1;j<t.length;j++) out.append(' ').append(labels.get(j-1)).append("Us=")
+                            .append((t[j]-t[j-1])/1000);
+                    System.out.println(out.append(" totalUs=").append((t[10]-t[0])/1000));
+                    if (iteration==11 && cells==256) {
+                        var current = core.getMapByTypeWithName(mode,room.mapName()).orElseThrow();
+                        core.unregisterMap(current);
+                        codec.retire(current);
+                        DeploymentSessionService.logout(new PlayerEvent.PlayerLoggedOutEvent(player));
+                        h.succeed();
+                    }
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        }
     }
 
     private static void exerciseResources(GameTestHelper h, DeploymentProvider provider) throws IOException {

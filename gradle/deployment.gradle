@@ -17,6 +17,9 @@ def fixtureJar = tasks.register('deploymentFixtureJar', Jar) {
 if (providers.gradleProperty('withDeploymentFixture').getOrElse('false').toBoolean()) {
     tasks.matching { it.name in ['runGameTestServer','runClient','runServer'] }.configureEach { run ->
         dependsOn fixtureJar
+        if (run.name == 'runGameTestServer' && project.hasProperty('measureDeploymentFixtures')) {
+            systemProperty 'deployment.fixture.measure', 'true'
+        }
         doFirst {
             // ForgeGradle sets the JavaExec working directory inside its own action.
             def property = run.name == 'runGameTestServer' ? 'gameTestRunDir' : 'deploymentRunDir'

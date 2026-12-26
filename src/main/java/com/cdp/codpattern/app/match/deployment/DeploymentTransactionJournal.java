@@ -18,7 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 
 import java.io.IOException;
-import java.nio.channels.FileChannel;
+
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -136,12 +136,17 @@ public final class DeploymentTransactionJournal {
 
     /** Stage outside map directories. Recheck identity immediately before the atomic rename. */
     private static void write(ServerMapStorage storage, Path target, String text, String before) throws IOException {
+        write(storage,target,text,before,null);
+    }
+
+    private static void write(ServerMapStorage storage, Path target, String text, String before, Path staged) throws IOException {
         StorageFiles.checkPath(root(storage));
-        Files.createDirectories(root(storage));
-        Path temp = Files.createTempFile(root(storage), ".stage-", ".tmp");
+        if (staged == null) Files.createDirectories(root(storage));
+        Path temp = staged == null ? Files.createTempFile(root(storage), ".stage-", ".tmp") : staged;
         try {
-            Files.writeString(temp, text, StandardOpenOption.WRITE, NOFOLLOW_LINKS);
-            try (var channel = FileChannel.open(temp, StandardOpenOption.WRITE, NOFOLLOW_LINKS)) { channel.force(true); }
+            if (staged == null) DeploymentStaging.force(temp,text);
+            else if (!temp.getParent().equals(root(storage)) || !Files.isRegularFile(temp,NOFOLLOW_LINKS)
+                    || !sha(text).equals(StorageFiles.digest(temp))) throw new IOException("Staged data changed");
             StorageFiles.checkPath(target);
             if (before == null) {
                 if (!Files.notExists(target, NOFOLLOW_LINKS)) throw new FileAlreadyExistsException(target.toString());
@@ -159,7 +164,7 @@ public final class DeploymentTransactionJournal {
                 Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             }
             if (!sha(text).equals(StorageFiles.digest(target))) throw new IOException("Write verification failed " + target);
-        } finally { Files.deleteIfExists(temp); }
+        } finally { if (staged == null) Files.deleteIfExists(temp); }
     }
 
     private static void checkKey(ServerMapStorage storage, Path file, Key k, String suffix) throws IOException {
@@ -376,12 +381,17 @@ public final class DeploymentTransactionJournal {
 
     private static void transition(Path target, ServerMapStorage storage, Image from, Image to, boolean recovery)
             throws IOException {
+        transition(target,storage,from,to,recovery,null);
+    }
+
+    private static void transition(Path target, ServerMapStorage storage, Image from, Image to, boolean recovery,
+                                   Path staged) throws IOException {
         if (recovery && matches(target, to)) return;
         if (!matches(target, from)) throw new IOException("Preserving unrelated change " + target);
         if (from.equals(to)) return;
         if (to.present) {
             Files.createDirectories(target.getParent());
-            write(storage, target, to.text, from.present ? from.hash : null);
+            write(storage, target, to.text, from.present ? from.hash : null, staged);
         } else {
             try (var ignored = Files.newByteChannel(target, StandardOpenOption.WRITE, NOFOLLOW_LINKS)) { }
             if (!matches(target, from)) throw new IOException("Changed before removal " + target);
@@ -391,12 +401,16 @@ public final class DeploymentTransactionJournal {
     }
 
     private void publish(MinecraftServer server, List<Path> targets, Fault fault) throws IOException {
-        verifyFiles(targets, false);
-        for (int i = 0; i < targets.size(); i++) {
-            var file = intent.files.get(i);
-            fault.at(Boundary.BEFORE_FILE);
-            transition(targets.get(i), storage, file.before, file.after, false);
-            fault.at(Boundary.AFTER_FILE);
+        try (var staging = new DeploymentStaging(root(storage), targets.size())) {
+            if (targets.size() >= 3) staging.prepare(intent.files.stream()
+                    .map(f -> f.after.present && !f.before.equals(f.after) ? f.after.text : null).toList());
+            verifyFiles(targets, false);
+            for (int i = 0; i < targets.size(); i++) {
+                var file = intent.files.get(i);
+                fault.at(Boundary.BEFORE_FILE);
+                transition(targets.get(i), storage, file.before, file.after, false, staging.get(i));
+                fault.at(Boundary.AFTER_FILE);
+            }
         }
         if (!intent.blocks().isEmpty()) {
             fault.at(Boundary.BEFORE_WORLD);
