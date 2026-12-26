@@ -16,6 +16,7 @@ public class ModeRoomUiState {
     }
 
     private long pendingConfirmDeadlineMs = 0L;
+    private long pendingConfirmDurationMs;
     private ConfirmAction pendingConfirmAction = ConfirmAction.NONE;
     private String pendingConfirmTargetRoom = null;
     private long pendingActionDeadlineMs = 0L;
@@ -76,6 +77,7 @@ public class ModeRoomUiState {
 
     public void clearConfirm() {
         pendingConfirmDeadlineMs = 0L;
+        pendingConfirmDurationMs = 0L;
         pendingConfirmAction = ConfirmAction.NONE;
         pendingConfirmTargetRoom = null;
     }
@@ -111,6 +113,12 @@ public class ModeRoomUiState {
             return 0;
         }
         return (int) Math.ceil(remainMs / 1000.0);
+    }
+
+    /** No countdown during server preflight. Only the controller tick can consume the deadline. */
+    public float confirmProgress(long nowMs) {
+        if (pendingConfirmAction == ConfirmAction.NONE || pendingConfirmDurationMs == 0L) return -1f;
+        return Math.max(0f, Math.min(1f, (pendingConfirmDeadlineMs - nowMs) / (float) pendingConfirmDurationMs));
     }
 
     public void showNotice(String message, int color, long durationMs, long nowMs) {
@@ -154,6 +162,7 @@ public class ModeRoomUiState {
     private void startConfirm(ConfirmAction action, String targetRoom, long nowMs, long windowMs) {
         pendingConfirmAction = action == null ? ConfirmAction.NONE : action;
         pendingConfirmTargetRoom = targetRoom;
-        pendingConfirmDeadlineMs = nowMs + Math.max(0L, windowMs);
+        pendingConfirmDurationMs = Math.max(0L, windowMs);
+        pendingConfirmDeadlineMs = nowMs + pendingConfirmDurationMs;
     }
 }

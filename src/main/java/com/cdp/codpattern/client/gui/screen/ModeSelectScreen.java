@@ -1,14 +1,15 @@
 package com.cdp.codpattern.client.gui.screen;
 
 import com.cdp.codpattern.app.match.GameModeRegistry;
+import com.cdp.codpattern.app.match.model.ClientModePresentationRegistry;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.ClientMatchState;
-import com.cdp.codpattern.client.gui.BackNavigation;
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.screen.match.LobbyBackButton;
 import com.cdp.codpattern.client.gui.screen.match.LobbyCanvas;
+import com.cdp.codpattern.client.gui.screen.match.LobbySounds;
 import com.cdp.codpattern.client.gui.screen.match.ModeLobbyCaption;
 import com.cdp.codpattern.client.gui.screen.match.ModePreviewPanel;
 import com.cdp.codpattern.client.gui.screen.match.ModeSelectButton;
@@ -46,9 +47,12 @@ public class ModeSelectScreen extends Screen {
     private int firstVisible, visibleCount;
     private int previewIndex, previousIndex = -1;
     private long transitionStart;
+    private long captionStart;
+    private boolean previewHasPhoto;
     private boolean checkInitialHover;
     private String lastRoomContext;
     private ModeSelectButton pointedRow, pressedRow;
+    private LobbyBackButton backButton;
     private long openRoomAt;
 
     public ModeSelectScreen(Screen previousScreen) {
@@ -77,7 +81,7 @@ public class ModeSelectScreen extends Screen {
         menuWidth = Math.round(baseMenuWidth * 0.8f);
         listY = headerY + Math.round(font.lineHeight * ModeSelectButton.LABEL_SCALE) + CONTENT_GAP;
 
-        ScreenRectangle backBounds = BackNavigation.bounds(canvasWidth, canvasHeight);
+        ScreenRectangle backBounds = LobbyBackButton.bounds(canvasWidth, canvasHeight);
         captionRight = canvasWidth - pageInset;
         captionBottom = Math.round(canvasHeight * (compact ? 0.88f : 0.93f));
         if (compact) {
@@ -108,7 +112,10 @@ public class ModeSelectScreen extends Screen {
         previewIndex = Mth.clamp(previewIndex, 0, Math.max(0, rows.size() - 1));
         previousIndex = -1;
         moveWindowToPreview(previewIndex);
-        addRenderableWidget(new LobbyBackButton(backBounds, button -> onClose()));
+        backButton = addRenderableWidget(new LobbyBackButton(backBounds, button -> onClose()));
+        if (!rows.isEmpty()) {
+            startCaption(Util.getMillis());
+        }
         if (!rows.isEmpty() && minecraft.getLastInputType().isKeyboard()) {
             setFocused(rows.get(previewIndex));
         }
@@ -183,12 +190,16 @@ public class ModeSelectScreen extends Screen {
             row.setEngaged(row.visible && row == engaged);
         }
 
+        long now = Util.getMillis();
         ModePreviewPanel.renderFullscreenBase(graphics, width, height, 1.0f);
         if (!rows.isEmpty()) {
-            float progress = transitionProgress();
+            float t = transitionProgress(now);
+            float progress = t * t * (3f - 2f * t);
             if (progress < 1.0f) {
+                // The incoming photo already attenuates the outgoing one. Only fade out to the
+                // shared base when the next mode has no photo of its own.
                 ModePreviewPanel.renderFullscreenModeLayer(graphics, width, height,
-                        rows.get(previousIndex).descriptor(), 1.0f - progress);
+                        rows.get(previousIndex).descriptor(), previewHasPhoto ? 1.0f : 1.0f - progress);
             } else {
                 previousIndex = -1;
             }
@@ -203,7 +214,7 @@ public class ModeSelectScreen extends Screen {
             graphics.drawCenteredString(font, Component.translatable("screen.codpattern.mode_select.empty"),
                     canvasWidth / 2, (canvasHeight - font.lineHeight) / 2, CodTheme.TEXT_PRIMARY);
         } else {
-            captions.get(previewIndex).draw(graphics, captionRight, captionBottom);
+            captions.get(previewIndex).drawEntering(graphics, captionRight, captionBottom, now - captionStart);
         }
         if (rows.size() > visibleCount) {
             renderScrollbar(graphics);
@@ -299,7 +310,11 @@ public class ModeSelectScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
-        if (pressedRow != null && key != GLFW.GLFW_KEY_ESCAPE) {
+        if (key == GLFW.GLFW_KEY_ESCAPE) {
+            LobbySounds.back();
+            return super.keyPressed(key, scanCode, modifiers);
+        }
+        if (pressedRow != null) {
             return true;
         }
         if (!rows.isEmpty() && (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN)) {
@@ -330,7 +345,7 @@ public class ModeSelectScreen extends Screen {
 
     private void changePreview(int index) {
         long now = Util.getMillis();
-        float progress = transitionProgress();
+        float progress = transitionProgress(now);
         int from = previewIndex;
         if (index == previousIndex) {
             // Reversing the same pair should continue from the current blend.
@@ -343,11 +358,20 @@ public class ModeSelectScreen extends Screen {
         }
         previousIndex = from;
         previewIndex = index;
+        startCaption(now);
     }
 
-    private float transitionProgress() {
+    private void startCaption(long now) {
+        captionStart = now;
+        String gameType = rows.get(previewIndex).descriptor().gameType();
+        backButton.setAccentColor(ModePreviewPanel.accentColor(gameType));
+        previewHasPhoto = ClientModePresentationRegistry.find(gameType)
+                .filter(presentation -> presentation.previewTexture() != null).isPresent();
+    }
+
+    private float transitionProgress(long now) {
         return previousIndex < 0 ? 1.0f
-                : Mth.clamp((Util.getMillis() - transitionStart) / (float) CROSS_FADE_MS, 0.0f, 1.0f);
+                : Mth.clamp((now - transitionStart) / (float) CROSS_FADE_MS, 0.0f, 1.0f);
     }
 
     @Override

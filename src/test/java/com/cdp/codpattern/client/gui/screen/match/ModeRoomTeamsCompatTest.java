@@ -17,12 +17,37 @@ import java.util.UUID;
 
 public final class ModeRoomTeamsCompatTest {
     public static void main(String[] args) {
+        RoomActionMotionTest.run();
+        confirmationFeedback();
         teamPages();
         registeredScores();
         freeForAll();
         roomListUpdates();
         restoreMembership();
         liveRevisions();
+    }
+
+    private static void confirmationFeedback() {
+        var ui = new ModeRoomUiState();
+        var actions = new ModeRoomActionController(frontlineLobby(), ui, () -> {});
+        require(ui.confirmProgress(0) < 0 && !actions.cancelConfirmation(), "no countdown during preflight");
+        ui.startSwitchConfirm("frontline|b", 1000, 3000);
+        require(ui.confirmProgress(900) == 1f && ui.confirmProgress(2500) == .5f
+                && ui.confirmProgress(4000) == 0f, "use the authoritative confirmation window");
+        require(ui.consumeExpiredConfirm(4000) == ModeRoomUiState.ConfirmAction.SWITCH_ROOM
+                && ui.confirmProgress(4001) < 0, "painting progress must not consume the action");
+        long now = System.currentTimeMillis();
+        ui.startLeaveConfirm(now, 3000);
+        require(actions.cancelConfirmation() && !actions.cancelConfirmation()
+                && ui.consumeExpiredConfirm(now + 3000) == ModeRoomUiState.ConfirmAction.NONE,
+                "back cancels leave exactly once");
+        ui.startSwitchConfirm("frontline|c", now, 3000);
+        require(actions.cancelConfirmation() && ui.confirmTargetRoom() == null && ui.confirmProgress(now) < 0,
+                "back cancels a pending switch and clears its progress");
+        ui.startLeaveConfirm(10, 2000);
+        require(ui.confirmProgress(1010) == .5f, "leave progress uses its own duration");
+        ui.reset();
+        require(ui.confirmProgress(1010) < 0, "leaving the lobby clears feedback");
     }
 
     private static void liveRevisions() {

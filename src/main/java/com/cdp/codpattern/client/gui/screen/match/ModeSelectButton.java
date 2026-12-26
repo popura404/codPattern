@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.mojang.math.Axis;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -11,11 +12,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
+import org.joml.Quaternionf;
 
 public class ModeSelectButton extends LobbyButton {
-    private static final String PREVIEW_ARROW = "›";
+    private static final int ARROW_WIDTH = 5;
+    private static final Quaternionf ARROW_ROTATION = Axis.ZP.rotationDegrees(45);
     private static final Component IN_ROOM = Component.translatable("screen.codpattern.mode_select.in_room");
-    public static final int PRESS_DURATION_MS = 75;
+    public static final int PRESS_DURATION_MS = 85;
     public static final float LABEL_SCALE = 1.5f;
 
     private final ModeDescriptor descriptor;
@@ -83,39 +86,50 @@ public class ModeSelectButton extends LobbyButton {
             int tint = joined ? 0 : 0xFFFFFF;
             graphics.fill(bounds.left(), bounds.top(), bounds.right(), bounds.bottom(), Math.round(32f * press) << 24 | tint);
         }
-        drawLabels(graphics, bounds, motion.highlight());
+        drawLabels(graphics, bounds, motion.highlight(), press);
         graphics.pose().popPose();
     }
 
-    private void drawLabels(GuiGraphics graphics, ScreenRectangle bounds, float highlight) {
+    private void drawLabels(GuiGraphics graphics, ScreenRectangle bounds, float highlight, float press) {
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
         boolean keyboard = isFocused() && minecraft.getLastInputType().isKeyboard();
-        int padding = bounds.width() < 125 ? 5 : 10;
-        int arrowX = bounds.right() - padding - font.width(PREVIEW_ARROW);
-        float labelX = bounds.left() + padding + 2f * highlight;
-        int available = Math.max(0, arrowX - bounds.left() - padding - 6);
+        int padding = bounds.width() < 125 ? 5 : 11;
+        int arrowX = bounds.right() - padding - 2 * ARROW_WIDTH;
+        float labelX = bounds.left() + padding + 3f * highlight + 1.5f * press;
+        int available = Math.max(0, arrowX - bounds.left() - padding - 9);
         float scale = Mth.clamp((float) available / Math.max(1, font.width(getMessage())), 1f, LABEL_SCALE);
         float titleHeight = font.lineHeight * scale;
         float labelY = bounds.top() + (bounds.height() - titleHeight - (joined ? font.lineHeight + 2 : 0)) / 2f;
-        int ink = joined ? 0xFF111414 : FastColor.ARGB32.lerp(highlight, 0xFFE0E6E3, 0xFFFFFFFF);
+        int ink = joined ? 0xFF071E1B : FastColor.ARGB32.lerp(highlight, 0xFFE4EBEA, 0xFFFFFFFF);
         GuiTextHelper.drawScaledString(graphics, font, GuiTextHelper.ellipsizeFormatted(font, getMessage(), (int) (available / scale)),
                 labelX, labelY, scale, ink, !joined);
         if (joined) {
             graphics.drawString(font, GuiTextHelper.ellipsizeFormatted(font, IN_ROOM, available),
-                    bounds.left() + padding, Math.round(labelY + titleHeight) + 2, 0xFF25302D, false);
+                    Math.round(labelX), Math.round(labelY + titleHeight) + 2, 0xFF173B32, false);
         }
         int alpha = keyboard ? 255 : Math.round(255 * highlight);
-        if (alpha >= 4) { // Minecraft's font treats alpha values below four as opaque.
-            int arrowY = bounds.top() + (bounds.height() - font.lineHeight) / 2;
-            int color = joined ? 0xFF111414 : accentColor;
+        if (alpha > 0) {
+            int arrowY = bounds.top() + bounds.height() / 2;
+            int color = joined ? 0xFF173D33 : accentColor;
+            arrowX += Math.round(2 * press - 3 * (1 - highlight));
             if (keyboard) {
-                graphics.fill(arrowX - 2, arrowY - 1, arrowX + font.width(PREVIEW_ARROW) + 2,
-                        arrowY + font.lineHeight + 1, joined ? 0xFF161C1B : 0xFFF4F7F5);
+                graphics.fill(arrowX - 2, arrowY - 6, arrowX + 2 * ARROW_WIDTH + 2,
+                        arrowY + 6, joined ? 0xFF161C1B : 0xFFF4F7F5);
                 color = joined ? 0xFFFFFFFF : 0xFF121717;
             }
-            graphics.drawString(font, PREVIEW_ARROW, arrowX - Math.round(2 * (1 - highlight)), arrowY,
-                    (alpha << 24) | (color & 0xFFFFFF), false);
+            drawChevron(graphics, arrowX, arrowY, (Math.round(alpha * .4f) << 24) | (color & 0xFFFFFF));
+            drawChevron(graphics, arrowX + ARROW_WIDTH, arrowY, (alpha << 24) | (color & 0xFFFFFF));
         }
+    }
+
+    // Font packs give the single-angle glyph very different widths and baselines.
+    private static void drawChevron(GuiGraphics graphics, int x, int y, int color) {
+        graphics.pose().pushPose();
+        graphics.pose().translate(x + ARROW_WIDTH - 1, y, 0);
+        graphics.pose().mulPose(ARROW_ROTATION);
+        graphics.fill(-5, 0, 0, 1, color);
+        graphics.fill(-1, 1, 0, 5, color);
+        graphics.pose().popPose();
     }
 }

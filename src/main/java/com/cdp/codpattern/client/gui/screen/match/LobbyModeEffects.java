@@ -16,12 +16,11 @@ public final class LobbyModeEffects {
     private static final int TILE = 4;
     private static final int RAIL = 3;
     private static final int BREATH_PERIOD_MS = 3200;
-    private static final float HOVER_GRADIENT_SLOPE = (float) Math.tan(Math.toRadians(2));
+    private static final float HOVER_GRADIENT_SLOPE = (float) Math.tan(Math.toRadians(8));
     private static final String[] BRANCHES = {
             "v#", "#ov...v+", "#v#v.v", "#ov#v", "#v#..vv+", "#ov", "v#",
             "#v", "#ov", "v#vv..v+", "#vo.vv", "#ovv..vv+", "#v..v", "v#...+"
     };
-    private static final int[] DARK_LENGTHS = {2, 3, 5, 5, 8, 2, 1, 2, 2, 3, 6, 9, 3, 2};
     private static final Spark[] SPARKS = {
             new Spark(.15f, 4, -3, 920, 1f, .46f),
             new Spark(.71f, 5, 4, 1740, .86f, .41f),
@@ -44,8 +43,8 @@ public final class LobbyModeEffects {
             lastUpdate = nowMs;
             if (engaged) hoveredMillis += elapsed;
             float target = engaged ? 1f : 0f;
-            hover = Mth.approach(hover, target, elapsed / 220f);
-            rail = Mth.approach(rail, target, elapsed / 260f);
+            hover = Mth.approach(hover, target, elapsed / 170f);
+            rail = Mth.approach(rail, target, elapsed / 185f);
             growth = Mth.approach(growth, target, elapsed / (engaged ? 1450f : 1100f));
             glow = Mth.approach(glow, target, elapsed / 320f);
             engaged = nextEngaged;
@@ -53,6 +52,10 @@ public final class LobbyModeEffects {
 
         float highlight() {
             return ease(hover);
+        }
+
+        float railCoverage(boolean joined) {
+            return Mth.lerp(ease(rail), joined ? .70f : .45f, 1f);
         }
     }
 
@@ -67,7 +70,10 @@ public final class LobbyModeEffects {
         int railWidth = Mth.clamp(edgeWidth, 0, bounds.width());
         int edge = joined ? Math.min(railWidth, bounds.width() / 2) : 0;
         drawSurface(graphics, bounds, accent, joined, edge, motion.highlight(), opacity);
-        drawSculk(graphics, bounds, accent, joined, motion.growth, ease(motion.glow), motion.hoveredMillis, opacity);
+        // Preview/focus is independent from membership, including during a pending room switch.
+        if (joined) {
+            drawSculk(graphics, bounds, motion.growth, ease(motion.glow), motion.hoveredMillis, opacity);
+        }
 
         drawRail(graphics, bounds, accent, joined, motion, opacity, railWidth, edge);
     }
@@ -75,7 +81,7 @@ public final class LobbyModeEffects {
     private static void drawRail(GuiGraphics graphics, ScreenRectangle bounds, int accent, boolean joined,
                                  Motion motion, float opacity, int railWidth, int edge) {
         float rail = ease(motion.rail);
-        int railHeight = Math.max(1, Math.round(bounds.height() * .82f * (.52f + .48f * rail)));
+        int railHeight = Math.max(1, Math.round(bounds.height() * motion.railCoverage(joined)));
         int railY = bounds.top() + (bounds.height() - railHeight) / 2;
         int railColor = joined ? FastColor.ARGB32.lerp(.32f, 0xFF101918, accent) : accent;
         graphics.fill(bounds.left() + edge, railY, Math.min(bounds.right(), bounds.left() + edge + railWidth),
@@ -104,20 +110,20 @@ public final class LobbyModeEffects {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);
         graphics.pose().mulPose(Axis.ZN.rotationDegrees(90));
-        graphics.fillGradient(-bounds.height(), 0, 0, bounds.width(), fade(0xED101719, opacity), fade(0xCF11181A, opacity));
+        graphics.fillGradient(-bounds.height(), 0, 0, bounds.width(), fade(0xF2101A1D, opacity), fade(0xDF0D1517, opacity));
         graphics.pose().popPose();
         if (highlight > 0f) drawDarkHover(graphics, bounds, accent, highlight * opacity);
     }
 
     private static void drawDarkHover(GuiGraphics graphics, ScreenRectangle bounds, int accent, float highlight) {
-        // The 92-degree overlay reaches its final translucent color at the 75% stop.
+        // Blend the accent into the common dark surface by the 63% stop.
         float skew = Math.min(bounds.width() / 3f, bounds.height() * HOVER_GRADIENT_SLOPE);
-        float stop = .75f * (bounds.width() + skew);
+        float stop = .63f * (bounds.width() + skew);
         int left = bounds.left(), right = bounds.right();
         int top = bounds.top(), bottom = bounds.bottom();
-        int accentMix = FastColor.ARGB32.lerp(.22f, 0xFF141F20, accent);
+        int accentMix = FastColor.ARGB32.lerp(.27f, 0xFF0C191C, accent);
         int start = (Math.round(255 * highlight) << 24) | (accentMix & 0xFFFFFF);
-        int end = (Math.round(201 * highlight) << 24) | 0x293539;
+        int end = (Math.round(232 * highlight) << 24) | 0x243438;
         int bottomLeft = FastColor.ARGB32.lerp(skew / stop, start, end);
 
         Matrix4f pose = graphics.pose().last().pose();
@@ -132,45 +138,40 @@ public final class LobbyModeEffects {
         vertices.vertex(pose, right, top, 0).color(end).endVertex();
     }
 
-    private static void drawSculk(GuiGraphics graphics, ScreenRectangle bounds, int accent, boolean joined,
+    private static void drawSculk(GuiGraphics graphics, ScreenRectangle bounds,
                                   float growth, float glow, long hoveredMillis, float opacity) {
         float scale = bounds.height() / (float) HEIGHT;
-        float border = joined ? RAIL : 0;
-        float width = bounds.width() / scale - 2 * border;
+        float width = bounds.width() / scale - 2 * RAIL;
         if (width <= 0) return;
 
         PoseStack pose = graphics.pose();
         pose.pushPose();
-        pose.translate(bounds.left() + border * scale, bounds.top(), 0);
+        pose.translate(bounds.left() + RAIL * scale, bounds.top(), 0);
         pose.scale(scale, scale, 1);
         Layer layer = new Layer(graphics.bufferSource().getBuffer(RenderType.gui()), pose.last().pose(), width);
-        drawBranches(layer, accent, joined, growth, opacity);
-        if (glow > 0) drawSparks(layer, accent, joined, glow * opacity, hoveredMillis);
+        drawBranches(layer, growth, opacity);
+        if (glow > 0) drawSparks(layer, glow * opacity, hoveredMillis);
         graphics.flush();
         pose.popPose();
     }
 
-    private static void drawBranches(Layer layer, int accent, boolean joined, float growth, float faceOpacity) {
-        int stone = joined ? 0x355E58 : accent;
-        int vein = joined ? 0x51867E : FastColor.ARGB32.lerp(.22f, accent, 0xFF263D37);
-        int tip = joined ? 0x97BFB7 : FastColor.ARGB32.lerp(.24f, accent, 0xFFF5FFF8);
-        float opacity = (joined ? .24f : .12f) * faceOpacity;
+    private static void drawBranches(Layer layer, float growth, float faceOpacity) {
+        float opacity = .24f * faceOpacity;
         for (int row = 0; row < BRANCHES.length; row++) {
             String pattern = BRANCHES[row];
-            int columns = joined ? pattern.length() : DARK_LENGTHS[row];
             // Middle branches open a little sooner. All rows reach the same mask at either end.
             float lead = (5 - Math.abs(row - 3)) * .045f;
             float reveal = growth + lead * growth * (1 - growth);
             float front = Mth.lerp(reveal, 2.88f, 54f);
-            for (int column = 0; column < columns; column++) {
+            for (int column = 0; column < pattern.length(); column++) {
                 float x = column * TILE;
                 if (x >= front + 15 || x + RAIL >= layer.width) break;
                 char tile = pattern.charAt(column);
-                if (joined && tile == '.') continue;
+                if (tile == '.') continue;
                 int color = switch (tile) {
-                    case 'v' -> vein;
-                    case '+' -> tip;
-                    default -> stone;
+                    case 'v' -> 0x51867E;
+                    case '+' -> 0x97BFB7;
+                    default -> 0x355E58;
                 };
                 float leftAlpha = opacity * Mth.clamp((front + 15 - x) / 30, 0f, 1f);
                 float rightAlpha = opacity * Mth.clamp((front + 15 - x - TILE) / 30, 0f, 1f);
@@ -179,40 +180,29 @@ public final class LobbyModeEffects {
         }
     }
 
-    private static void drawSparks(Layer layer, int accent, boolean joined, float glow, long hoveredMillis) {
-        int color = joined ? 0xECFFF6 : FastColor.ARGB32.lerp(.5f, accent, 0xFFCEFFF4);
-        for (int i = 0; i < SPARKS.length; i++) {
-            Spark spark = SPARKS[i];
-            double period = BREATH_PERIOD_MS * (double) spark.pace * (joined ? 1 : 3.25);
+    private static void drawSparks(Layer layer, float glow, long hoveredMillis) {
+        int color = 0xECFFF6;
+        for (Spark spark : SPARKS) {
+            double period = BREATH_PERIOD_MS * (double) spark.pace;
             double clock = hoveredMillis + spark.phaseMillis;
-            float travel = (float) ((clock % period) / period);
-            if (!joined && i % 2 == 1) clock += BREATH_PERIOD_MS;
             float phase = (float) ((clock % period) / period);
-            float peak = joined ? .42f : .32f;
-            float end = joined ? .80f : .35f;
+            float peak = .42f;
+            float end = .80f;
             if (phase <= .08f || phase >= end) continue;
             float lift = phase <= peak ? ramp(phase, .08f, peak) : 1 - ramp(phase, peak, end);
-            float strength = joined ? lift : darkBreath(phase, lift);
-            float alpha = glow * spark.power * strength;
-            float x = travel * layer.width;
+            float alpha = glow * spark.power * lift;
+            float x = phase * layer.width;
             float y = spark.lane * HEIGHT + spark.rise * lift;
-            float radius = joined ? 2 : 1;
-            float halo = alpha * (joined ? .12f : .055f);
+            float radius = 2;
+            float halo = alpha * .12f;
             layer.quad(x - radius, y - radius, x + spark.size + radius, y + spark.size + radius, color, halo, halo);
             layer.quad(x, y, x + spark.size, y + spark.size, color, alpha, alpha);
         }
     }
 
-    private static float darkBreath(float phase, float lift) {
-        if (phase <= .32f) return .80f * lift;
-        if (phase < .328f) return Mth.lerp(ramp(phase, .32f, .328f), .80f, .15f);
-        if (phase < .3375f) return Mth.lerp(ramp(phase, .328f, .3375f), .15f, .035f);
-        return .035f * (1 - ramp(phase, .3375f, .35f));
-    }
-
     private static float ramp(float phase, float start, float end) {
         float t = (phase - start) / (end - start);
-        return t * t * (3 - 2 * t);
+        return ease(t);
     }
 
     private record Spark(float lane, int size, int rise, int phaseMillis, float pace, float power) {}

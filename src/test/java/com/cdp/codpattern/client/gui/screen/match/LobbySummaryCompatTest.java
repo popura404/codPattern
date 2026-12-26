@@ -5,6 +5,7 @@ import java.util.Map;
 /** Deterministic lobby state checks. The renderer keys its sorted rows by published map identity. */
 public final class LobbySummaryCompatTest {
     public static void main(String[] args) {
+        rowMotion();
         var state = new ModeRoomSessionState((key, room) -> room.gameType.equals("frontline"));
         var lobby = state.lobbySummaryState();
         lobby.beginLoading(100);
@@ -56,6 +57,27 @@ public final class LobbySummaryCompatTest {
         check(state.applyPendingRoomList(72001) && lobby.isEmpty() && lobby.hasLoaded(),
                 "reopening can immediately publish an empty list");
         System.out.println("PASS lobby summary client lifecycle");
+    }
+
+    private static void rowMotion() {
+        var motion = new LobbyModeEffects.Motion();
+        motion.update(true, 1000);
+        check(motion.highlight() == 0f && motion.railCoverage(false) == .45f
+                && motion.railCoverage(true) == .70f, "joining changes the idle rail independently of preview");
+        motion.update(true, 1085);
+        float halfway = motion.highlight();
+        check(halfway == .5f, "row highlight is elapsed-time based");
+        motion.update(false, 1085);
+        check(motion.highlight() == halfway, "reversing the pointer does not jump");
+        motion.update(false, 1125);
+        check(motion.highlight() > 0 && motion.highlight() < halfway, "row eases back after leaving");
+        motion.update(true, 1300);
+        motion.update(true, 1485);
+        check(motion.highlight() == 1f && motion.railCoverage(false) == 1f && motion.railCoverage(true) == 1f,
+                "both room and mode selection finish at full height");
+        motion.update(false, 1485);
+        motion.update(false, 4000);
+        check(motion.highlight() == 0f && motion.railCoverage(false) == .45f, "a long idle frame settles exactly");
     }
 
     private static Map<String, ModeRoomData> rooms(int count) {

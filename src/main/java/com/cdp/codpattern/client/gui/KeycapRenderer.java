@@ -11,7 +11,12 @@ public final class KeycapRenderer {
 
     public static void draw(GuiGraphics graphics, Font font, Component key, int x, int y, int width, int height,
                             float glyphScale, int ink, int border) {
-        graphics.fill(x, y, x + width, y + height, 0xE0202B2D);
+        draw(graphics, font, key, x, y, width, height, glyphScale, ink, border, 0xE0202B2D);
+    }
+
+    public static void draw(GuiGraphics graphics, Font font, Component key, int x, int y, int width, int height,
+                            float glyphScale, int ink, int border, int fill) {
+        graphics.fill(x, y, x + width, y + height, fill);
         graphics.renderOutline(x, y, width, height, border);
         int labelWidth = Mth.ceil(font.width(key) * glyphScale);
         if (labelWidth <= 0) return;

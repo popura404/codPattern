@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -40,7 +41,18 @@ public final class ModeRoomListRenderer {
     private List<String> roomNames = List.of();
     private int rowHeight;
     private int rowStride;
-    private final Map<String, LobbyModeEffects.Motion> rowMotion = new HashMap<>();
+    private static final class RowMotion {
+        final LobbyModeEffects.Motion face = new LobbyModeEffects.Motion();
+        final RoomActionMotion action = new RoomActionMotion();
+    }
+
+    private final Map<String, RowMotion> rowMotion = new HashMap<>();
+    private final RoomListReorder reorder = new RoomListReorder();
+
+    public void pressAction(ActionHitbox hit) {
+        RowMotion row = rowMotion.get(hit.roomName());
+        if (row != null && hit.enabled()) row.action.press(Util.getMillis());
+    }
 
     public enum ActionType {JOIN, LEAVE, SWITCH}
 
@@ -48,6 +60,11 @@ public final class ModeRoomListRenderer {
             int height,
             boolean enabled
     ) {
+        /** A membership packet can arrive between drawing the row and pressing it. */
+        public boolean appliesTo(String currentRoom) {
+            return enabled && type == resolveActionType(currentRoom, roomName, true, false);
+        }
+
         public boolean contains(double mouseX, double mouseY) {
             return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
         }
@@ -72,14 +89,17 @@ public final class ModeRoomListRenderer {
         }
 
         public ActionHitbox actionAt(double mouseX, double mouseY) {
+            String top = roomAt(mouseX, mouseY);
             for (ActionHitbox hitbox : actionHitboxes) {
-                if (hitbox.contains(mouseX, mouseY)) return hitbox;
+                if (hitbox.roomName().equals(top) && hitbox.contains(mouseX, mouseY)) return hitbox;
             }
             return null;
         }
 
         public String roomAt(double mouseX, double mouseY) {
-            for (RoomHitbox hitbox : roomHitboxes) {
+            // The promoted row is painted last and covers the actions below it.
+            for (int i = roomHitboxes.size() - 1; i >= 0; i--) {
+                RoomHitbox hitbox = roomHitboxes.get(i);
                 if (hitbox.contains(mouseX, mouseY)) return hitbox.roomName();
             }
             return null;
@@ -113,8 +133,9 @@ public final class ModeRoomListRenderer {
             String modeFilterGameType, String selectedRoom, String joinedRoom, int scrollOffset,
             Map<String, Long> roomEnteredAtMs, long nowMs,
             int mouseX, int mouseY, boolean hasPendingAction, boolean leavePending,
-            String pendingSwitchTargetRoom, float panelAlphaFactor) {
+            String pendingSwitchTargetRoom, float panelAlphaFactor, float cancelProgress) {
         Font font = mc.font;
+        long frameTime = Util.getMillis();
         int listHeight = listViewportHeight(roomListHeight);
         int bottom = roomListY + listHeight;
         int capacityHeight = GuiTextHelper.referenceLineHeight(font) + 2 * scaled(1);
@@ -125,7 +146,13 @@ public final class ModeRoomListRenderer {
         rowHeight = Math.max(contentRowHeight, Math.max(roomHeaderHeight, scaled(40)));
         rowStride = rowHeight + scaled(GAP);
         Map<String, ModeRoomData> rooms = lobbySummaryState.rooms();
-        if (lastSnapshot != rooms || !Objects.equals(joinedRoom, lastJoinedRoom)) {
+        boolean membershipChanged = !Objects.equals(joinedRoom, lastJoinedRoom);
+        if (lastSnapshot != rooms || membershipChanged) {
+            if (joinedRoom != null && rooms.containsKey(joinedRoom) && lastSnapshot != null
+                    && (membershipChanged || !lastSnapshot.containsKey(joinedRoom))) {
+                reorder.begin(roomNames, joinedRoom, scrollOffset, rowStride, listHeight, frameTime);
+                scrollOffset = 0;
+            }
             roomNames = orderedRoomNames(rooms, joinedRoom);
             lastSnapshot = rooms;
             lastJoinedRoom = joinedRoom;
@@ -151,11 +178,15 @@ public final class ModeRoomListRenderer {
         int titleInset = (rowHeight - contentRowHeight) / 2;
         int buttonInset = titleInset + firstLineHeight + lineGap;
         int metaInset = buttonInset + Math.round((buttonHeight - GuiTextHelper.referenceLabelHeight(font, 1f)) / 2f);
-        for (int index = first; index <= last; index++) {
-            int y = roomListY + index * rowStride - offset;
+        boolean moving = reorder.advance(frameTime, offset);
+        for (int slot = first; slot <= last; slot++) {
+            int index = moving ? (slot == last ? 0 : slot + 1) : slot;
             String key = roomNames.get(index);
+            int targetY = index * rowStride - offset;
+            int y = roomListY + (moving ? reorder.position(key, targetY) : targetY);
             int hitTop = Math.max(y, roomListY);
             int hitBottom = Math.min(y + rowHeight, bottom);
+            if (hitBottom <= hitTop) continue;
             RoomHitbox hit = new RoomHitbox(key, roomListX, hitTop, rowWidth, hitBottom - hitTop);
             roomHits.add(hit);
             ModeRoomData room = rooms.get(key);
@@ -163,8 +194,9 @@ public final class ModeRoomListRenderer {
             boolean selected = key.equals(selectedRoom);
             boolean joined = key.equals(joinedRoom);
             int accent = 0xFF000000 | ModePreviewPanel.accentColor(room.gameType);
-            LobbyModeEffects.Motion motion = rowMotion.computeIfAbsent(key, ignored -> new LobbyModeEffects.Motion());
-            motion.update(hovered || selected, nowMs);
+            RowMotion row = rowMotion.computeIfAbsent(key, ignored -> new RowMotion());
+            LobbyModeEffects.Motion motion = row.face;
+            motion.update(hovered || selected, frameTime);
             ScreenRectangle bounds = new ScreenRectangle(roomListX, y, rowWidth, rowHeight);
             LobbyModeEffects.drawFace(graphics, bounds, accent, joined, motion, panelAlphaFactor, scaled(2));
             float pulse = entryPulse(roomEnteredAtMs, key, nowMs);
@@ -172,9 +204,9 @@ public final class ModeRoomListRenderer {
                 graphics.fill(roomListX, y, bounds.right(), y + scaled(1), fade(accent, panelAlphaFactor * pulse));
             }
 
-            boolean darkInk = joined && usesDarkInk(accent);
+            boolean darkInk = joined && RoomActionMotion.usesDarkInk(accent);
             int ink = darkInk ? DARK_INK : FastColor.ARGB32.lerp(motion.highlight(), 0xFFE0E6E3, 0xFFFFFFFF);
-            int left = roomListX + scaled(PADDING) + Math.round(scaled(2) * motion.highlight());
+            int left = roomListX + scaled(PADDING) + Math.round(scaled(3) * motion.highlight());
             int right = roomListX + rowWidth - scaled(PADDING);
             int titleY = y + titleInset;
             int capacityX = drawCapacity(graphics, font, room, right, titleY, joined ? ink : accent, ink, panelAlphaFactor);
@@ -183,13 +215,14 @@ public final class ModeRoomListRenderer {
 
             int metaY = y + metaInset;
             int metaRight = right;
-            ActionType action = resolveActionType(joinedRoom, key, hovered, selected);
+            boolean switchTarget = key.equals(pendingSwitchTargetRoom);
+            ActionType action = resolveActionType(joinedRoom, key, hovered || switchTarget, selected);
             if (action != null) {
                 boolean confirming = action == ActionType.LEAVE && leavePending
-                        || action == ActionType.SWITCH && key.equals(pendingSwitchTargetRoom);
+                        || action == ActionType.SWITCH && switchTarget;
                 Component label = actionLabel(action, confirming);
                 int buttonWidth = Math.min(Math.max(1, (right - left) / 2),
-                        Math.max(scaled(35), GuiTextHelper.referenceWidth(font, label) + scaled(12)));
+                        Math.max(scaled(37), GuiTextHelper.referenceWidth(font, label) + scaled(12)));
                 int buttonX = right - buttonWidth;
                 int buttonY = y + buttonInset;
                 int buttonHitTop = Math.max(hitTop, buttonY);
@@ -198,10 +231,13 @@ public final class ModeRoomListRenderer {
                     ActionHitbox button = new ActionHitbox(key, action, buttonX, buttonHitTop, buttonWidth,
                             buttonHitBottom - buttonHitTop, !hasPendingAction);
                     actionHits.add(button);
-                    drawAction(graphics, font, buttonX, buttonY, buttonWidth, buttonHeight, label,
-                            button.enabled(), button.contains(mouseX, mouseY), confirming, darkInk, panelAlphaFactor);
+                    row.action.update(frameTime, true, button.enabled() && button.contains(mouseX, mouseY) && !confirming);
+                    drawAction(graphics, font, button, buttonY, buttonHeight, label, row.action, accent,
+                            confirming, cancelProgress, darkInk, panelAlphaFactor);
                 }
                 metaRight = buttonX - scaled(5);
+            } else {
+                row.action.update(frameTime, false, false);
             }
 
             GuiTextHelper.drawReferenceEllipsizedString(graphics, font,
@@ -231,12 +267,6 @@ public final class ModeRoomListRenderer {
         return roomNames.isEmpty() ? 0 : (roomNames.size() - 1) * rowStride + rowHeight;
     }
 
-    private static boolean usesDarkInk(int accent) {
-        // Add-on modes may register a dark accent for the joined card.
-        return 299 * FastColor.ARGB32.red(accent) + 587 * FastColor.ARGB32.green(accent)
-                + 114 * FastColor.ARGB32.blue(accent) >= 128000;
-    }
-
     private static float entryPulse(Map<String, Long> enteredAt, String key, long now) {
         Long start = enteredAt.get(key);
         if (start == null) return 0f;
@@ -257,7 +287,7 @@ public final class ModeRoomListRenderer {
                                     int fillColor, int ink, float alpha) {
         String occupancy = room.playerCount + "/" + room.maxPlayers;
         int textWidth = GuiTextHelper.referenceWidth(font, occupancy);
-        int width = Math.max(scaled(25), textWidth);
+        int width = Math.max(scaled(30), textWidth);
         int left = right - width;
         GuiTextHelper.drawReferenceString(graphics, font, occupancy, right - textWidth, y, fade(ink, alpha), false);
         int meterY = y + GuiTextHelper.referenceLineHeight(font) + scaled(1);
@@ -338,16 +368,35 @@ public final class ModeRoomListRenderer {
         });
     }
 
-    private static void drawAction(GuiGraphics graphics, Font font, int x, int y, int width, int height,
-                                   Component label, boolean enabled, boolean hovered, boolean confirming,
-                                   boolean darkInk, float alpha) {
-        boolean focused = enabled && (hovered || confirming);
-        int surface = focused ? (confirming ? WARNING : TEXT) : darkInk ? 0x24080F0E : 0x50A2B6B8;
-        int ink = focused || darkInk ? DARK_INK : enabled ? TEXT : MUTED;
-        if (!enabled) ink = fade(ink, .65f);
-        graphics.fill(x, y, x + width, y + height, fade(surface, alpha));
-        GuiTextHelper.drawReferenceButtonLabel(graphics, font, label, x, y, width, height,
-                Math.max(1, width - scaled(4)), fade(ink, alpha));
+    private static void drawAction(GuiGraphics graphics, Font font, ActionHitbox button, int y, int height,
+                                   Component label, RoomActionMotion motion, int accent, boolean confirming,
+                                   float cancelProgress, boolean darkInk, float alpha) {
+        boolean leave = button.type() == ActionType.LEAVE;
+        int surface = leave ? 0x29102B24 : FastColor.ARGB32.lerp(.11f, 0xFF132026, accent);
+        boolean bright = RoomActionMotion.usesDarkInk(accent);
+        int ink = leave ? (darkInk ? 0xFF142E26 : TEXT) : (bright ? accent : TEXT);
+        int wash = leave ? 0xFF642C2A : accent;
+        int washInk = leave || !bright ? TEXT : DARK_INK;
+        float amount = motion.fill();
+        if (!button.enabled()) {
+            surface = 0xFF1C2629;
+            ink = 0xFF899495;
+            amount = 0;
+        } else if (confirming) {
+            surface = WARNING;
+            ink = washInk = 0xFF331A08;
+            wash = 0xFFFFE3B1;
+            amount = cancelProgress;
+        }
+        // A stationary hitbox contains the reveal, including fast clicks on the first frame.
+        float reveal = motion.appearance();
+        int offset = Math.round((1f - reveal) * scaled(4));
+        motion.draw(graphics, font, label, button.x() + offset, y, button.width() - offset, height, scaled(4),
+                surface, ink, wash, washInk, amount, alpha * reveal);
+        if (leave && button.enabled() && !confirming) {
+            graphics.renderOutline(button.x() + offset, y, button.width() - offset, height,
+                    fade(darkInk ? 0x45112E25 : 0x50FFFFFF, alpha * reveal));
+        }
     }
 
     public static List<String> orderedRoomNames(Map<String, ModeRoomData> rooms, String joinedRoom) {

@@ -8,11 +8,11 @@ import com.cdp.codpattern.app.match.model.RoomViewContext;
 import com.cdp.codpattern.app.match.model.TeamDescriptor;
 import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.client.extension.StartVotePresentationRule;
-import com.cdp.codpattern.client.gui.BackNavigation;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.refit.ModeRoomActionButton;
 import com.cdp.codpattern.client.gui.screen.match.LobbyBackButton;
 import com.cdp.codpattern.client.gui.screen.match.LobbyCanvas;
+import com.cdp.codpattern.client.gui.screen.match.LobbySounds;
 import com.cdp.codpattern.client.gui.screen.match.ModeLobbyCaption;
 import com.cdp.codpattern.client.gui.screen.match.ModePreviewPanel;
 import com.cdp.codpattern.client.network.ModeRoomClientPackets;
@@ -34,6 +34,7 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FastColor;
 import org.jetbrains.annotations.NotNull;
@@ -51,7 +52,7 @@ public class ModeRoomScreen extends Screen {
     private static final int BASE_ROOM_HEADER_HEIGHT = 38;
     private static final int BACKGROUND_SCRIM = 0x50000000;
     private static final long ENTER_ANIMATION_MS = 180L;
-    private static final long INFO_CONTENT_FADE_MS = 85L;
+    private static final long INFO_CONTENT_FADE_MS = 180L;
 
     private final ModeRoomSessionState roomState;
     private final ModeRoomUiState uiState = new ModeRoomUiState();
@@ -100,7 +101,7 @@ public class ModeRoomScreen extends Screen {
     private Button nextTeams;
     private int teamPage;
     private int teamButtonWidth;
-    private Button readyButton;
+    private ModeRoomActionButton readyButton;
     private Button voteStartButton;
     private Button voteEndButton;
     private ModeRoomActionButton membershipButton;
@@ -133,7 +134,7 @@ public class ModeRoomScreen extends Screen {
         roomListX = Math.max(scaled(6), Math.round(width * 0.035f));
         headerY = Math.max(scaled(4), Math.round(height * 0.035f));
         roomListY = headerY + GuiTextHelper.referenceLineHeight(font, 1.5f) + scaled(7);
-        ScreenRectangle backBounds = BackNavigation.bounds(
+        ScreenRectangle backBounds = LobbyBackButton.bounds(
                 GuiTextHelper.referenceViewportSize(minecraft.getWindow().getWidth()),
                 GuiTextHelper.referenceViewportSize(minecraft.getWindow().getHeight()));
         int contentBottom = LobbyCanvas.toGui(backBounds.top()) - scaled(4);
@@ -157,7 +158,8 @@ public class ModeRoomScreen extends Screen {
         openedAtMs = System.currentTimeMillis();
         subscribeLobby();
         addButtons();
-        addRenderableWidget(new LobbyBackButton(backBounds, btn -> onClose()));
+        LobbyBackButton back = addRenderableWidget(new LobbyBackButton(backBounds, btn -> onClose()));
+        if (backdropMode != null) back.setAccentColor(ModePreviewPanel.accentColor(backdropMode.gameType()));
         if (listFocus.visible && minecraft.getLastInputType().isKeyboard()) {
             setFocused(listFocus);
         }
@@ -186,6 +188,20 @@ public class ModeRoomScreen extends Screen {
 
     private Button listControl(int x, int y, int width, int height, Component label, Button.OnPress press) {
         return addRenderableWidget(new Button(x, y, width, height, label, press, narration -> narration.get()) {
+            @Override
+            public void playDownSound(@NotNull SoundManager manager) {
+                // Mouse clicks use the clipped row hitboxes. This path is keyboard activation only.
+                if (actionController.hasPendingAction()) return;
+                String current = ClientRoomViews.currentRoomKey();
+                if (this == cardLeaveButton || (!compact && current != null && current.equals(displayedRoomKey()))) {
+                    playRoomActionSound(ModeRoomListRenderer.ActionType.LEAVE, current);
+                } else if (compact || current != null) {
+                    LobbySounds.select();
+                } else {
+                    LobbySounds.accept();
+                }
+            }
+
             @Override
             public boolean mouseClicked(double mouseX, double mouseY, int button) {
                 return false; // Only the visible room rows accept pointer input.
@@ -269,12 +285,14 @@ public class ModeRoomScreen extends Screen {
                 localPlayerReady, actionController.allows(ModeCapability.TEAM_SELECTION),
                 actionController.allows(ModeCapability.READY_STATE), startAllowed && presentation.allows(),
                 actionController.allows(ModeCapability.END_VOTE));
+        readyButton.setConfirmed(localPlayerReady);
         readyButton.visible = showCurrentRoomControls && hasReadyState;
         voteStartButton.visible = showCurrentRoomControls && hasStartVote;
         voteEndButton.visible = showCurrentRoomControls && hasEndVote;
         membershipButton.visible = target != null && !viewingJoined && (compact ? detailsOpen : hasJoinedRoom);
         membershipButton.active = membershipButton.visible && !actionController.hasPendingAction();
         boolean cancel = target != null && target.equals(actionController.pendingSwitchTargetRoom());
+        membershipButton.setCancelling(cancel);
         String actionKey = hasJoinedRoom ? "screen.codpattern.room.action.switch" : "screen.codpattern.room.action.join";
         membershipButton.setMessage(Component.translatable(cancel ? "gui.cancel" : actionKey));
         ModeRoomData selected = roomState.rooms().get(target);
@@ -382,6 +400,9 @@ public class ModeRoomScreen extends Screen {
 
         Minecraft mc = Minecraft.getInstance();
         float enterProgress = enterProgress();
+        float cancelProgress = uiState.confirmProgress(System.currentTimeMillis());
+        membershipButton.setCancelProgress(uiState.confirmAction() == ModeRoomUiState.ConfirmAction.SWITCH_ROOM
+                ? cancelProgress : -1f);
         int titleColor = withAlpha(0xFFFFFFFF, Math.max(85, (int) (255.0f * enterProgress)));
 
         int countWidth = GuiTextHelper.referenceWidth(font, roomCount);
@@ -393,7 +414,7 @@ public class ModeRoomScreen extends Screen {
         }
 
         if (listFocus.visible) {
-            renderRoomListPanel(graphics, mc, mouseX, mouseY, enterProgress);
+            renderRoomListPanel(graphics, mc, mouseX, mouseY, enterProgress, cancelProgress);
         }
         refreshInfoContextTransition(false);
         if (!compact || detailsOpen) {
@@ -431,7 +452,8 @@ public class ModeRoomScreen extends Screen {
             Minecraft mc,
             int mouseX,
             int mouseY,
-            float enterProgress) {
+            float enterProgress,
+            float cancelProgress) {
         roomListRenderResult = roomListRenderer.render(
                 graphics,
                 mc,
@@ -452,7 +474,8 @@ public class ModeRoomScreen extends Screen {
                 actionController.hasPendingAction(),
                 actionController.isLeavePending(),
                 actionController.pendingSwitchTargetRoom(),
-                enterProgress);
+                enterProgress,
+                cancelProgress);
         roomListScrollOffset = roomListRenderResult.scrollOffset();
         roomListMaxScrollOffset = roomListRenderResult.maxScrollOffset();
         // The renderer paints the card action. Expose that same clipped rectangle to keyboard navigation.
@@ -509,6 +532,7 @@ public class ModeRoomScreen extends Screen {
             }
             String roomName = roomListRenderResult.roomAt(mouseX, mouseY);
             if (roomName != null) {
+                LobbySounds.select();
                 selectRoom(roomName);
                 if (compact) {
                     openSelectedRoom();
@@ -522,9 +546,12 @@ public class ModeRoomScreen extends Screen {
     }
 
     private void handleRoomActionClick(ModeRoomListRenderer.ActionHitbox actionHitbox) {
-        if (!actionHitbox.enabled()) {
+        if (actionController.hasPendingAction() || !actionHitbox.appliesTo(ClientRoomViews.currentRoomKey())
+                || !roomState.rooms().containsKey(actionHitbox.roomName())) {
             return;
         }
+        roomListRenderer.pressAction(actionHitbox);
+        playRoomActionSound(actionHitbox.type(), actionHitbox.roomName());
         if (actionHitbox.type() != ModeRoomListRenderer.ActionType.LEAVE || compact) {
             selectRoom(actionHitbox.roomName());
         }
@@ -536,6 +563,17 @@ public class ModeRoomScreen extends Screen {
         if (compact && actionHitbox.type() != ModeRoomListRenderer.ActionType.LEAVE) {
             openSelectedRoom();
         }
+    }
+
+    private void playRoomActionSound(ModeRoomListRenderer.ActionType type, String room) {
+        if (type == ModeRoomListRenderer.ActionType.JOIN) {
+            LobbySounds.accept();
+            return;
+        }
+        boolean cancel = type == ModeRoomListRenderer.ActionType.LEAVE
+                ? actionController.isLeavePending() : room.equals(actionController.pendingSwitchTargetRoom());
+        if (cancel) LobbySounds.back();
+        else LobbySounds.select();
     }
 
     private void selectRoom(String roomKey) {
@@ -567,6 +605,7 @@ public class ModeRoomScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (key == GLFW.GLFW_KEY_ESCAPE) LobbySounds.back();
         if (listFocus.visible && (getFocused() == listFocus || getFocused() == null)
                 && (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN)) {
             List<String> names = roomListRenderResult.roomNames();
@@ -713,8 +752,8 @@ public class ModeRoomScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (actionController.cancelConfirmation()) return;
         if (compact && detailsOpen) {
-            actionController.cancelSwitch();
             detailsOpen = false;
             updateButtonStates();
             setFocused(listFocus);
@@ -822,7 +861,7 @@ public class ModeRoomScreen extends Screen {
         }
         long elapsed = System.currentTimeMillis() - infoContentTransitionAtMs;
         float raw = Math.min(1.0f, Math.max(0.0f, elapsed / (float) INFO_CONTENT_FADE_MS));
-        return 0.35f + (raw * 0.65f);
+        return 1f - .5f * (1f - raw) * (1f - raw);
     }
 
     private float enterProgress() {

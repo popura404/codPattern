@@ -7,6 +7,7 @@ import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -172,7 +173,7 @@ final class ModeRoomRosterRenderer {
 
         int nameX = x + pad + marker + referenceScaled(4);
         if (ranked) {
-            int rankWidth = GuiTextHelper.referenceWidth(mc.font, Integer.toString(teams.get(0).players().size()));
+            int rankWidth = columnWidth(mc.font, Integer.toString(teams.get(0).players().size()));
             GuiTextHelper.drawReferenceRightAlignedEllipsizedString(graphics, mc.font, Integer.toString(rank),
                     nameX + rankWidth, textY, rankWidth, tint(0xFFBDC7C9, alpha), false);
             nameX += rankWidth + pad;
@@ -180,13 +181,13 @@ final class ModeRoomRosterRenderer {
         int pingX = x + width - pad - referenceScaled(10);
         int statRight = pingX - referenceScaled(4);
         String kd = player.kills() + "/" + player.deaths();
-        int statWidth = Math.min(GuiTextHelper.referenceWidth(mc.font, kd), Math.max(0, (statRight - nameX) / 2));
+        int statWidth = Math.min(columnWidth(mc.font, kd), Math.max(0, (statRight - nameX) / 2));
         GuiTextHelper.drawReferenceRightAlignedEllipsizedString(graphics, mc.font, kd, statRight, textY, statWidth,
                 tint(0xFFD9DFDF, alpha), false);
         int nameRight = statRight - statWidth - pad;
         if (player.isReady() || player.isInvincible()) {
             String status = player.isReady() && player.isInvincible() ? "§aR §eINV" : player.isReady() ? "§aR" : "§eINV";
-            int statusWidth = Math.min(Math.max(0, nameRight - nameX), GuiTextHelper.referenceWidth(mc.font, status));
+            int statusWidth = Math.min(Math.max(0, nameRight - nameX), columnWidth(mc.font, status));
             GuiTextHelper.drawReferenceRightAlignedEllipsizedString(graphics, mc.font, status, nameRight, textY,
                     statusWidth, tint(0xFFFFFFFF, alpha), false);
             nameRight -= statusWidth + pad;
@@ -200,6 +201,12 @@ final class ModeRoomRosterRenderer {
         graphics.blit(GUI_ICONS, pingX, y + (rowHeight - pingHeight) / 2, referenceScaled(10), pingHeight,
                 0f, 176f + ModeRoomTextFormatter.pingBucket(player.pingMs()) * 8, 10, 8, 256, 256);
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+    }
+
+    // The ellipsis helper rounds back down to font pixels. Reserve the entire last
+    // pixel at fractional scales, otherwise even the one-letter ready flag can be clipped.
+    private static int columnWidth(Font font, String text) {
+        return (int) Math.ceil(font.width(text) * GuiTextHelper.referenceScale());
     }
 
     private static int tint(int color, float alpha) {

@@ -287,6 +287,7 @@ public class ModeRoomActionController {
             roomState.refreshJoinedRoomLiveState();
             clearRoomNotice();
             if (switchJoinAttempt && roomKey != null && !roomKey.isBlank()) {
+                LobbySounds.accept();
                 showRoomNotice(
                         Component.translatable("screen.codpattern.room.switch_success", roomLabel(roomKey))
                                 .getString(),
@@ -311,7 +312,7 @@ public class ModeRoomActionController {
         }
         if (success) {
             roomState.setJoinedRoom(null);
-
+            LobbySounds.accept();
             showRoomNotice(Component.translatable("screen.codpattern.room.notice.left_room").getString(),
                     CodTheme.TEXT_SECONDARY);
             clearSwitchFlow();
@@ -341,6 +342,15 @@ public class ModeRoomActionController {
 
     public boolean hasConfirmPending() {
         return switchRequest != null || uiState.hasConfirmPending(System.currentTimeMillis());
+    }
+
+    /** Back cancels the current offer first. A submitted transfer cannot be recalled. */
+    public boolean cancelConfirmation() {
+        if (!hasConfirmPending()) return false;
+        cancelSwitch();
+        clearPendingConfirm();
+        buttonStateUpdater.run();
+        return true;
     }
 
     public boolean isPreviewingOtherRoom() {

@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.screen.match;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
 
@@ -61,6 +62,11 @@ abstract class LobbyButton extends Button {
     @Override
     protected boolean clicked(double mouseX, double mouseY) {
         return isMouseOver(mouseX, mouseY);
+    }
+
+    @Override
+    public void playDownSound(@NotNull SoundManager soundManager) {
+        LobbySounds.accept();
     }
 
     @Override

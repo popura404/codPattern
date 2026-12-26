@@ -10,11 +10,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public final class ModeLobbyCaption {
+    private static final int ENTER_MS = 250;
     private static final float CHINESE_SCALE = 1.5f;
     private static final float ENGLISH_SCALE = 4f;
     private static final int LINE_GAP = 3;
@@ -100,10 +102,18 @@ public final class ModeLobbyCaption {
     }
 
     public void draw(GuiGraphics graphics, int right, int bottom) {
+        drawEntering(graphics, right, bottom, ENTER_MS);
+    }
+
+    public void drawEntering(GuiGraphics graphics, int right, int bottom, long elapsedMs) {
+        float remaining = 1f - Mth.clamp(elapsedMs / (float) ENTER_MS, 0f, 1f);
+        remaining = remaining * remaining * remaining;
+        int alpha = Math.round(255f * (1f - .64f * remaining));
+        float x = right + 5.6f * remaining;
         int top = bottom - height;
         for (Line line : lines) {
-            GuiTextHelper.drawScaledString(graphics, font, line.text(), right - line.width(), top + line.y(),
-                    line.scale(), 0xFF000000 | line.color(), true);
+            GuiTextHelper.drawScaledString(graphics, font, line.text(), x - line.width(), top + line.y(),
+                    line.scale(), alpha << 24 | (line.color() & 0xFFFFFF), true);
         }
     }
 }
