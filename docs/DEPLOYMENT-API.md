@@ -164,4 +164,6 @@ DeploymentComponents.register(ResourceLocation.parse("myaddon:gate"), new GateCo
 - DeploymentAccess.save 和 create 可多传一个 Consumer<DeploymentResult>。只有新入队且执行的请求触发服务端线程回调，立即错误和历史结果通过返回值处理。会话失效会取消排队，旧工具应保留待核对状态和超时机制。提交前不要改动物品 NBT。
 - DeploymentPickPolicy.floorBelow(layer) 默认关闭。仅 BOX 的 BLOCK 锚点可明确声明位于地图下界正下一层的支撑面，水平方向仍在图内。实际有效区域由提供者复核。
 - DeploymentResources.horizontalFacings() 可为非原版、无方块实体的设施声明 kind 到 north、south、east、west 的固定映射。blocks() 按每个方向提供对应 kind。只允许水平朝向及可选的未激活 powered，不支持任意 NBT。恢复时校验注册、归属和朝向。不得声明具有额外放置或移除副作用的方块。变更这些规则时提高提供者版本。
+- 实现 `DeploymentResources.managementLayout()` 可让地图管理接管已登记的水平朝向设施。返回类型为 `Optional<Function<JsonObject, List<DeploymentResources.Placement>>>`，默认返回空，保留先移除设施再操作的限制。函数接收已校验的原生地图定义，必须像部署的 `Plan` 一样还原完整布局，每个设施有唯一原生 ID、已登记的朝向类别和方块坐标。只读取传入的定义，恢复时可能尚无运行实例。
+- 改名时宿主核对磁盘、运行态、清单、维度及其他地图的归属，只更新新目录的地图名与所有权清单。删除要求布局与清单完整一致、区块已加载、世界原像相符、相邻方块安全、最多 256 个非相邻设施。提交后由宿主清理、回读区块并发出完成回执。出现区块不可用时自动重试，遇到第三方改动时保留归档和保护锁，详见[恢复手册](DEPLOYMENT-RECOVERY.md)。旧图没有归属清单时仍不会代为删除世界方块。
 - EndTeleportService.clear(player, room, revision) 仅清空单图结束点。客户端 TdmHudOverlay.renderSharedThrowableSlots 供附属 HUD 调用。大厅自动查找 displayNameKey 加 .subtitle 的翻译，副标题和已加入提示各自独立。
