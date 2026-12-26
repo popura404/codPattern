@@ -48,11 +48,49 @@ tasks.named('compileJava', JavaCompile) {
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.named('jar') { finalizedBy 'reobfJar' }
 
+// Inspect the artifact installed on both sides, including candidate-only builds.
+def packagedFixture = tasks.named('jar').flatMap { it.archiveFile }
+def verifyContents = tasks.register('verifyFixtureJar') {
+    group = 'verification'
+    dependsOn 'reobfJar'
+    inputs.file(packagedFixture)
+    doLast {
+        new java.util.zip.ZipFile(packagedFixture.get().asFile).withCloseable { zip ->
+            String prefix = 'dev/cdp/fixture/'
+            String bootstrapClass = prefix + 'DeploymentFixture.class'
+            def required = [bootstrapClass, 'META-INF/mods.toml', 'pack.mcmeta']
+            ['PracticeModule', 'PracticeMap', 'PracticeData', 'PracticeDeployment', 'PracticeEdit',
+                    'PracticeResources', 'PracticeTool', 'GateComponent'].each {
+                required.add(prefix + 'v2/' + it + '.class')
+            }
+            ['zh_cn', 'zh_tw', 'en_us', 'ja_jp'].each {
+                required.add('assets/deployment_fixture/lang/' + it + '.json')
+            }
+            required.each { name ->
+                if (!zip.getEntry(name)) throw new GradleException("Missing fixture entry: ${name}")
+            }
+            zip.entries().each { artifactEntry ->
+                String name = artifactEntry.name
+                if (name.endsWith('.jar') || (name.endsWith('.class') &&
+                        (!name.startsWith(prefix) || name.endsWith('Test.class') || name.endsWith('BootstrapCheck.class'))))
+                    throw new GradleException("Unexpected fixture entry: ${name}")
+            }
+            // Reflective lookup uses a dotted string. Direct type references use internal JVM names.
+            String body = zip.getInputStream(zip.getEntry(bootstrapClass)).withCloseable { it.getText('ISO-8859-1') }
+            for (String forbidden : [prefix + 'v2/', 'com/cdp/codpattern/app/match/deployment/api/',
+                    'com/cdp/codpattern/client/', 'net/minecraft/client/']) {
+                if (body.contains(forbidden)) throw new GradleException("Eager bootstrap dependency: ${forbidden}")
+            }
+        }
+    }
+}
+tasks.named('check') { dependsOn verifyContents }
+
 if (hasProperty('baselineJar')) {
     def verify = tasks.register('verifyBaselineBootstrap', JavaExec) {
         group = 'verification'
         dependsOn 'testClasses', 'reobfJar'
-        classpath = files(sourceSets.test.output, tasks.named('jar').flatMap { it.archiveFile }, baseline) +
+        classpath = files(sourceSets.test.output, packagedFixture, baseline) +
                 (sourceSets.main.compileClasspath - files(candidate))
         mainClass = 'dev.cdp.fixture.BaselineBootstrapCheck'
         workingDir = layout.buildDirectory.get().asFile
