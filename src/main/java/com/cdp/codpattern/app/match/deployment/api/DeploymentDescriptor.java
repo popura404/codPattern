@@ -1,0 +1,94 @@
+package com.cdp.codpattern.app.match.deployment.api;
+
+import java.util.*;
+import net.minecraft.resources.ResourceLocation;
+
+/** Stable local keys, never localized captions. The order of layers and anchor names is significant. */
+public record DeploymentDescriptor(String mode, ResourceLocation id, int version, boolean create, boolean resize,
+        List<Layer> layers, Set<Access> keyboard, List<DeploymentToolBinding> tools) {
+    public enum Scope { TEAM, ROLE, SHARED, GLOBAL }
+    public enum Shape { POINT, BOX, OBJECT }
+    public enum Cardinality { SINGLE, MANY, ORDERED }
+    public enum Pick { STANDING, BLOCK, ADJACENT, ABOVE, FEET }
+    public enum Action { ADD, MOVE, ROTATE, EDIT, REORDER, DELETE, CLEAR, MERGE, REPAIR }
+    public enum Access { READ, CREATE, SAVE, RESIZE }
+    public enum Kind { BOOLEAN, INTEGER, DECIMAL, TEXT, ENUM, RESOURCE, REFERENCE, REFERENCES, TABLE }
+
+    public record Field(String id, Kind kind, boolean required, String initial, double min, double max,
+                        List<String> options, String target) {
+        public Field {
+            key(id);
+            Objects.requireNonNull(kind);
+            Objects.requireNonNull(initial);
+            Objects.requireNonNull(target);
+            options = List.copyOf(options);
+            if (!Double.isFinite(min) || !Double.isFinite(max) || max < min || options.size() > 256
+                    || options.stream().distinct().count() != options.size()
+                    || (kind == Kind.ENUM || kind == Kind.RESOURCE || kind == Kind.TABLE) && options.isEmpty()
+                    || kind == Kind.TABLE && options.size() > 8
+                    || kind == Kind.RESOURCE && options.stream().anyMatch(v -> ResourceLocation.tryParse(v) == null)
+                    || (kind == Kind.REFERENCE || kind == Kind.REFERENCES) != !target.isEmpty())
+                throw new IllegalArgumentException("Invalid field " + id);
+        }
+    }
+
+    public record Layer(String section, String id, Scope scope, List<String> keys, Shape shape,
+                        Cardinality cardinality, int max, Map<String, Pick> anchors, List<Field> fields,
+                        Set<Action> actions, String owner, String component) {
+        public Layer {
+            key(id);
+            key(section);
+            Objects.requireNonNull(scope);
+            Objects.requireNonNull(shape);
+            Objects.requireNonNull(cardinality);
+            Objects.requireNonNull(owner);
+            Objects.requireNonNull(component);
+            keys = List.copyOf(keys);
+            fields = List.copyOf(fields);
+            actions = Set.copyOf(actions);
+            anchors = Collections.unmodifiableMap(new LinkedHashMap<>(anchors));
+            anchors.forEach((k,v) -> { key(k); Objects.requireNonNull(v); });
+            if (max < 1 || max > 8192 || cardinality == Cardinality.SINGLE && max != 1
+                    || fields.size() > 32 || anchors.isEmpty() || anchors.size() > 32
+                    || keys.size() > 128 || keys.stream().anyMatch(k -> k.isBlank() || k.length() > 128)
+                    || shape == Shape.POINT && anchors.size() != 1 || shape == Shape.BOX && anchors.size() != 2
+                    || scope != Scope.TEAM && keys.isEmpty()
+                    || (scope == Scope.SHARED || scope == Scope.GLOBAL) && keys.size() != 1
+                    || !component.isEmpty() && ResourceLocation.tryParse(component) == null)
+                throw new IllegalArgumentException("Invalid deployment layer " + id);
+        }
+    }
+
+    public DeploymentDescriptor {
+        mode = mode.trim().toLowerCase(Locale.ROOT);
+        Objects.requireNonNull(id);
+        layers = List.copyOf(layers);
+        keyboard = Set.copyOf(keyboard);
+        tools = List.copyOf(tools);
+        if (version < 1 || mode.isBlank() || layers.isEmpty() || layers.size() > 64 || tools.size() > 64)
+            throw new IllegalArgumentException("Invalid deployment descriptor " + id);
+    }
+
+    public Layer layer(String key) {
+        return layers.stream().filter(v -> v.id().equals(key)).findFirst().orElseThrow();
+    }
+
+    /** Semantic ordering for ordered inputs. Never hash an unordered set's iteration order. */
+    public String fingerprint() {
+        var values = new ArrayList<Object>();
+        Collections.addAll(values, mode, id.toString(), version, create, resize, keyboard.stream().sorted().toList());
+        for (var layer : layers) {
+            Collections.addAll(values, layer.section(), layer.id(), layer.scope(), layer.keys(), layer.shape(),
+                    layer.cardinality(), layer.max(), layer.anchors(), layer.fields(),
+                    layer.actions().stream().sorted().toList(), layer.owner(), layer.component());
+        }
+        for (var tool : tools) Collections.addAll(values, tool.id().toString(), tool.item().toString(),
+                tool.hands().stream().sorted().toList(), tool.access().stream().sorted().toList());
+        return com.google.common.hash.Hashing.sha256().hashString(new com.google.gson.Gson().toJson(values),
+                java.nio.charset.StandardCharsets.UTF_8).toString();
+    }
+
+    private static void key(String id) {
+        if (!id.matches("[A-Za-z0-9_./:-]{1,128}")) throw new IllegalArgumentException("Invalid key " + id);
+    }
+}

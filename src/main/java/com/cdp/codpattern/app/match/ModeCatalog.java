@@ -1,6 +1,8 @@
 package com.cdp.codpattern.app.match;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentContributor;
+import com.cdp.codpattern.app.match.deployment.DeploymentDirectory;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentProvider;
 import com.cdp.codpattern.app.match.editor.ModeMapEditorSchema;
 import com.cdp.codpattern.app.match.extension.DamageDirectionResolver;
 import com.cdp.codpattern.app.match.extension.ModeAreaProtectionContributor;
@@ -42,6 +44,7 @@ public final class ModeCatalog {
     private final Map<String, GameModeDefinition> definitionsByType;
     private final Map<String, String> aliases;
     private final Map<String, DeploymentContributor> deployments;
+    private final Map<String, DeploymentProvider> providers;
     private final List<GameModeRuntimeProvider> runtimeProviders;
     private final List<ModeMapPersistenceProvider> persistenceProviders;
     private final List<ModePlayerLoginContributor> playerLoginContributors;
@@ -75,6 +78,7 @@ public final class ModeCatalog {
         this.definitionsByType = definitionsByType;
         this.aliases = aliases;
         this.deployments = deployments;
+        this.providers = DeploymentDirectory.freeze(modules, definitionsByType, aliases, deployments);
         this.runtimeProviders = runtimeProviders;
         this.persistenceProviders = persistenceProviders;
         this.playerLoginContributors = playerLoginContributors;
@@ -258,6 +262,12 @@ public final class ModeCatalog {
     public Optional<DeploymentContributor> deployment(String gameType) {
         return Optional.ofNullable(deployments.get(canonicalize(gameType)));
     }
+
+    public Optional<DeploymentProvider> deploymentProvider(String gameType) {
+        return Optional.ofNullable(providers.get(canonicalize(gameType)));
+    }
+
+    public Map<String, DeploymentProvider> deploymentProviders() { return providers; }
 
     public Optional<ClientModePresentation> clientPresentation(String gameType) {
         return findDefinition(gameType).flatMap(GameModeDefinition::clientPresentation);
