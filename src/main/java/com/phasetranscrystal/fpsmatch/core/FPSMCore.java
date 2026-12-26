@@ -329,6 +329,7 @@ public class FPSMCore {
             var core = getInstance();
             if (core.server.getTickCount() % 40 == 1) {
                 DeploymentTransactionJournal.retry(core.server);
+                com.cdp.codpattern.app.match.management.MapManagementJournal.retry(core.server);
                 core.fpsmDataManager.resumeDeploymentReads();
             }
             getInstance().onServerTick();

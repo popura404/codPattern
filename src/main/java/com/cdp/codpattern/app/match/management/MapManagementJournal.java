@@ -1,5 +1,6 @@
 package com.cdp.codpattern.app.match.management;
 
+import com.cdp.codpattern.app.match.deployment.DeploymentFacilities;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.config.storage.MapStorageMigration;
@@ -28,6 +29,7 @@ public final class MapManagementJournal {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final int VERSION = 1;
+    private static final int MANAGED_VERSION = 2;
     private static final int MAX_RECORDS = 128;
 
     public static final class Operation {
@@ -49,6 +51,7 @@ public final class MapManagementJournal {
         public List<String> provisionalTeams = new ArrayList<>();
         public List<String> retiringTeams = new ArrayList<>();
         public MapStorageMigration.ArchiveReceipt archiveReceipt;
+        public DeploymentFacilities.Approval facilities;
     }
 
     private final MinecraftServer server;
@@ -63,7 +66,12 @@ public final class MapManagementJournal {
 
     public Operation prepareRename(String mode, String oldName, String newName, List<String> copiedFiles,
                                    Set<String> retiringTeams) throws IOException {
-        Operation op = base("RENAME", mode, oldName);
+        return prepareRename(mode, oldName, newName, copiedFiles, retiringTeams, null);
+    }
+
+    public Operation prepareRename(String mode, String oldName, String newName, List<String> copiedFiles,
+                                   Set<String> retiringTeams, DeploymentFacilities.Approval facilities) throws IOException {
+        Operation op = base("RENAME", mode, oldName, facilities);
         op.newName = newName;
         op.destination = storage.paths().map(storage.migration().registration(mode).directory(), newName).toString();
         op.backup = directory.resolve("backups").resolve(op.id).resolve(MapStoragePaths.mapDirectory(oldName)).toString();
@@ -82,7 +90,13 @@ public final class MapManagementJournal {
 
     public Operation prepareDelete(String mode, String name, MapStorageMigration.ArchiveReceipt receipt,
                                    Set<String> retiringTeams, UUID deletionId) throws IOException {
-        Operation op = base("DELETE", mode, name);
+        return prepareDelete(mode, name, receipt, retiringTeams, deletionId, null);
+    }
+
+    public Operation prepareDelete(String mode, String name, MapStorageMigration.ArchiveReceipt receipt,
+                                   Set<String> retiringTeams, UUID deletionId,
+                                   DeploymentFacilities.Approval facilities) throws IOException {
+        Operation op = base("DELETE", mode, name, facilities);
         op.deletionId = deletionId == null ? null : deletionId.toString();
         op.archiveReceipt = receipt;
         op.retiringTeams = new ArrayList<>(retiringTeams);
@@ -90,8 +104,12 @@ public final class MapManagementJournal {
         return op;
     }
 
-    private Operation base(String kind, String mode, String name) {
+    private Operation base(String kind, String mode, String name, DeploymentFacilities.Approval facilities) {
         Operation op = new Operation();
+        if (facilities != null) {
+            op.version = MANAGED_VERSION;
+            op.facilities = facilities;
+        }
         op.id = UUID.randomUUID().toString();
         op.kind = kind;
         op.mode = mode;
@@ -145,7 +163,7 @@ public final class MapManagementJournal {
     }
 
     private void validate(Operation op) throws IOException {
-        if (op == null || op.version != VERSION || op.id == null || op.kind == null || op.state == null
+        if (op == null || op.version != (op.facilities == null ? VERSION : MANAGED_VERSION) || op.id == null || op.kind == null || op.state == null
                 || op.mode == null || op.directory == null || op.owner == null
                 || op.oldName == null || op.source == null || op.copiedFiles == null
                 || op.provisionalTeams == null || op.retiringTeams == null
@@ -153,6 +171,8 @@ public final class MapManagementJournal {
                 || !Set.of("PREPARED", "COMMITTED", "COMPLETE").contains(op.state)) {
             throw new IOException("Invalid management operation");
         }
+        if (op.facilities != null && op.kind.equals("RENAME") == op.facilities.target().isEmpty())
+            throw new IOException("Invalid management facility decision");
         try { UUID.fromString(op.id); if (op.deletionId != null) UUID.fromString(op.deletionId); }
         catch (IllegalArgumentException failure) { throw new IOException("Invalid management operation ID", failure); }
         if (op.copiedFiles.size() > 512 || op.provisionalTeams.size() > 512 || op.retiringTeams.size() > 512)
@@ -257,6 +277,8 @@ public final class MapManagementJournal {
             StorageFiles.checkPath(backup);
             if (Files.exists(source, LinkOption.NOFOLLOW_LINKS) || !Files.isRegularFile(target.resolve("map.json")))
                 throw new IOException("Committed rename identities are inconsistent");
+            DeploymentFacilities.verifyRename(server, RoomId.of(op.mode, op.oldName), RoomId.of(op.mode, op.newName),
+                    Files.exists(backup, LinkOption.NOFOLLOW_LINKS) ? backup : retired, target, op.facilities);
             if (Files.exists(backup, LinkOption.NOFOLLOW_LINKS)) {
                 if (Files.exists(retired, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Duplicate old-map backup");
                 StorageFiles.checkPath(retired);
@@ -271,9 +293,12 @@ public final class MapManagementJournal {
             StorageFiles.checkPath(archive.resolve("map.json"));
             if (Files.exists(source, LinkOption.NOFOLLOW_LINKS) || !Files.isRegularFile(archive.resolve("map.json")))
                 throw new IOException("Committed delete identities are inconsistent");
+            DeploymentFacilities.finishDelete(server, UUID.fromString(op.id), RoomId.of(op.mode, op.oldName),
+                    archive, op.facilities);
         }
         removeTeams(op.retiringTeams);
         finish(op, true);
+        if (op.facilities != null) DeploymentFacilities.release(storage, UUID.fromString(op.id));
     }
 
     private void finish(Operation op, boolean committed) throws IOException {
@@ -281,6 +306,31 @@ public final class MapManagementJournal {
         op.state = "COMPLETE";
         write(op);
         Files.deleteIfExists(file(op));
+    }
+
+    /** One committed facility removal per retry. Never publish a receipt for an unflushed chunk. */
+    public static void retry(MinecraftServer server) {
+        var storage = ServerMapStorage.get(server);
+        var pending = DeploymentFacilities.next(storage).orElse(null);
+        if (pending == null) return;
+        var journal = new MapManagementJournal(server, storage);
+        try {
+            var op = journal.read(journal.directory.resolve(pending.id() + ".json"));
+            if (!op.state.equals("COMMITTED") || !op.kind.equals("DELETE")
+                    || !pending.approval().equals(op.facilities)
+                    || !pending.room().equals(RoomId.of(op.mode, op.oldName)))
+                throw new IOException("Deferred facility operation changed");
+            var registration = storage.migration().registration(op.mode);
+            if (!registration.directory().equals(op.directory) || !registration.owner().equals(op.owner))
+                throw new IOException("Deferred facility owner changed");
+            journal.finishCommitted(op);
+            if (op.deletionId != null) MapDeletionCoordinator.get(server).reconcile();
+        } catch (DeploymentFacilities.Pending waiting) {
+            // Position reservations and the mode hold remain active.
+        } catch (Exception | LinkageError failure) {
+            LOGGER.error("Cannot finish deferred facility removal {}", pending.id(), failure);
+            storage.blockManagement(pending.room().gameType());
+        }
     }
 
     /** Runs after storage registration but before any map definition is loaded. */
@@ -314,7 +364,9 @@ public final class MapManagementJournal {
                     if (op.state.equals("PREPARED")) rollbackPrepared(op);
                     else if (op.state.equals("COMMITTED")) finishCommitted(op);
                     else Files.deleteIfExists(file);
-                } catch (Exception failure) {
+                } catch (DeploymentFacilities.Pending waiting) {
+                    LOGGER.info("Deferring map-management operation {} until its facilities can be saved", op.id);
+                } catch (Exception | LinkageError failure) {
                     LOGGER.error("Cannot recover map-management operation {} for mode {}", op.id, op.mode, failure);
                     storage.blockManagement(op.mode);
                 }

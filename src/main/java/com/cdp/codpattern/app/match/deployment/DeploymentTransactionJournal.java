@@ -568,6 +568,11 @@ public final class DeploymentTransactionJournal {
     }
 
     public static boolean reserved(MinecraftServer server, String dimension, BlockPos position) {
+        return DeploymentFacilities.reserved(ServerMapStorage.get(server), dimension, position)
+                || reservedByDeployment(server, dimension, position);
+    }
+
+    static boolean reservedByDeployment(MinecraftServer server, String dimension, BlockPos position) {
         var held = DEFERRED.get(ServerMapStorage.get(server));
         return held != null && held.cells.containsKey(new Cell(dimension, position.getX(), position.getY(), position.getZ()));
     }

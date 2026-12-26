@@ -34,7 +34,7 @@ public final class DeploymentGateway {
         int start, frames;
     }
 
-    /** Live world assets cannot follow a name change or archive without explicit removal in the editor. */
+    /** Presence check only. Mutations require a separately validated ownership manifest. */
     public static boolean hasAssets(net.minecraft.server.MinecraftServer server, RoomId room) {
         try {
             var storage = com.cdp.codpattern.config.storage.ServerMapStorage.get(server);

@@ -1,5 +1,6 @@
 package com.cdp.codpattern.app.match.management;
 
+import com.cdp.codpattern.app.match.deployment.DeploymentFacilities;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.persistence.ModeMapMutationProvider;
 import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceRegistry;
@@ -29,7 +30,7 @@ public final class MapMutationService {
 
     /** Shared for the two buttons of one summary only. Always re-evaluate on a mutation request. */
     static Support mutationSupport(MinecraftServer server, RoomId room) {
-        if (com.cdp.codpattern.app.match.deployment.DeploymentGateway.hasAssets(server,room)) return Support.ASSETS;
+        if (!DeploymentFacilities.supported(server, room)) return Support.ASSETS;
         return ModeMapPersistenceRegistry.find(room.gameType()).filter(ModeMapMutationProvider.class::isInstance)
                 .isPresent() ? Support.AVAILABLE : Support.UNSUPPORTED;
     }

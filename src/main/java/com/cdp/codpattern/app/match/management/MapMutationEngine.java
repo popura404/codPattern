@@ -1,5 +1,7 @@
 package com.cdp.codpattern.app.match.management;
 
+import com.cdp.codpattern.app.match.deployment.DeploymentFacilities;
+import com.cdp.codpattern.app.match.deployment.DeploymentGateway;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.GameModeRuntimeRegistry;
 import com.cdp.codpattern.app.match.model.RoomId;
@@ -69,7 +71,7 @@ final class MapMutationEngine {
             return result(Outcome.UNSUPPORTED, room, room, "Mode has no mutation adapter");
         ServerMapStorage storage = ServerMapStorage.get(server);
         if (storage.blocked(room.gameType())) return result(Outcome.STORAGE_UNAVAILABLE, room, room, "Storage is unavailable");
-        if (com.cdp.codpattern.app.match.deployment.DeploymentGateway.hasAssets(server,room))
+        if (!DeploymentFacilities.supported(server, room))
             return result(Outcome.UNSUPPORTED,room,room,"Remove managed facilities before renaming or archiving");
         MapManagementJournal journal = new MapManagementJournal(server, storage);
         MapManagementJournal.Operation operation = null;
@@ -94,8 +96,12 @@ final class MapMutationEngine {
                     // The journal may later retire our teams by name. A deleted and re-created team
                     // with the same spelling must never be recorded as belonging to this instance.
                     original.getMapTeams().replacementTeams();
+                    var managed = DeploymentGateway.hasAssets(server, room);
+                    var definition = target != null || managed ? provider.captureDefinition(original).deepCopy() : null;
+                    var facilities = managed ? DeploymentFacilities.prepare(original.getServerLevel(), room,
+                            target, source, definition) : null;
+                    var approval = facilities == null ? null : facilities.approval();
                     if (target != null) {
-                        var definition = provider.captureDefinition(original).deepCopy();
                         var renamed = MapDefinitionCodec.withName(definition, target.mapName());
                         var previous = registration.readDefinition(Files.readString(source.resolve("map.json")));
                         var disk = MapDefinitionCodec.withName(
@@ -103,7 +109,7 @@ final class MapMutationEngine {
                         registration.validateMap().accept(disk.deepCopy());
                         operation = journal.prepareRename(room.gameType(), room.mapName(), target.mapName(),
                                 entries.stream().filter(Files::isRegularFile).map(p -> source.relativize(p).toString()).toList(),
-                                original.getMapTeams().createdScoreboardTeamNames());
+                                original.getMapTeams().createdScoreboardTeamNames(), approval);
                         Path destination = Path.of(operation.destination);
                         Files.createDirectory(destination);
                         for (Path entry : entries) {
@@ -112,6 +118,7 @@ final class MapMutationEngine {
                             else Files.copy(entry, output);
                         }
                         StorageFiles.write(destination.resolve("map.json"), disk.toString());
+                        if (facilities != null) facilities.stage(destination);
                         var prepared = operation;
                         try (var tracking = MapMutationResources.track(name -> journal.recordProvisionalTeam(prepared, name))) {
                             replacement = provider.createRenamed(original.getServerLevel(), definition, target.mapName());
@@ -123,21 +130,25 @@ final class MapMutationEngine {
                         provider.save(replacement, core.getFPSMDataManager());
                         var persisted = registration.readDefinition(Files.readString(destination.resolve("map.json")));
                         requireDefinition(room, target, "saved", disk, persisted);
-                        verifyRules(source, destination, entries);
+                        verifyRules(source, destination, entries, facilities);
                         if (!Objects.equals(revision, MapManagementService.revision(server, room)))
                             throw new IllegalStateException("Source changed during replacement preparation");
                         Files.createDirectories(Path.of(operation.backup).getParent());
                         Files.move(source, Path.of(operation.backup));
+                        DeploymentFacilities.verifyRename(server, room, target, Path.of(operation.backup), destination, approval);
                         if (!core.unregisterMap(original)) throw new IllegalStateException("Original registration changed");
                         changedRegistration = true;
                         core.registerMap(target.gameType(), replacement);
                         if (core.getMapByTypeWithName(target.gameType(), target.mapName()).orElse(null) != replacement)
                             throw new IllegalStateException("Replacement registration failed");
                     } else {
+                        if (managed && !Objects.equals(revision, MapManagementService.revision(server, room)))
+                            return result(Outcome.STALE, room, room, "Source changed during facility validation");
                         var receipt = storage.migration().prepareArchive(room.gameType(), room.mapName());
                         operation = journal.prepareDelete(room.gameType(), room.mapName(), receipt,
-                                original.getMapTeams().createdScoreboardTeamNames(), deletionId);
+                                original.getMapTeams().createdScoreboardTeamNames(), deletionId, approval);
                         storage.migration().archive(receipt);
+                        DeploymentFacilities.verifyArchive(Path.of(receipt.target()), approval);
                         if (!core.unregisterMap(original)) throw new IllegalStateException("Original registration changed");
                         changedRegistration = true;
                     }
@@ -145,6 +156,8 @@ final class MapMutationEngine {
                     provider.retire(original);
                     journal.finishCommitted(operation);
                     return result(target == null ? Outcome.DELETED : Outcome.RENAMED, room, target, "");
+                } catch (DeploymentFacilities.Pending pending) {
+                    return result(Outcome.RECOVERY_REQUIRED, room, target, pending.getMessage());
                 } catch (Exception | LinkageError failure) {
                     LogUtils.getLogger().error("Map mutation failed for {}", room, failure);
                     if (operation == null) return result(Outcome.FAILED, room, room, "Preparation failed");
@@ -234,11 +247,14 @@ final class MapMutationEngine {
         return entries;
     }
 
-    private static void verifyRules(Path source, Path destination, List<Path> original) throws IOException {
+    private static void verifyRules(Path source, Path destination, List<Path> original,
+                                    DeploymentFacilities.Plan facilities) throws IOException {
         var copied = entries(destination).stream().map(destination::relativize).toList();
         if (!copied.equals(original.stream().map(source::relativize).toList()))
             throw new IOException("Constructor changed the map file manifest");
         for (Path path : original) {
+            if (facilities != null && facilities.verify(source.relativize(path), path,
+                    destination.resolve(source.relativize(path)))) continue;
             if (Files.isRegularFile(path) && !source.relativize(path).toString().equals("map.json")
                     && !StorageFiles.digest(path).equals(StorageFiles.digest(destination.resolve(source.relativize(path)))))
                 throw new IOException("Constructor changed a copied rule file");

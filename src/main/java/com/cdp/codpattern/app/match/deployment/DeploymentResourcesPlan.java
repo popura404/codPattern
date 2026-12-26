@@ -19,11 +19,11 @@ record DeploymentResourcesPlan(Map<String,String> paths, Map<String,Optional<Str
                                Map<String,Optional<String>> after, List<DeploymentBlocks.Change> blocks) {
     static final String OWNERS = "@ownership", MANIFEST = "deployment/owned.json";
     private static final Gson JSON = new Gson();
-    private record Claim(String owner, String material, int x, int y, int z) {
+    record Claim(String owner, String material, int x, int y, int z) {
         BlockPos pos() { return new BlockPos(x,y,z); }
     }
-    private record Manifest(UUID world, RoomId room, String dimension, List<Claim> claims) {}
-    private record Record(Manifest manifest,String digest) {}
+    record Manifest(UUID world, RoomId room, String dimension, List<Claim> claims) {}
+    record Record(Manifest manifest,String digest) {}
 
     static DeploymentResourcesPlan empty() {
         return new DeploymentResourcesPlan(Map.of(),Map.of(),Map.of(),List.of());
@@ -47,7 +47,11 @@ record DeploymentResourcesPlan(Map<String,String> paths, Map<String,Optional<Str
             if (!key.matches("[a-z][a-z0-9_-]{0,63}"))
                 throw new IllegalArgumentException("Unsupported block " + value);
         });
+        var management = Objects.requireNonNull(provider.managementLayout());
         return new DeploymentResources() {
+            @Override public Optional<java.util.function.Function<com.google.gson.JsonObject,List<Placement>>> managementLayout() {
+                return management;
+            }
             @Override public Map<String,String> files() { return paths; }
             @Override public Map<String,ResourceLocation> blocks() { return blocks; }
             @Override public Map<String,String> horizontalFacings() { return facings; }
@@ -66,18 +70,18 @@ record DeploymentResourcesPlan(Map<String,String> paths, Map<String,Optional<Str
         return Collections.unmodifiableMap(paths);
     }
 
-    private static Optional<String> read(Path file) throws IOException {
+    static Optional<String> read(Path file) throws IOException {
         StorageFiles.checkPath(file);
         if (Files.notExists(file,NOFOLLOW_LINKS)) return Optional.empty();
         if (!Files.isRegularFile(file,NOFOLLOW_LINKS) || Files.size(file) > 2*1024*1024)
             throw new IOException("Invalid attached file " + file);
         return Optional.of(Files.readString(file));
     }
-    private static String digest(Manifest m) {
+    static String digest(Manifest m) {
         return com.cdp.codpattern.network.map.DeploymentFrame.digest(
                 JSON.toJson(m).getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
-    private static Manifest decode(String text, UUID world) throws IOException {
+    static Manifest decode(String text, UUID world) throws IOException {
         var r = JSON.fromJson(text,Record.class);
         var m = r.manifest();
         if (!world.equals(m.world()) || m.claims().size()>8192 || !digest(m).equals(r.digest()))
@@ -172,7 +176,7 @@ record DeploymentResourcesPlan(Map<String,String> paths, Map<String,Optional<Str
     }
 
     /** Inspect only registered map-directory shapes. Include absent plugins and ignore archived maps. */
-    private static void checkOtherOwners(ServerMapStorage storage, Path root, UUID world, String dimension,
+    static void checkOtherOwners(ServerMapStorage storage, Path root, UUID world, String dimension,
                                          Set<BlockPos> affected) throws IOException {
         var maps = storage.paths().root();
         for (var parent : List.of(maps,maps.resolve("builtin"))) {
