@@ -68,6 +68,26 @@ public final class DeploymentPicking {
         return v != null && Double.isFinite(v.x) && Double.isFinite(v.y) && Double.isFinite(v.z);
     }
 
+    public static BlockPos target(com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Pick pick,
+                                  Hit hit, BlockPos feet) {
+        return switch (pick) {
+            case FEET -> feet;
+            case STANDING, ABOVE -> hit.block().above();
+            case BLOCK -> hit.block();
+            case ADJACENT -> hit.block().relative(hit.face());
+        };
+    }
+
+    static String destination(ServerPlayer player, BlockPos pos, boolean mustReplace) {
+        var level = player.serverLevel();
+        if (!level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos)) return "border";
+        var view = new LoadedView(level, player);
+        var state = view.getBlockState(pos);
+        if (view.unknown) return "unloaded";
+        if (!state.getFluidState().isEmpty()) return "fluid";
+        return mustReplace && (!state.canBeReplaced() || state.hasBlockEntity()) ? "changed" : "";
+    }
+
     /** Called after grant and dimension checks. Never use a client-supplied face or location alone. */
     public static String verify(ServerPlayer player, Hit hit, boolean spawn) {
         if (player == null || !player.isAlive() || hit == null || !hit.valid()

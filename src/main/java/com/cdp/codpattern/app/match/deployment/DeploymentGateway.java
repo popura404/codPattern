@@ -25,6 +25,9 @@ public final class DeploymentGateway {
         final DeploymentAssembly upload = new DeploymentAssembly();
         Map<String, Capability> negotiated = Map.of();
         DeploymentView base;
+        final Map<UUID,net.minecraft.core.BlockPos> positions = new HashMap<>();
+        UUID lastOperation;
+        List<DeploymentProblem> problems = List.of();
         int start, frames;
     }
 
@@ -83,6 +86,8 @@ public final class DeploymentGateway {
     private static DeploymentView select(Session s, RoomId room) {
         DeploymentChannel.cancelSelection(s.owner);
         s.writes.fragments.reset();
+        s.extension.positions.clear();
+        s.extension.problems = List.of();
         s.baseline = null;
         s.extension.base = null;
         if (s.grant.kind() != ToolKind.DEPLOYMENT || !DeploymentSources.allows(s, room.gameType(), Access.READ))
@@ -136,6 +141,45 @@ public final class DeploymentGateway {
 
     private record Identity(String kind, RoomId room, String digest) {}
 
+    public static Feet feet(ServerPlayer player, Handle handle, RoomId room) {
+        var s = require(player,handle);
+        if (!DeploymentSessionService.limit(player)) throw new SecurityException("rate_limited");
+        return feet(s,room);
+    }
+
+    private static Feet feet(Session s, RoomId room) {
+        if (s.extension.base == null || !s.extension.base.room().equals(room)
+                || !DeploymentSources.allows(s,room.gameType(),Access.SAVE) || s.extension.positions.size() >= 8192)
+            throw new SecurityException("denied");
+        var pos = s.owner.blockPosition().immutable();
+        if (!DeploymentPicking.destination(s.owner,pos,false).isEmpty()) throw new IllegalArgumentException("feet");
+        var proof = UUID.randomUUID();
+        s.extension.positions.put(proof,pos);
+        return new Feet(proof,pos);
+    }
+
+    public static List<DeploymentProblem> problems(ServerPlayer player, Handle handle, UUID operation) {
+        var s = require(player,handle);
+        return operation.equals(s.extension.lastOperation) ? s.extension.problems : List.of();
+    }
+
+    public static DeploymentResult save(ServerPlayer player, Handle handle, UUID operation, DeploymentDelta delta) {
+        var s = require(player,handle);
+        if (!DeploymentSessionService.limit(player)) return DeploymentResult.fail("rate_limited");
+        return save(s,operation,s.sequence + 1,delta,DeploymentAccess.digest(delta),ignored -> {});
+    }
+
+    private static DeploymentResult save(Session s, UUID op, long seq, DeploymentDelta data, String digest,
+            java.util.function.Consumer<DeploymentResult> callback) {
+        var room = data.room();
+        if (op == null || ModeModules.catalog().deployment(room.gameType()).isPresent()
+                || !DeploymentSources.allows(s, room.gameType(), Access.SAVE)
+                || data.range() != null && !DeploymentSources.allows(s,room.gameType(),Access.RESIZE))
+            return DeploymentResult.fail("denied");
+        return DeploymentWrites.enqueue(s.owner,s.grant.session(),op,seq,new Identity("save",room,digest),
+                () -> DeploymentDefinitionCommit.execute(s,op,digest,data),callback);
+    }
+
     public static DeploymentResult create(ServerPlayer player, Handle token, UUID operation, DeploymentCreation data) {
         var s = require(player, token);
         if (!DeploymentSessionService.limit(player)) return DeploymentResult.fail("rate_limited");
@@ -169,7 +213,8 @@ public final class DeploymentGateway {
                 || !request.digest().matches("[0-9a-f]{64}")) return DeploymentResult.fail("denied");
         var known = s.writes.lookup(operation, new Identity(request.creation() ? "create" : "save", room, request.digest()));
         if (!known.error().equals("unknown_result")) return known;
-        return request.creation() ? DeploymentCreationService.status(s.owner, room, operation, request.digest()) : known;
+        return request.creation() ? DeploymentCreationService.status(s.owner, room, operation, request.digest())
+                : DeploymentTransactionJournal.status(s.owner,room,operation,request.digest());
     }
 
     private static void result(ServerPlayer player, DeploymentFrame f, DeploymentResult result) {
@@ -210,6 +255,14 @@ public final class DeploymentGateway {
                 if (state.frames <= 9) error(player, f, "rate_limited");
                 return;
             }
+            if ("save".equals(f.action())) {
+                var delta = DeploymentDeltaWire.decode(complete);
+                ensure(s,delta.room().gameType(),Access.SAVE);
+                if (delta.range() != null) ensure(s,delta.room().gameType(),Access.RESIZE);
+                var queued = save(s,f.operation(),f.sequence(),delta,f.digest(),receipt -> result(player,f,receipt));
+                result(player,f,queued);
+                return;
+            }
             if ("create".equals(f.action())) {
                 var data = DeploymentCommands.creation(complete);
                 ensure(s, data.mode(), Access.CREATE);
@@ -229,6 +282,16 @@ public final class DeploymentGateway {
             s.touched = tick;
             s.sequence = f.sequence();
             switch (f.action()) {
+                case "feet" -> {
+                    var room = unpack(complete,1024,MapAdminData::readRoom);
+                    ensure(s,room.gameType(),Access.SAVE);
+                    var feet = feet(s,room);
+                    respond(player,f,"feet",pack(24,b -> { b.writeUUID(feet.proof()); b.writeBlockPos(feet.position()); }));
+                }
+                case "problems" -> {
+                    if (complete.length != 0) throw new IllegalArgumentException("Unexpected body");
+                    respond(player,f,"problems",DeploymentDeltaWire.problems(problems(player,handle(s),f.operation())));
+                }
                 case "summary" -> {
                     var target = DeploymentCommands.detail(complete);
                     var room = target.room();

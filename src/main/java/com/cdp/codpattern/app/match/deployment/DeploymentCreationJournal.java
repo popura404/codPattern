@@ -53,7 +53,7 @@ public final class DeploymentCreationJournal {
         return storage.paths().metadata().resolve("deployment-v2/creation");
     }
 
-    private static Path file(ServerMapStorage storage, UUID player, UUID op, String suffix) {
+    static Path file(ServerMapStorage storage, UUID player, UUID op, String suffix) {
         return root(storage).resolve(player + "-" + op + suffix);
     }
 
@@ -85,7 +85,7 @@ public final class DeploymentCreationJournal {
     }
 
     /** A first-ever tool grant may precede the world's first periodic save. Persist just its UUID. */
-    private static UUID durableWorld(MinecraftServer server, ServerMapStorage storage) throws IOException {
+    static UUID durableWorld(MinecraftServer server, ServerMapStorage storage) throws IOException {
         UUID world = ToolWorldIdentity.get(server);
         String key = "codpattern_tool_world";
         Path file = storage.paths().world().resolve("data").resolve(key + ".dat");
@@ -212,15 +212,23 @@ public final class DeploymentCreationJournal {
         trim(storage, System.currentTimeMillis());
     }
 
-    private static void trim(ServerMapStorage storage, long now) throws IOException {
+    // One per-world budget for both kinds of closed operations. Pending repairs never enter either index.
+    static void trim(ServerMapStorage storage, long now) throws IOException {
         var index = CLOSED.computeIfAbsent(storage, ignored -> new LinkedHashMap<>());
-        for (var it = index.entrySet().iterator(); it.hasNext();) {
-            var head = it.next();
-            if (index.size() <= 4096 && now - head.getValue() < RETENTION) break;
+        var edits = DeploymentTransactionJournal.closed(storage);
+        while (!index.isEmpty() || !edits.isEmpty()) {
+            boolean edit = index.isEmpty() || !edits.isEmpty()
+                    && edits.values().iterator().next() < index.values().iterator().next();
+            var head = (edit ? edits : index).entrySet().iterator().next();
+            if (index.size() + edits.size() <= 4096 && now - head.getValue() < RETENTION) break;
+            if (edit) {
+                DeploymentTransactionJournal.evict(storage, head.getKey(), head.getValue());
+                continue;
+            }
             var record = read(storage, head.getKey());
             if (record.entry.closed == 0 || record.entry.closed != head.getValue()) throw new IOException("Changed result");
             Files.delete(head.getKey());
-            it.remove();
+            index.remove(head.getKey());
         }
     }
 
@@ -230,7 +238,9 @@ public final class DeploymentCreationJournal {
         StorageFiles.checkPath(path);
         if (Files.notExists(path, NOFOLLOW_LINKS)) {
             var pending = file(storage, player.getUUID(), operation, ".pending");
-            if (Files.notExists(pending, NOFOLLOW_LINKS)) return DeploymentResult.fail("unknown_result");
+            if (Files.notExists(pending, NOFOLLOW_LINKS))
+                return DeploymentResult.fail(DeploymentTransactionJournal.exists(storage, player.getUUID(), operation)
+                        ? "replay" : "unknown_result");
             path = pending;
         }
         var entry = read(storage, path).entry;
@@ -297,6 +307,19 @@ public final class DeploymentCreationJournal {
         }
         quarantine(destination());
         finish(DeploymentResult.fail("create_failed"));
+    }
+
+    static void checkOverlap(ServerMapStorage storage, Set<RoomId> rooms) throws IOException {
+        var root = root(storage);
+        StorageFiles.checkPath(root);
+        if (Files.notExists(root, NOFOLLOW_LINKS)) return;
+        try (var files = Files.newDirectoryStream(root, "*.pending")) {
+            for (var path : files) {
+                var entry = read(storage, path).entry;
+                if (rooms.contains(RoomId.of(entry.mode, entry.name)))
+                    throw new IOException("Creation and deployment recovery overlap at " + path);
+            }
+        }
     }
 
     /** Called after storage registration and before the map reader. Missing providers never cause deletion. */

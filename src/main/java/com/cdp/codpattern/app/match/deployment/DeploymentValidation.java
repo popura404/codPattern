@@ -65,7 +65,7 @@ public final class DeploymentValidation {
         return new DeploymentValidation(player, base, schema, range).validate(changes);
     }
 
-    private static String corner(ServerPlayer player, BlockPos old, BlockPos pos, DeploymentPicking.Hit hit) {
+    static String corner(ServerPlayer player, BlockPos old, BlockPos pos, DeploymentPicking.Hit hit) {
         var level = player.serverLevel();
         if (!level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos)) return "border";
         if (hit != null) return DeploymentPicking.verify(player, hit, false);

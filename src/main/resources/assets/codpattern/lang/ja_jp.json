@@ -247,6 +247,7 @@
     "screen.codpattern.deploy.status": "全 %1$s 地点    ·    リビジョン %2$s",
     "screen.codpattern.deploy.denied": "管理者権限が必要です",
     "screen.codpattern.deploy.rate_limited": "リクエストが多すぎます。しばらく待って再試行してください。",
+    "screen.codpattern.deploy.reference": "参照先のオブジェクトを確認してください。",
     "screen.codpattern.deploy.invalid_target": "対象が無効です。選択し直してください。",
     "screen.codpattern.deploy.expired": "セッションが終了しました。ツールを開き直してください。",
     "screen.codpattern.deploy.error": "配置データを読み込めません。サーバーログを確認してください。",

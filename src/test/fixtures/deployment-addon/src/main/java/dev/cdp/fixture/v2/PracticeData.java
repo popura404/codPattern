@@ -67,9 +67,11 @@ final class PracticeData {
                 throw new IllegalArgumentException("Invalid practice end point");
             return decoded;
         });
-        var layout = definition.has("layout") ? definition.getAsJsonObject("layout") : new JsonObject();
+        var layout = PracticeDeployment.layout(definition);
         summary = PracticeDeployment.counts(layout);
-        elements = PracticeDeployment.decode(layout, area);
+        elements = PracticeDeployment.decode(layout, area, "");
+        var errors = PracticeEdit.inspect(definition, area, elements);
+        if (!errors.isEmpty()) throw new IllegalArgumentException("Invalid practice data: " + errors.get(0));
     }
 
     static PracticeData empty(String name, ResourceLocation level, AreaData area) {
@@ -120,6 +122,10 @@ final class PracticeData {
     AreaData area() { return area; }
     Optional<SpawnPointData> end() { return end; }
     JsonObject copy() { return definition.deepCopy(); }
-    List<Element> elements() { return elements; }
+    List<Element> elements(String revision) {
+        // Id-less legacy arrays have session identities. Do not bake them into unrelated autosaves.
+        if (elements.stream().noneMatch(e -> e.id().startsWith("legacy-"))) return elements;
+        return PracticeDeployment.decode(PracticeDeployment.layout(definition), area, revision);
+    }
     DeploymentSummary summary() { return summary; }
 }

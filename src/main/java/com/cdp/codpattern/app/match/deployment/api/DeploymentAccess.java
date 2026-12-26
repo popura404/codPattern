@@ -30,6 +30,24 @@ public final class DeploymentAccess {
         DeploymentGateway.close(player, handle);
     }
 
+    public record Feet(UUID proof, net.minecraft.core.BlockPos position) {}
+    public static Feet feet(ServerPlayer player, Handle handle, RoomId room) {
+        return DeploymentGateway.feet(player,handle,room);
+    }
+    public static DeploymentResult save(ServerPlayer player, Handle handle, UUID operation, DeploymentDelta delta) {
+        return DeploymentGateway.save(player,handle,operation,delta);
+    }
+    public static String digest(DeploymentDelta delta) {
+        return com.cdp.codpattern.network.map.DeploymentFrame.digest(
+                com.cdp.codpattern.network.map.DeploymentDeltaWire.encode(delta));
+    }
+    public static DeploymentResult status(ServerPlayer player, Handle handle, RoomId room, UUID operation, String digest) {
+        return DeploymentGateway.status(player, handle, room, operation, digest, false);
+    }
+    public static List<DeploymentProblem> problems(ServerPlayer player, Handle handle, UUID operation) {
+        return DeploymentGateway.problems(player,handle,operation);
+    }
+
     public static DeploymentResult create(ServerPlayer player, Handle handle, UUID operation, DeploymentCreation request) {
         return DeploymentGateway.create(player, handle, operation, request);
     }

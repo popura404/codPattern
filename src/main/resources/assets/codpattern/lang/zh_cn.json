@@ -244,6 +244,7 @@
     "screen.codpattern.deploy.status": "共 %1$s 个点位    ·    修订 %2$s",
     "screen.codpattern.deploy.denied": "需要管理员权限",
     "screen.codpattern.deploy.rate_limited": "请求过于频繁，请稍后重试",
+    "screen.codpattern.deploy.reference": "引用无效，请检查关联对象",
     "screen.codpattern.deploy.invalid_target": "目标无效，请重新选择",
     "screen.codpattern.deploy.expired": "部署会话已失效，请重新打开工具",
     "screen.codpattern.deploy.error": "读取部署数据失败，请查看服务端日志",

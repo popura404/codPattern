@@ -30,6 +30,7 @@ def baseline = requireDistribution('baselineJar', findProperty('baselineJar') ?:
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
     compileOnly files(candidate)
+    testCompileOnly files(candidate)
 }
 
 // Keep the @Mod class on the *old* Java surface even when compiling a bridge against a new JAR.

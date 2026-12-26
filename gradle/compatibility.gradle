@@ -3,6 +3,7 @@ def compatibilityChecks = [
         runDeploymentPayload            : 'com.cdp.codpattern.network.map.DeploymentPayloadTest',
         runDeploymentFrames             : 'com.cdp.codpattern.adapter.forge.network.DeploymentFrameTest',
         runDeploymentHandshake          : 'com.cdp.codpattern.network.map.DeploymentHandshakeTest',
+        runDeploymentDelta              : 'com.cdp.codpattern.network.map.DeploymentDeltaTest',
         runDeploymentApiCompat          : 'com.cdp.codpattern.verification.DeploymentApiCompat',
         runDeploymentFixtures            : 'com.cdp.codpattern.app.match.deployment.DeploymentFixtureTest',
         runPointDraft                    : 'com.cdp.codpattern.client.gui.map.deploy.PointDraftTest',

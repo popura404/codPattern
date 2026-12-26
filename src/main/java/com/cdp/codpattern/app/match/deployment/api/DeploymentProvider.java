@@ -6,6 +6,7 @@ import java.util.Optional;
 public interface DeploymentProvider {
     DeploymentDescriptor descriptor();
     DeploymentReader reader();
+    default DeploymentPickPolicy picking() { return (level, layer, anchor, target, hit) -> ""; }
     default Optional<DeploymentWriter> writer() { return Optional.empty(); }
     default Optional<DeploymentValidator> validator() { return Optional.empty(); }
 }

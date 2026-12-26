@@ -8,6 +8,8 @@ import com.cdp.codpattern.app.match.deployment.api.DeploymentSummary;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.Capability;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentView;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentProblem;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.Feet;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.network.map.*;
 import net.minecraft.client.Minecraft;
@@ -118,6 +120,24 @@ public final class DeploymentLink {
                 done.accept(DeploymentResult.fail("unknown_result"));
             else done.accept(receipt.result());
         });
+    }
+
+    public static boolean feet(ToolGrant grant, RoomId room, BiConsumer<Feet,String> done) {
+        var listener = Minecraft.getInstance().getConnection();
+        if (!MapToolsClient.active(grant) || listener == null || !allows(room.gameType(),Access.SAVE)
+                || pending.containsKey("feet")) return false;
+        send(listener.getConnection(),grant.session(),UUID.randomUUID(),MapToolsClient.next(),"feet","feet",
+                pack(1024,b -> MapAdminData.writeRoom(b,room)),(data,error) ->
+                        done.accept(data == null ? null : unpack(data,24,b -> new Feet(b.readUUID(),b.readBlockPos())),error));
+        return true;
+    }
+
+    public static boolean problems(ToolGrant grant, UUID operation, java.util.function.Consumer<List<DeploymentProblem>> done) {
+        var listener = Minecraft.getInstance().getConnection();
+        if (!MapToolsClient.active(grant) || listener == null) return false;
+        send(listener.getConnection(),grant.session(),operation,MapToolsClient.next(),"problems","problems",
+                new byte[0],(data,error) -> done.accept(data == null ? List.of() : DeploymentDeltaWire.problems(data)));
+        return true;
     }
 
     public static boolean status(ToolGrant grant, RoomId room, UUID operation, String digest, boolean creation,

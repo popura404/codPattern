@@ -244,6 +244,7 @@
     "screen.codpattern.deploy.status": "%1$s points    ·    Revision %2$s",
     "screen.codpattern.deploy.denied": "Administrator permission required",
     "screen.codpattern.deploy.rate_limited": "Too many requests. Try again shortly.",
+    "screen.codpattern.deploy.reference": "Check references to missing objects.",
     "screen.codpattern.deploy.invalid_target": "Invalid target. Select again.",
     "screen.codpattern.deploy.expired": "Deployment session expired. Reopen the tool.",
     "screen.codpattern.deploy.error": "Could not read deployment data. Check the server log.",

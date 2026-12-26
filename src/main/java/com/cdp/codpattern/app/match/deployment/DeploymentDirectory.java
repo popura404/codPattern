@@ -10,7 +10,7 @@ import static com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*
 
 public final class DeploymentDirectory {
     private DeploymentDirectory() {}
-    private record Frozen(DeploymentDescriptor descriptor, DeploymentReader reader,
+    private record Frozen(DeploymentDescriptor descriptor, DeploymentReader reader, DeploymentPickPolicy picking,
                           Optional<DeploymentWriter> writer, Optional<DeploymentValidator> validator)
             implements DeploymentProvider {}
 
@@ -40,6 +40,7 @@ public final class DeploymentDirectory {
                     if (!mode.equals(d.mode())) d = new DeploymentDescriptor(mode, d.id(), d.version(),
                             d.create(), d.resize(), d.layers(), d.keyboard(), d.tools());
                     var frozen = new Frozen(d, Objects.requireNonNull(source.reader(), "reader"),
+                            Objects.requireNonNull(source.picking(), "picking"),
                             Objects.requireNonNull(source.writer(), "writer"),
                             Objects.requireNonNull(source.validator(), "validator"));
                     validate(frozen, definitions.get(mode));

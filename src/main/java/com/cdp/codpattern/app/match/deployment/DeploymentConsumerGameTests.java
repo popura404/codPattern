@@ -38,6 +38,88 @@ public final class DeploymentConsumerGameTests {
         h.succeed();
     }
 
+    private static void save(GameTestHelper h, DeploymentDescriptor d, DeploymentToolBinding tool,
+                             RoomId room, DeploymentPicking.Hit first, DeploymentPicking.Hit second) {
+        var level = h.getLevel();
+        var admins = new ArrayList<net.minecraft.server.level.ServerPlayer>();
+        var handles = new ArrayList<DeploymentAccess.Handle>();
+        var hand = tool.hands().iterator().next();
+        var operations = new ArrayList<UUID>();
+        DeploymentDelta delta = null;
+        try {
+            for (int i=0; i<4; i++) {
+                var admin = MapToolGameTests.player(h,true,new ArrayList<>());
+                admins.add(admin);
+                admin.setItemInHand(hand,new ItemStack(ForgeRegistries.ITEMS.getValue(tool.item())));
+                admin.setPos(Vec3.atBottomCenterOf(first.block().above()));
+                level.addNewPlayer(admin);
+                var handle = DeploymentAccess.open(admin,tool.id(),hand).orElseThrow();
+                handles.add(handle);
+                var view = DeploymentAccess.read(admin,handle,room);
+                if (delta == null) {
+                    var changes = new ArrayList<DeploymentDelta.Edit>();
+                    for (var l : d.layers()) {
+                        if (!l.actions().contains(DeploymentDescriptor.Action.ADD)) continue;
+                        if (l.fields().stream().anyMatch(f -> f.kind()!=DeploymentDescriptor.Kind.TEXT)) continue;
+                        if (l.anchors().size() > 2 || l.anchors().containsValue(DeploymentDescriptor.Pick.ADJACENT)) continue;
+                        for (var scope : l.keys()) {
+                            var hits = new LinkedHashMap<String,DeploymentPicking.Hit>();
+                            var feet = new HashMap<String,UUID>();
+                            var anchors = new LinkedHashMap<String,BlockPos>();
+                            for (var entry : l.anchors().entrySet()) {
+                                var name = entry.getKey();
+                                if (entry.getValue() == DeploymentDescriptor.Pick.FEET) {
+                                    var proof = DeploymentAccess.feet(admin,handle,room);
+                                    feet.put(name,proof.proof());
+                                    anchors.put(name,proof.position());
+                                } else {
+                                    var hit = anchors.isEmpty()?first:second;
+                                    hits.put(name,hit);
+                                    anchors.put(name,DeploymentPicking.target(entry.getValue(),hit,null));
+                                }
+                            }
+                            var fields = new HashMap<String,List<String>>();
+                            for (var field : l.fields()) fields.put(field.id(),List.of("区域"));
+                            var element = new DeploymentData.Element("item-"+changes.size(),l.id(),scope,anchors,0,0,fields);
+                            changes.add(new DeploymentDelta.Edit(DeploymentDescriptor.Action.ADD,
+                                    DeploymentDelta.Key.of(l,element),element,"",-1,hits,feet));
+                        }
+                    }
+                    delta = new DeploymentDelta(room,view.revision(),view.fingerprint(),null,changes);
+                    h.assertTrue(DeploymentDeltaWire.decode(DeploymentDeltaWire.encode(delta)).equals(delta),"Delta roundtrip");
+                }
+                var op = UUID.randomUUID();
+                operations.add(op);
+                h.assertTrue(DeploymentAccess.save(admin,handle,op,delta).error().equals("queued"),"save queue");
+            }
+            var digest = DeploymentAccess.digest(delta);
+            for (int i=0;i<admins.size();i++) {
+                var admin = admins.get(i);
+                var handle = handles.get(i);
+                var op = operations.get(i);
+                DeploymentSessionService.flushOne(admin.server);
+                var result = i == 0 ? DeploymentAccess.save(admin,handle,op,delta)
+                        : DeploymentAccess.status(admin,handle,room,op,digest);
+                if (i==0) {
+                    h.assertTrue(result.success(),"save failed "+result+" "+DeploymentAccess.problems(admin,handle,op));
+
+                    DeploymentAccess.close(admin,handle);
+                    var renewed = DeploymentAccess.open(admin,tool.id(),hand).orElseThrow();
+                    h.assertTrue(result.equals(DeploymentAccess.status(admin,renewed,room,op,digest)),"durable save replay");
+                    var after = DeploymentAccess.read(admin,renewed,room);
+                    h.assertTrue(after.revision().equals(result.revision()) && after.elements().size()==delta.edits().size(),
+                            "missing deployment data");
+                } else h.assertTrue(result.error().equals("stale"),"competing write "+result);
+            }
+            System.out.println("PASS external V2 4 writers, 1 publication, 3 stale, reconnect " + delta.edits().size());
+        } finally {
+            for (var admin : admins) {
+                DeploymentSessionService.logout(new net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(admin));
+                level.removePlayerImmediately(admin, Entity.RemovalReason.DISCARDED);
+            }
+        }
+    }
+
     private static void exercise(GameTestHelper h, DeploymentDescriptor descriptor, DeploymentToolBinding tool) {
         var level = h.getLevel();
         var player = MapToolGameTests.player(h, true, new ArrayList<>());
@@ -81,6 +163,8 @@ public final class DeploymentConsumerGameTests {
             h.assertTrue(DeploymentAccess.creationStatus(player, renewed, room, id, digest).equals(result),
                     "reconnect must read durable creation result");
             DeploymentAccess.close(player, renewed);
+            if (tool.access().contains(Access.SAVE))
+                save(h,descriptor,tool,room,create.first(),create.second());
             System.out.println("PASS external deployment factory, summary, status and replay " + room);
         } finally {
             DeploymentSessionService.logout(new net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
