@@ -15,6 +15,7 @@ public final class MapStorageMigration {
     private final String oldWorldName;
     private final Map<String, MapStorageRegistration> registrations = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile Journal journal;
+    private JsonObject originalJournal = new JsonObject();
     private volatile String journalError;
     private volatile boolean legacyCommonBlocked;
 
@@ -35,6 +36,8 @@ public final class MapStorageMigration {
     private static final class Journal {
         int layoutVersion = 1;
         String world;
+        UUID saveId;
+        boolean detached;
         String migrationId;
         String updatedAt;
         Map<String, String> versions = new LinkedHashMap<>();
@@ -51,9 +54,10 @@ public final class MapStorageMigration {
         if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
             try {
                 StorageFiles.checkPath(file);
-                Journal loaded = JSON.fromJson(Files.readString(file), Journal.class);
-                if (loaded == null || loaded.layoutVersion != 1 || loaded.units == null
-                        || !journal.world.equals(loaded.world)) throw new IOException("Invalid or relocated migration journal");
+                JsonObject document = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+                Journal loaded = JSON.fromJson(document, Journal.class);
+                if (!document.has("layoutVersion") || !document.has("units") || loaded.layoutVersion != 1
+                        || loaded.units == null || loaded.world == null) throw new IOException("Invalid migration journal");
                 for (var item : loaded.units.entrySet()) {
                     Unit unit = item.getValue();
                     if (unit == null || !item.getKey().equals(unit.id()) || unit.mode() == null || unit.files() == null
@@ -65,6 +69,24 @@ public final class MapStorageMigration {
                         throw new IOException("Malformed migration file manifest");
                     }
                 }
+                if (!journal.world.equals(loaded.world)) {
+                    try {
+                        StorageFiles.checkPath(markerPath());
+                        if (!Files.notExists(markerPath(), LinkOption.NOFOLLOW_LINKS))
+                            throw new IOException("Destination already has a migration marker");
+                        var relocation = new MigrationRelocation(paths, loaded.world, loaded.saveId);
+                        loaded.units = relocation.rebase(loaded.units);
+                        loaded.world = journal.world;
+                        // Historical markers still belong to the original path. Reading a copy
+                        // neither publishes a new marker nor writes back to the original world.
+                        loaded.detached = true;
+                    } catch (Exception failure) {
+                        throw new IOException("Invalid or relocated migration journal: " + failure.getMessage(), failure);
+                    }
+                } else if (loaded.saveId != null) {
+                    MigrationRelocation.saveIdentity(paths, loaded.saveId);
+                }
+                originalJournal = document;
                 loaded.units = new java.util.concurrent.ConcurrentHashMap<>(loaded.units);
                 journal = loaded;
             } catch (Exception e) {
@@ -149,7 +171,7 @@ public final class MapStorageMigration {
             for (Unit unit : journal.units.values()) {
                 if (!unit.state().equals("COMPLETE") && !unit.state().equals("DELETED")) return new Detection(true, false, "Incomplete migration: " + unit.id());
             }
-            if (journal.migrationId != null) {
+            if (journal.migrationId != null && !journal.detached) {
                 StorageFiles.checkPath(markerPath());
                 if (!Files.isRegularFile(markerPath())) return new Detection(false, true, "Migration marker missing");
                 Journal mirror = JSON.fromJson(Files.readString(markerPath()), Journal.class);
@@ -423,7 +445,12 @@ public final class MapStorageMigration {
         int failed = plan.problems().size();
         List<String> errors = new ArrayList<>(plan.problems());
         if (journalError != null) return new Result(0, failed + 1, false, journalError);
-        if (!plan.units().isEmpty()) journal.migrationId = UUID.randomUUID().toString();
+        if (!plan.units().isEmpty()) {
+            if (journal.detached && !Files.notExists(markerPath(), LinkOption.NOFOLLOW_LINKS))
+                return new Result(0, failed + 1, false, "Destination migration marker changed");
+            journal.migrationId = UUID.randomUUID().toString();
+            journal.detached = false;
+        }
         journal.versions = new LinkedHashMap<>(versions);
         for (Unit unit : plan.units()) {
             if (cancelled.getAsBoolean()) { failed++; errors.add("Migration interrupted; rerun confirm after restart"); break; }
@@ -485,7 +512,7 @@ public final class MapStorageMigration {
             }
         }
         boolean marked = false;
-        if (journal.migrationId != null && journalError == null) {
+        if (journal.migrationId != null && !journal.detached && journalError == null) {
             try {
                 saveJournal();
                 StorageFiles.write(markerPath(), JSON.toJson(journal));
@@ -511,8 +538,35 @@ public final class MapStorageMigration {
     }
 
     private synchronized void saveJournal() throws IOException {
+        journal.saveId = MigrationRelocation.saveIdentity(paths, journal.saveId);
         journal.updatedAt = Instant.now().toString();
-        StorageFiles.write(journalPath(), JSON.toJson(journal));
+        JsonObject next = JSON.toJsonTree(journal).getAsJsonObject();
+        preserveExtensions(originalJournal, next);
+        if (originalJournal.has("units")) {
+            var previous = originalJournal.getAsJsonObject("units");
+            for (var item : next.getAsJsonObject("units").entrySet()) {
+                if (!previous.has(item.getKey())) continue;
+                var old = previous.getAsJsonObject(item.getKey());
+                var unit = item.getValue().getAsJsonObject();
+                preserveExtensions(old, unit);
+                var files = unit.getAsJsonArray("files");
+                var before = old.getAsJsonArray("files");
+                for (int i = 0; i < Math.min(before.size(), files.size()); i++) {
+                    var prior = before.get(i).getAsJsonObject();
+                    var current = files.get(i).getAsJsonObject();
+                    if (prior.get("sha256").equals(current.get("sha256")) && prior.get("source").equals(current.get("source")))
+                        preserveExtensions(prior, current);
+                }
+            }
+        }
+        StorageFiles.write(journalPath(), JSON.toJson(next));
+        originalJournal = next;
+    }
+
+    private static void preserveExtensions(JsonObject previous, JsonObject next) {
+        previous.entrySet().forEach(field -> {
+            if (!next.has(field.getKey())) next.add(field.getKey(), field.getValue().deepCopy());
+        });
     }
 
     /** A receipt is captured before archival and can be persisted by its caller. */
@@ -530,6 +584,7 @@ public final class MapStorageMigration {
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw new FileAlreadyExistsException(target.toString());
         if (journalError != null) throw new IOException(journalError);
         boolean markerPresent = Files.exists(markerPath(), LinkOption.NOFOLLOW_LINKS);
+        if (markerPresent && journal.detached) throw new IOException("Unexpected migration marker for relocated world");
         JsonElement previousMarkerUnit = null;
         if (markerPresent) {
             JsonObject marker = readMarker();

@@ -11,6 +11,8 @@ public final class MapStorageMigrationCompatTest {
     private record Fixture(Path base, MapStoragePaths paths, MapStorageMigration migration) {}
     public static void main(String[] args) throws Exception {
         testReadOnlyAndMove();
+        testCopiedSave();
+        testLegacyArchiveCopy();
         testReversibleArchiveMetadata();
         testConflict();
         testInterruptedResume();
@@ -122,6 +124,102 @@ public final class MapStorageMigrationCompatTest {
                 "copying migration metadata cannot rebind it to another world");
         require(Files.mismatch(f.migration.journalPath(), copy) == -1 && Files.readString(target).equals(bytes),
                 "relocation protection leaves both journals and source world intact");
+    }
+    private static MapStoragePaths copySave(Fixture f) throws Exception {
+        var copy = new MapStoragePaths(f.base.resolve("copy"), f.base.resolve("game"));
+        try (var entries = Files.walk(f.paths.world())) {
+            for (Path item : entries.toList()) Files.copy(item, copy.world().resolve(f.paths.world().relativize(item)));
+        }
+        return copy;
+    }
+    private static void testCopiedSave() throws Exception {
+        Fixture f = fixture();
+        oldMap(f, "frontline", "Arena", "Arena");
+        require(execute(f.migration).completed() == 1, "migrate copy fixture");
+        Path original = f.paths.map("builtin/frontline", "Arena").resolve("map.json");
+        String marker = Files.readString(f.migration.markerPath());
+        String journal = Files.readString(f.migration.journalPath());
+        var paths = copySave(f);
+        Path manifest = paths.metadata().resolve("migration.json");
+        Path map = paths.map("builtin/frontline", "Arena").resolve("map.json");
+        var json = com.google.gson.JsonParser.parseString(journal).getAsJsonObject();
+        String key = "frontline/" + MapStoragePaths.mapDirectory("Arena");
+        var unit = json.getAsJsonObject("units").getAsJsonObject(key);
+        json.addProperty("futureRoot", "kept");
+        unit.addProperty("futureUnit", 42);
+        unit.getAsJsonArray("files").get(0).getAsJsonObject().addProperty("futureEntry", true);
+        write(manifest, json.toString());
+        write(map, "{\"mapName\":\"Arena\",\"levelName\":\"minecraft:overworld\",\"edited\":true}");
+        var moved = engine(paths, false);
+        require(!moved.blocksMap("frontline", "Arena") && !moved.detect().uncertain()
+                && moved.inspect().problems().isEmpty(), "complete world copy survives later edits");
+        require(Files.readString(manifest).equals(json.toString()) && Files.notExists(moved.markerPath()), "copy inspection is read only");
+        for (String record : List.of("management/job.json", "deployment/job.pending", "deployment-v2/creation/job.pending",
+                "deployment-v2/transactions/job.pending", "deletions/job.json")) {
+            Path pending = paths.metadata().resolve(record);
+            write(pending, "{\"stage\":\"DELETING\"}");
+            require(engine(paths, false).blocksMap("frontline", "Arena"), "do not relocate pending " + record);
+            Files.delete(pending);
+        }
+        for (String state : List.of("PREPARED", "COMMITTED", "INCOMPLETE")) {
+            unit.addProperty("state", state);
+            write(manifest, json.toString());
+            require(engine(paths, false).blocksMap("frontline", "Arena"), "cannot transfer cleanup rights for " + state);
+        }
+        unit.addProperty("state", "COMPLETE");
+        write(manifest, json.toString());
+        write(moved.markerPath(), marker);
+        require(engine(paths, false).blocksMap("frontline", "Arena"), "existing destination marker prevents takeover");
+        Files.delete(moved.markerPath());
+        Path id = paths.world().resolve("data/codpattern/map-storage-id");
+        String identity = Files.readString(id);
+        write(id, UUID.randomUUID().toString());
+        require(engine(paths, false).blocksMap("frontline", "Arena"), "mismatched world identity");
+        write(id, identity);
+        moved = engine(paths, false);
+        var receipt = moved.prepareArchive("frontline", "Arena");
+        moved.archive(receipt);
+        var after = engine(paths, false);
+        require(!after.blocksMap("frontline", "Arena") && !after.detect().uncertain(), "local archive reopens after rebinding");
+        after.restoreArchive(receipt);
+        var saved = com.google.gson.JsonParser.parseString(Files.readString(manifest)).getAsJsonObject();
+        var savedUnit = saved.getAsJsonObject("units").getAsJsonObject(key);
+        var file = savedUnit.getAsJsonArray("files").get(0).getAsJsonObject();
+        require(saved.get("world").getAsString().equals(paths.world().toString()) && file.get("target").getAsString().equals(map.toString())
+                && Files.isRegularFile(map), "receipt restores only into the local save");
+        require(saved.has("futureRoot") && savedUnit.has("futureUnit") && file.has("futureEntry"), "unknown journal fields survive rebinding");
+        require(Files.readString(f.migration.markerPath()).equals(marker) && Files.readString(f.migration.journalPath()).equals(journal)
+                && Files.isRegularFile(original) && Files.notExists(after.markerPath()), "source world and legacy marker unchanged");
+        json.remove("saveId");
+        write(manifest, json.toString());
+        Files.delete(id);
+        require(engine(paths, false).blocksMap("frontline", "Arena"), "unbound legacy copy must match manifest digests");
+        Files.copy(original, map, StandardCopyOption.REPLACE_EXISTING);
+        require(!engine(paths, false).blocksMap("frontline", "Arena"), "verified legacy manifest without storage ID");
+    }
+    private static void testLegacyArchiveCopy() throws Exception {
+        Fixture f = fixture();
+        Path source = f.paths.map("builtin/frontline", "Old");
+        write(source.resolve("map.json"), "{\"mapName\":\"Old\",\"levelName\":\"minecraft:overworld\"}");
+        var receipt = f.migration.prepareArchive("frontline", "Old");
+        f.migration.archive(receipt);
+        var paths = copySave(f);
+        var file = paths.metadata().resolve("migration.json");
+        var journal = com.google.gson.JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        journal.remove("saveId");
+        Files.delete(paths.world().resolve("data/codpattern/map-storage-id"));
+        write(file, journal.toString());
+        var copy = engine(paths, false);
+        require(!copy.blocksMap("frontline", "New") && !copy.commonRulesPending(), "legacy deletion archive opens at copied path");
+        var original = Path.of(receipt.target()).resolve("map.json");
+        var archived = paths.world().resolve(f.paths.world().relativize(original));
+        write(archived, "{\"mapName\":\"Wrong\"}");
+        require(engine(paths, false).blocksMap("frontline", "New"), "mismatched archive rejected");
+        Files.delete(archived);
+        Files.createSymbolicLink(archived, original);
+        require(engine(paths, false).blocksMap("frontline", "New") && Files.isRegularFile(original), "cannot read through a copied link");
+        Files.delete(archived);
+        require(engine(paths, false).blocksMap("frontline", "New"), "missing archive cannot prove a legacy copy");
     }
     private static void testConflict() throws Exception {
         Fixture f = fixture(); Path source = oldMap(f, "frontline", "arena", "arena");
