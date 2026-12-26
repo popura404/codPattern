@@ -135,12 +135,14 @@ final class AreaForm {
     }
 
     void buildRange(DeploymentHud hud, int x, int width, Runnable inspect) {
-        var base = workspace.draft().baseline();
+        var elements = workspace.elements();
+        var first = elements == null ? workspace.draft().baseline().first() : elements.base().first();
+        var second = elements == null ? workspace.draft().baseline().second() : elements.base().second();
         var data = range.data();
         hud.text(x, 41, width, t("range_resize"), GOLD);
         hud.text(x, 61, width, t("range_base"), MUTED);
-        hud.text(x, 78, width, "A    " + pos(base.first()), BLUE);
-        hud.text(x, 94, width, "B    " + pos(base.second()), BLUE);
+        hud.text(x, 78, width, "A    " + pos(first), BLUE);
+        hud.text(x, 94, width, "B    " + pos(second), BLUE);
         corners(hud, x, width, data.first(), data.second(), data.first(), data.second());
         String issue = range.validate();
         int excluded = range.outsideCount();
@@ -176,7 +178,7 @@ final class AreaForm {
             long height = Math.abs((long) a.getY() - b.getY());
             hud.text(x, 262, width, admin("size", Math.abs(a.getX() - b.getX()) + 1,
                     height + 1, Math.abs(a.getZ() - b.getZ()) + 1), WHITE);
-            hud.text(x, 276, width, t("usable", height), BLUE);
+            if (workspace.elements() == null) hud.text(x, 276, width, t("usable", height), BLUE);
         } else hud.text(x, 239, width, t("incomplete"), MUTED);
     }
 

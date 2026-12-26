@@ -32,12 +32,14 @@ public final class CreationDraftTest {
             sent.pick(hit(8, 65, 8));
             UUID op = UUID.randomUUID();
             var digest = com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(sent.data());
-            sent.submitted(op, digest);
+            check(sent.submitted(op, digest), "persist operation before sending");
+            check(!sent.submitted(UUID.randomUUID(), digest), "pending operation cannot be replaced");
             var recovered = store(root).creation(FTL);
             check(op.equals(recovered.operation()) && digest.equals(recovered.digest())
                     && "北港".equals(recovered.target()), "recover operation without a session token");
-            recovered.submitted(null, null);
+            check(recovered.submitted(null, null), "persist terminal failure");
             check(store(root).creation(FTL).operation() == null, "confirmed terminal failure can be edited");
+            failedSubmission(sandbox.resolve("unsent"));
             fallback(sandbox.resolve("blocked"));
             reject(sandbox.resolve("corrupt"));
             System.out.println("PASS creation: picks, raw inputs, recovery, scope, coalescing, conflict and safe failure");
@@ -120,6 +122,24 @@ public final class CreationDraftTest {
                 && !fresh.name().isEmpty(), "reset only selection");
         check(fresh.discard() && !store.hasCreation(FTL) && store.hasCreation(TDM), "discard only one draft");
         check(!store.creation(FTL).id().equals(fresh.id()), "new draft gets a fresh ID");
+    }
+
+    private static void failedSubmission(Path root) throws IOException {
+        Files.writeString(root, "occupied");
+        var draft = store(root).creation(FTL);
+        draft.name("未发送");
+        draft.pick(hit(1, 60, 1));
+        draft.pick(hit(5, 70, 5));
+        var digest = com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(draft.data());
+        check(!draft.submitted(UUID.randomUUID(), digest) && draft.operation() == null && draft.memoryOnly(),
+                "creation cannot be sent on local persistence failure");
+        var retry = store(root).creation(FTL);
+        check(retry.data().equals(draft.data()) && retry.operation() == null && retry.digest() == null
+                && retry.target() == null && Files.readString(root).equals("occupied"), "no phantom pending receipt");
+        Files.delete(root);
+        var op = UUID.randomUUID();
+        check(retry.submitted(op, digest) && !retry.memoryOnly() && op.equals(store(root).creation(FTL).operation()),
+                "retry persists fresh operation");
     }
 
     private static void fallback(Path root) throws IOException {

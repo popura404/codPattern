@@ -24,6 +24,7 @@ public final class DeploymentScreen extends Screen {
     private final DeploymentViewport viewport;
     private DeploymentPanel panel;
     private Language language;
+    private ElementDraft displayed;
     private boolean closed, escapeHeld, tabHeld, saveHeld, released;
     private int actionHeld = -1;
     private int canvasWidth, canvasHeight;
@@ -107,6 +108,16 @@ public final class DeploymentScreen extends Screen {
         }
         boolean loading = workspace.loading();
         workspace.tick();
+        if (displayed != workspace.elements()) {
+            displayed = workspace.elements();
+            viewport.cancel();
+            if (displayed != null) {
+                if (workspace.resizing()) viewport.tool("select");
+                else if (workspace.beginPlacement()) viewport.tool("place");
+                else if (!workspace.editable() && !"measure".equals(viewport.tool())) viewport.tool("select");
+            }
+            panel.changed();
+        }
         if (language != Language.getInstance() || loading != workspace.loading()) {
             language = Language.getInstance();
             panel.changed();
@@ -160,7 +171,7 @@ public final class DeploymentScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
-        if (key == GLFW.GLFW_KEY_S && hasControlDown() && (!panel.typing() || workspace.creation() != null || workspace.resizing())) {
+        if (key == GLFW.GLFW_KEY_S && hasControlDown()) {
             if (!saveHeld) panel.submit();
             saveHeld = true;
             panel.changed();
@@ -202,7 +213,8 @@ public final class DeploymentScreen extends Screen {
     }
 
     @Override public void onClose() {
-        if (!closed && !panel.back() && !viewport.back() && !panel.guardExit()) minecraft.setScreen(null);
+        if (closed || panel.back() || viewport.back()) return;
+        if (!panel.guardExit()) minecraft.setScreen(null);
     }
 
     @Override public void removed() {
@@ -213,6 +225,8 @@ public final class DeploymentScreen extends Screen {
             if (panel != null) panel.close();
         } finally {
             try {
+                displayed = null;
+                DeploymentComponents.release();
                 viewport.close();
             } finally {
                 MapToolsClient.close(grant);

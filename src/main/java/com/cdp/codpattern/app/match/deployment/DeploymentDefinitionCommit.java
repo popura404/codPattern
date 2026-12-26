@@ -50,6 +50,9 @@ final class DeploymentDefinitionCommit {
                 var b = DeploymentValidation.corner(player,view.second(),range.second(),range.secondHit());
                 if (!a.isEmpty() || !b.isEmpty()) return new DeploymentResult(null,"",a.isEmpty()?b:a,a.isEmpty()?"B":"A");
             }
+            var usedProofs = new java.util.HashSet<java.util.UUID>();
+            for (var edit : delta.edits()) for (var proof : edit.feet().values())
+                if (!usedProofs.add(proof)) return fail("invalid_target");
             var result = DeploymentBatch.apply(provider.descriptor(),view,delta,
                     (layer,old,edit) -> verify(session,provider,layer,old,edit));
             DeploymentPayload.encode(new DeploymentView(room,view.revision(),view.fingerprint(),view.dimension(),
@@ -118,7 +121,10 @@ final class DeploymentDefinitionCommit {
             var pick = anchor.getValue();
             var hit = edit.hits().get(name);
             var proof = edit.feet().get(name);
-            String error = pick == Pick.FEET ? proof != null && pos.equals(s.extension.positions.get(proof)) ? "" : "miss"
+            var sample = s.extension.positions.get(proof);
+            String error = pick == Pick.FEET ? sample != null && sample.base() == s.extension.base
+                    && l.id().equals(sample.layer()) && name.equals(sample.anchor()) && pos.equals(sample.pos())
+                    && !sample.expired(player.server.getTickCount()) ? "" : "feet_again"
                     : DeploymentPicking.verify(player,hit,pick == Pick.STANDING);
             if (error.isEmpty() && !pos.equals(DeploymentPicking.target(pick,hit,pos))) error = "changed";
             if (error.isEmpty()) error = DeploymentPicking.destination(player,pos,pick == Pick.ADJACENT || pick == Pick.ABOVE);

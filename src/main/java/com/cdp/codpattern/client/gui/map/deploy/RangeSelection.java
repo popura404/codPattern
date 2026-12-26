@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 /** The in-progress two-corner form is separate from the last range applied to the point draft. */
 public final class RangeSelection {
@@ -34,7 +35,7 @@ public final class RangeSelection {
     }
 
     private final DeploymentRange baseline;
-    private final DeploymentSnapshot snapshot;
+    private final ToIntFunction<DeploymentRange> countOutside;
     private final Consumer<RangeSelection> changed;
     private final State initial;
     private DeploymentRange raw;
@@ -47,8 +48,13 @@ public final class RangeSelection {
 
     RangeSelection(DeploymentRange baseline, DeploymentRange applied, DeploymentSnapshot snapshot,
                    State saved, Consumer<RangeSelection> changed) {
+        this(baseline, applied, range -> outside(snapshot, range), saved, changed);
+    }
+
+    RangeSelection(DeploymentRange baseline, DeploymentRange applied, ToIntFunction<DeploymentRange> countOutside,
+                   State saved, Consumer<RangeSelection> changed) {
         this.baseline = baseline;
-        this.snapshot = snapshot;
+        this.countOutside = countOutside;
         this.changed = changed;
         raw = new DeploymentRange(applied.firstHit() == null ? baseline.first() : applied.firstHit().block(),
                 applied.secondHit() == null ? baseline.second() : applied.secondHit().block(),
@@ -146,7 +152,7 @@ public final class RangeSelection {
     private void rebuild() {
         data = adjusted(raw, low, high, firstHigh);
         dirty = !initial.equals(state());
-        outside = data.first() == null || data.second() == null ? 0 : outside(snapshot, data);
+        outside = data.first() == null || data.second() == null ? 0 : countOutside.applyAsInt(data);
     }
 
     private static DeploymentRange adjusted(DeploymentRange raw, String low, String high, boolean firstHigh) {

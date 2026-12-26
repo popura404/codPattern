@@ -2,19 +2,23 @@ package com.cdp.codpattern.client.gui.map.deploy;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.Mth;
 
-import java.util.List;
+import java.util.*;
+import java.util.function.BiConsumer;
+import java.util.function.IntFunction;
 
 import static com.cdp.codpattern.client.gui.map.deploy.DeploymentHud.*;
 import static com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind.*;
 
 /** All destructive and whole-map actions review the captured target. A changed snapshot cancels review. */
 final class DeploymentReview {
-    enum Page { CHECKS, HISTORY, CLEAR, DISCARD, SUBMIT, EXIT, MERGE, CONFLICT, TEAMS }
+    enum Page { CHECKS, HISTORY, CLEAR, DISCARD, SUBMIT, EXIT, MERGE, CONFLICT, TEAMS, CHOOSE, MERGE_ONE, REPAIR }
+    record Choice(String text, boolean active, Runnable action) {}
     private static final int ROW = 23, VISIBLE = 9, WIDTH = 458;
     private final DeploymentWorkspace workspace;
     private final DeploymentViewport viewport;
@@ -25,6 +29,14 @@ final class DeploymentReview {
     private int x, y, offset, limit;
     private String team;
     private SpawnPointKind kind;
+    private ElementDraft elements;
+    private long version;
+    private String title, hint;
+    private int count;
+    private IntFunction<Choice> choices;
+    private List<Choice> entries;
+    private Element donor;
+    private BiConsumer<String,String> locate;
 
     DeploymentReview(DeploymentWorkspace workspace, DeploymentViewport viewport, DeploymentHud hud) {
         this.workspace = workspace;
@@ -33,14 +45,24 @@ final class DeploymentReview {
     }
 
     boolean active() { return page != null; }
+    void onProblem(BiConsumer<String,String> callback) { locate = callback; }
     void dismiss() {
         page = null;
         checks = null;
         data = null;
+        elements = null;
+        entries = null;
+        choices = null;
+        donor = null;
     }
 
     void open(Page next) {
-        if (workspace.writing() || workspace.snapshot() == null) return;
+        if (workspace.writing()) return;
+        if (workspace.elements() != null) {
+            openElements(next);
+            return;
+        }
+        if (workspace.snapshot() == null) return;
         if (next == Page.CHECKS && workspace.resizing() && !workspace.selection().validate().isEmpty()) return;
         if (next != Page.CHECKS && next != Page.TEAMS && workspace.draft() == null) return;
         data = workspace.snapshot();
@@ -54,6 +76,8 @@ final class DeploymentReview {
     }
 
     private boolean valid() {
+        if (elements != null) return active() && elements == workspace.elements()
+                && version == elements.version() && !workspace.writing();
         return active() && data == workspace.snapshot() && !workspace.writing()
                 && team.equals(workspace.team()) && kind == workspace.kind();
     }
@@ -74,9 +98,15 @@ final class DeploymentReview {
         hud.panel(0, 0, width, height, 0x82080D11);
         hud.panel(x - 14, y - 14, WIDTH + 28, 390, BAR);
         hud.panel(x - 14, y - 14, WIDTH + 28, 2, GOLD);
-        hud.text(x, y, WIDTH - 30, t(page.name().toLowerCase(java.util.Locale.ROOT)), GOLD);
-        hud.text(x, y + 21, WIDTH, data.room().mapName() + "   ·   " + data.room().gameType() + "   ·   " + data.dimension(), WHITE);
+        hud.text(x, y, WIDTH - 30, page == Page.CHOOSE ? title : t(page.name().toLowerCase(java.util.Locale.ROOT)), GOLD);
+        var room = elements != null ? elements.base().room() : data.room();
+        String dimension = elements != null ? elements.base().dimension() : data.dimension();
+        hud.text(x, y + 21, WIDTH, room.mapName() + "   ·   " + room.gameType() + "   ·   " + dimension, WHITE);
         hud.button(x + WIDTH - 23, y, 23, "×", false, this::dismiss);
+        if (elements != null) {
+            displayElements(elements);
+            return;
+        }
         var draft = workspace.draft();
         switch (page) {
             case TEAMS -> {
@@ -135,6 +165,140 @@ final class DeploymentReview {
                 }
             }
         }
+    }
+
+    void choose(String title, String hint, int count, IntFunction<Choice> choices) {
+        if (workspace.elements() == null || workspace.writing()) return;
+        open(Page.CHOOSE);
+        this.title = title;
+        this.hint = hint;
+        this.count = count;
+        this.choices = choices;
+    }
+
+    private void openElements(Page next) {
+        dismiss();
+        var d = workspace.elements();
+        elements = d;
+        version = d.version();
+        page = next;
+        offset = limit = 0;
+        viewport.cancel();
+        switch (page) {
+            case HISTORY -> {
+                var history = d.history();
+                offset = Math.max(0, d.step() - VISIBLE + 2);
+                count = history.size() + 1;
+                choices = i -> new Choice("#" + i + "    " + t(i == 0 ? "baseline" : history.get(i - 1)),
+                        d.step() == i, () -> { if (workspace.editable()) d.jump(i); });
+            }
+            case CHECKS -> entries = ElementInspection.problems(d, workspace.problems(), locate);
+            case MERGE -> {
+                var donors = d.elements().stream().filter(e -> e.layer().equals(d.layer().id())
+                        && !e.scope().equals(d.scope())).toList();
+                count = donors.size();
+                choices = i -> {
+                    var e = donors.get(i);
+                    return new Choice(ElementOptions.label(d.descriptor(), e.scope()) + "   ·   "
+                            + ElementOptions.describe(d.descriptor(), e), false, () -> {
+                        open(Page.MERGE_ONE);
+                        donor = e;
+                    });
+                };
+            }
+            case EXIT, SUBMIT, DISCARD, CONFLICT -> entries = ElementInspection.changes(d);
+            default -> { }
+        }
+    }
+
+    private void displayElements(ElementDraft d) {
+        String name = ElementOptions.label(d.descriptor(), d.layer().id()) + "   /   "
+                + ElementOptions.label(d.descriptor(), d.scope());
+        switch (page) {
+            case HISTORY, CHOOSE, MERGE -> {
+                String note = page == Page.CHOOSE ? hint : page == Page.MERGE ? t("choose_source", name)
+                        : t("history_steps", d.step(), count - 1);
+                hud.text(x, y + 45, WIDTH, note, BLUE);
+                rows(count);
+                if (count == 0) hud.text(x, y + 86, WIDTH, t("no_choices"), MUTED);
+                for (int i = offset; i < stop(); i++) {
+                    var choice = choices.apply(i);
+                    row(i, choice.text(), choice.active(), choice.action());
+                }
+                pageButtons();
+            }
+            case CLEAR -> {
+                hud.text(x, y + 60, WIDTH, t("clear_elements", name, d.visible().size()), WARNING);
+                hud.text(x, y + 83, WIDTH, t("clear_note"), MUTED);
+                confirm(t("clear"), () -> workspace.message(d.clear()));
+            }
+            case MERGE_ONE -> {
+                var source = donor;
+                hud.text(x, y + 60, WIDTH, t("merge_item", name, d.visible().size(), d.visible().size() + 1), WARNING);
+                hud.text(x, y + 83, WIDTH, ElementOptions.label(d.descriptor(), source.scope()) + "   ·   "
+                        + ElementOptions.describe(d.descriptor(), source), WHITE);
+                confirm(t("merge"), () -> workspace.message(d.merge(source.id())));
+            }
+            case REPAIR -> {
+                hud.text(x, y + 60, WIDTH, t("repair_note"), WARNING);
+                hud.text(x, y + 83, WIDTH, name + "   ·   " + ElementOptions.describe(d.descriptor(), d.selected()), WHITE);
+                confirm(t("repair"), () -> workspace.message(d.repair()));
+            }
+            case CHECKS -> {
+                hud.text(x, y + 43, WIDTH, t("element_checks", d.elements().size(), entries.size()), BLUE);
+                hud.text(x, y + 61, WIDTH, t("element_check_note"), MUTED);
+                rows(entries.size());
+                for (int i = offset; i < stop(); i++) {
+                    var entry = entries.get(i);
+                    if (entry.action() != null) row(i, entry.text(), false, entry.action());
+                    else hud.text(x, rowY(i) + 3, WIDTH - 9, entry.text(), WARNING);
+                }
+                action(0, 2, admin("refresh"), false, () -> open(Page.CHECKS));
+                action(1, 2, admin("back"), false, this::dismiss);
+            }
+            case DISCARD, CONFLICT, EXIT, SUBMIT -> {
+                boolean exit = page == Page.EXIT;
+                String note = page == Page.DISCARD ? t("discard_note") : d.uncertain()
+                        ? t("unknown_result") : d.conflict() ? t("stale") : t("submit_note");
+                hud.text(x, y + 43, WIDTH, note, WARNING);
+                hud.text(x, y + 61, WIDTH, d.differences(), BLUE);
+                rows(entries.size());
+                for (int i = offset; i < stop(); i++)
+                    hud.text(x, rowY(i) + 3, WIDTH - 9, entries.get(i).text(), entries.get(i).active() ? GOLD : WHITE);
+                if (page == Page.DISCARD) {
+                    confirm(t("discard"), () -> workspace.discard(false));
+                } else if (page == Page.CONFLICT) {
+                    action(0, 3, admin("refresh"), true, workspace::refresh);
+                    if (!d.uncertain()) action(1, 3, t("discard"), false, () -> open(Page.DISCARD));
+                    action(2, 3, admin("back"), false, this::dismiss);
+                } else {
+                    String issue = workspace.saveIssue();
+                    if (d.uncertain()) action(0, 2, t("verify_save"), true, workspace::verifySave);
+                    else if (issue.isEmpty()) action(0, 2, t(exit ? "save_exit" : "submit"), true, () -> workspace.save(exit));
+                    else action(0, 2, reason(issue) + "    ›", false, () -> open(Page.CHECKS));
+                    action(1, 2, admin("continue"), false, this::dismiss);
+                    if (exit) {
+                        action(0, 2, t("keep_exit"), false, workspace::keepAndExit, 341);
+                        if (!d.uncertain()) action(1, 2, t("discard_exit"), false, () -> workspace.discard(true), 341);
+                    }
+                }
+            }
+            default -> dismiss();
+        }
+    }
+
+    private void pageButtons() {
+        if (limit > 0) {
+            hud.text(x, y + 62, WIDTH, (offset + 1) + " – " + stop() + " / " + count, MUTED);
+            if (offset > 0) hud.button(x, y + 315, 146, "‹   " + t("previous_page"), false, () -> scroll(-VISIBLE));
+            if (offset < limit) hud.button(x + 152, y + 315, 146, t("next_page") + "   ›", false, () -> scroll(VISIBLE));
+        }
+        action(2, 3, admin("back"), false, this::dismiss);
+    }
+
+    private void confirm(String label, Runnable action) {
+        action(0, 2, label, true, action);
+        action(1, 2, admin("cancel"), false, this::dismiss);
     }
 
     static String teamName(String team) {

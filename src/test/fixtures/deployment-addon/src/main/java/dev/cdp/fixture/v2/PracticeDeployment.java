@@ -77,7 +77,7 @@ enum PracticeDeployment implements DeploymentProvider, DeploymentReader {
         if (PracticeResources.manages(id)) actions.add(Action.REPAIR);
         if (cardinality == Cardinality.ORDERED) actions.add(Action.REORDER);
         return new Layer(section, id, scope, keys, shape, cardinality, max, anchors, List.of(fields), actions,
-                "layout." + id, "");
+                "layout." + id, id.equals("checkpoint") ? DeploymentFixture.MOD_ID + ":gate" : "");
     }
 
     private static Map<String, Pick> barrier() {

@@ -18,6 +18,7 @@ final class DeploymentHud {
     private final List<Cell> cells = new ArrayList<>();
     private final Font font;
     private int modalStart;
+    private int tooltipWidth;
     private String tooltipText;
     private List<FormattedCharSequence> tooltipLines;
 
@@ -75,19 +76,23 @@ final class DeploymentHud {
             }
             if (!c.label.isEmpty()) g.drawString(font, c.label, c.x + (c.action == null ? 0 : 6),
                     c.y + (c.height - font.lineHeight) / 2, c.color, false);
-            if (hover && !c.full.equals(c.label)) tooltip = c.full;
+            if (hover) tooltip = c.full.equals(c.label) ? null : c.full;
         }
         if (tooltip != null) {
-            if (!tooltip.equals(tooltipText)) {
+            int wrap = Math.max(1,Math.min(310,width-20));
+            if (wrap != tooltipWidth || !tooltip.equals(tooltipText)) {
                 tooltipText = tooltip;
-                tooltipLines = font.split(Component.literal(tooltip), 310);
+                tooltipWidth = wrap;
+                tooltipLines = font.split(Component.literal(tooltip), wrap);
             }
             var lines = tooltipLines;
-            int x = Mth.clamp(mx + 8, 3, width - 330);
-            int y = Mth.clamp(my + 14, 3, height - lines.size() * 12 - 14);
-            g.fill(x, y, x + 324, y + lines.size() * 12 + 10, BAR);
-            for (var line : lines) {
-                g.drawString(font, line, x + 7, y + 5, WHITE, false);
+            int count = Math.min(lines.size(), Math.max(1,(height-16)/12));
+            int x = Mth.clamp(mx + 8, 3, width - wrap - 17);
+            int y = Mth.clamp(my + 14, 3, height - count * 12 - 14);
+            g.fill(x, y, x + wrap + 14, y + count * 12 + 10, BAR);
+            for (int i = 0; i < count; i++) {
+                if (i == count - 1 && lines.size() > count) g.drawString(font, "…", x + 7, y + 5, WHITE, false);
+                else g.drawString(font, lines.get(i), x + 7, y + 5, WHITE, false);
                 y += 12;
             }
         }

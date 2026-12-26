@@ -29,6 +29,7 @@ import static com.cdp.codpattern.client.gui.map.deploy.DeploymentHud.*;
 public final class DeploymentOverlay {
     private static final int CORAL = 0xFFFF8372;
     private static final int[] COLORS = {CORAL, BLUE, 0xFFA9E387, 0xFFBD9EF9, 0xFF66E8C9};
+    static int color(int key) { return COLORS[Math.floorMod(key, COLORS.length)]; }
     private static final double[] CIRCLE = new double[17];
     static {
         for (int i = 0; i <= 16; ++i) CIRCLE[i] = Math.sin(i * Math.PI / 8) * .36;
@@ -52,6 +53,7 @@ public final class DeploymentOverlay {
     }
 
     private final DeploymentCamera camera;
+    final ElementOverlay elements;
     private final ArrayList<Marker> markers = new ArrayList<>();
     private boolean[] occupied = new boolean[0];
     private int left, top, right, bottom, cols;
@@ -103,7 +105,19 @@ public final class DeploymentOverlay {
     private float yaw, pitch;
     private Point lastSelected;
 
-    DeploymentOverlay(DeploymentCamera camera) { this.camera = camera; }
+    DeploymentOverlay(DeploymentCamera camera) {
+        this.camera = camera;
+        this.elements = new ElementOverlay(camera);
+    }
+
+    void clear() {
+        rebuild(null);
+        chosen = null;
+        lastSelected = null;
+        selection(null, null);
+        ghost(null, 0);
+        elements.clear();
+    }
 
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
@@ -120,6 +134,7 @@ public final class DeploymentOverlay {
         bottom = y + h;
         cols = Math.max(1, (w + 7) / 8);
         occupied = new boolean[cols * Math.max(1, (h + 3) / 4)];
+        elements.resize(x,y,w,h);
     }
 
     private void rebuild(DeploymentSnapshot data) {
@@ -188,6 +203,7 @@ public final class DeploymentOverlay {
             }
         }
         if (ghost != null) pen.marker(ghost, direction, 0xFF66E8C9, false, 0);
+        elements.render(pen, bounds && a == null && b == null, usable);
         chosen = null;
         boolean project = !camera.position().equals(projectedFrom) || span != camera.span()
                 || yaw != camera.yaw() || pitch != camera.pitch() || selected != lastSelected;
@@ -210,9 +226,11 @@ public final class DeploymentOverlay {
 
     void drawLabels(GuiGraphics g, boolean labels, boolean bounds) {
         Arrays.fill(occupied, false);
+        elements.icons(g);
         if (a != null) caption(g, camera.project(Vec3.atCenterOf(a)), "A", CORAL, true);
         if (b != null) caption(g, camera.project(Vec3.atCenterOf(b)), "B", BLUE, true);
         if (usable != null) caption(g, camera.project(usable.getCenter()), size, GOLD, false);
+        elements.labels(this,g,labels,bounds && a == null && b == null);
         if (chosen != null) caption(g, chosen.pixel, chosen.label, GOLD, true);
         if (bounds && area != null && a == null && b == null) {
             caption(g, camera.project(cornerA), "A", CORAL, true);
@@ -229,7 +247,7 @@ public final class DeploymentOverlay {
         }
     }
 
-    private void caption(GuiGraphics g, DeploymentCamera.Pixel p, String label, int color, boolean priority) {
+    void caption(GuiGraphics g, DeploymentCamera.Pixel p, String label, int color, boolean priority) {
         if (p == null || occupied.length == 0) return;
         int x = (int) p.x(), y = (int) p.y();
         if (x < left || x >= right || y < top || y >= bottom) return;
@@ -257,7 +275,7 @@ public final class DeploymentOverlay {
     }
 
     /** Subtract the double-precision camera position before emitting float vertices, even near world limits. */
-    private record Pen(PoseStack stack, VertexConsumer vertices, Vec3 eye) {
+    record Pen(PoseStack stack, VertexConsumer vertices, Vec3 eye) {
         void box(AABB b, int color) {
             LevelRenderer.renderLineBox(stack, vertices, b.minX - eye.x, b.minY - eye.y, b.minZ - eye.z,
                     b.maxX - eye.x, b.maxY - eye.y, b.maxZ - eye.z,
@@ -297,5 +315,7 @@ public final class DeploymentOverlay {
             vertices.vertex(pose.pose(), (float)(bx-eye.x), (float)(by-eye.y), (float)(bz-eye.z))
                     .color(color).normal(pose.normal(), x/length, y/length, z/length).endVertex();
         }
+
+        void link(Vec3 a, Vec3 b, int color) { line(a.x,a.y,a.z,b.x,b.y,b.z,color); }
     }
 }

@@ -45,7 +45,7 @@ final class PointOptions {
             return true;
         }
         boolean focused = typing();
-        blur();
+        if (focused && !commit()) return true;
         return focused && button == 1;
     }
     void tick() { if (typing()) angle.tick(); }
@@ -58,10 +58,20 @@ final class PointOptions {
         if (visible) angle.render(g, mx, my, partial);
     }
 
+    boolean commit() {
+        if (!typing()) return true;
+        apply();
+        return !invalid;
+    }
+
     private void apply() {
         try {
             float value = Float.parseFloat(angle.getValue());
-            if (Float.isFinite(value)) { set(value); return; }
+            if (Float.isFinite(value)) {
+                if (placing ? workspace.yaw() == value : edited != null && edited.yaw() == value) blur();
+                else set(value);
+                return;
+            }
         } catch (NumberFormatException ignored) { }
         invalid = true;
         angle.setFocused(true);

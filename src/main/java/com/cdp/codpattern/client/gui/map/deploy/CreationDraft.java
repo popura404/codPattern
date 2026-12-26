@@ -62,12 +62,22 @@ public final class CreationDraft {
     UUID operation() { return operation; }
     String digest() { return digest; }
     String target() { return target; }
-    void submitted(UUID op, String hash) {
+    /** Do not send an extended creation until its reconnect key has been saved locally. */
+    boolean submitted(UUID op, String hash) {
+        if (op != null && (operation != null || hash == null || !hash.matches("[0-9a-f]{64}"))) return false;
         operation = op;
         digest = hash;
         target = op == null ? null : name.trim();
         due = 0;
-        flush();
+        if (flush()) return true;
+        if (op != null) {
+            // Replace the failed in-memory write too. An unsent operation can never have a receipt.
+            operation = null;
+            digest = target = null;
+            due = 0;
+            flush();
+        }
+        return false;
     }
     public String mode() { return mode; }
     public String name() { return name; }

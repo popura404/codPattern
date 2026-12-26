@@ -122,12 +122,21 @@ public final class DeploymentLink {
         });
     }
 
-    public static boolean feet(ToolGrant grant, RoomId room, BiConsumer<Feet,String> done) {
+    public static void cancelFeet(ToolGrant grant) {
+        var read = pending.get("feet");
+        if (read != null && read.token().equals(grant.session())) pending.remove("feet",read);
+    }
+
+    public static boolean feet(ToolGrant grant, RoomId room, String layer, String anchor, BiConsumer<Feet,String> done) {
         var listener = Minecraft.getInstance().getConnection();
         if (!MapToolsClient.active(grant) || listener == null || !allows(room.gameType(),Access.SAVE)
                 || pending.containsKey("feet")) return false;
         send(listener.getConnection(),grant.session(),UUID.randomUUID(),MapToolsClient.next(),"feet","feet",
-                pack(1024,b -> MapAdminData.writeRoom(b,room)),(data,error) ->
+                pack(2048,b -> {
+                    MapAdminData.writeRoom(b,room);
+                    b.writeUtf(layer,128);
+                    b.writeUtf(anchor,128);
+                }),(data,error) ->
                         done.accept(data == null ? null : unpack(data,24,b -> new Feet(b.readUUID(),b.readBlockPos())),error));
         return true;
     }

@@ -88,6 +88,13 @@ public final class DeploymentDirectory {
                 fail("Overlapping or empty field ownership " + path);
             var fields = new HashSet<String>();
             for (var f : layer.fields()) if (!fields.add(f.id())) fail("Duplicate field " + f.id());
+            for (var f : layer.fields()) {
+                for (var condition : new Condition[]{f.visibleWhen(),f.writableWhen()}) {
+                    if (condition != null && !condition.field().isEmpty()
+                            && (!fields.contains(condition.field()) || condition.field().equals(f.id())))
+                        fail("Invalid condition for " + f.id());
+                }
+            }
         }
         for (var l : d.layers()) for (var f : l.fields())
             if (!f.target().isEmpty() && !layers.contains(f.target())) fail("Unknown target " + f.target());

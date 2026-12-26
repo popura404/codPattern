@@ -35,6 +35,10 @@ public final class DraftStore {
     private record Recovery(Object value, String expected, boolean blocked) {}
     // Only unsuccessful writes survive closing a screen in memory.
     private static final Map<Path, Recovery> RECOVERY = new ConcurrentHashMap<>();
+    // Two screens may still have background writes in flight for the same account and room.
+    // Stripe by path to make the compare-and-replace indivisible without retaining closed drafts.
+    private static final Object[] LOCKS = java.util.stream.IntStream.range(0,32)
+            .mapToObj(ignored -> new Object()).toArray();
     private final Path root;
     private final String scope;
     private final LongSupplier millis;
@@ -64,6 +68,13 @@ public final class DraftStore {
     public PointDraft points(DeploymentSnapshot baseline) {
         var room = baseline.room();
         return new PointDraft(baseline, slot("points", room.gameType(), room.mapName()), millis);
+    }
+
+    long now() { return millis.getAsLong(); }
+
+    Slot elements(com.cdp.codpattern.app.match.deployment.api.DeploymentView baseline) {
+        var room = baseline.room();
+        return slot("elements", "2", baseline.dimension(), room.gameType(), room.mapName());
     }
 
     public boolean hasCreation(String mode) {
@@ -137,6 +148,12 @@ public final class DraftStore {
 
         /** Null removes only this target. Never replace a newer file opened by another instance. */
         boolean save(Object value) {
+            synchronized (LOCKS[path.hashCode() & (LOCKS.length - 1)]) {
+                return saveLocked(value);
+            }
+        }
+
+        private boolean saveLocked(Object value) {
             try {
                 if (blocked) throw new IOException("Cannot replace an unreadable draft");
                 StorageFiles.checkPath(path);

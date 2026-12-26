@@ -180,6 +180,7 @@ public final class DeploymentSessionService {
             session.writes.fragments.reset();
             session.baseline = null;
             session.extension.base = null;
+            session.extension.positions.clear();
             session.extension.upload.reset();
             DeploymentChannel.cancelSelection(player);
             var snapshot = DeploymentSnapshot.capture(player.server, request.room());

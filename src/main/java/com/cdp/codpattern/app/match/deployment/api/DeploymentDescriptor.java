@@ -14,13 +14,40 @@ public record DeploymentDescriptor(String mode, ResourceLocation id, int version
     public enum Access { READ, CREATE, SAVE, RESIZE }
     public enum Kind { BOOLEAN, INTEGER, DECIMAL, TEXT, ENUM, RESOURCE, REFERENCE, REFERENCES, TABLE }
 
+    /** Blank field compares against the empty string and can express a constant rule. */
+    public record Condition(String field, List<String> values, boolean negate) {
+        public Condition {
+            if (!field.isEmpty()) key(field);
+            values = List.copyOf(values);
+            if (values.size() > 64 || values.stream().anyMatch(s -> s.length() > 512))
+                throw new IllegalArgumentException("Invalid field condition");
+        }
+        public boolean matches(Map<String,List<String>> fields) {
+            var data = fields.getOrDefault(field,List.of());
+            return values.contains(data.isEmpty() ? "" : data.get(0)) != negate;
+        }
+    }
+
     public record Field(String id, Kind kind, boolean required, String initial, double min, double max,
-                        List<String> options, String target) {
+                        List<String> options, String target, String unit, Condition visibleWhen, Condition writableWhen) {
+        public Field(String id, Kind kind, boolean required, String initial, double min, double max,
+                     List<String> options, String target) {
+            this(id,kind,required,initial,min,max,options,target,"",null,null);
+        }
+        public boolean visible(Map<String,List<String>> fields) {
+            return visibleWhen == null || visibleWhen.matches(fields);
+        }
+        public boolean writable(Map<String,List<String>> fields) {
+            return visible(fields) && (writableWhen == null || writableWhen.matches(fields));
+        }
+        /** Rows for tables, entries for reference lists. Zero preserves the global limit. */
+        public int collectionLimit() { return (int)Math.min(64, max > 0 ? max : 64); }
         public Field {
             key(id);
             Objects.requireNonNull(kind);
             Objects.requireNonNull(initial);
             Objects.requireNonNull(target);
+            if (unit.length() > 128) throw new IllegalArgumentException("Invalid unit");
             options = List.copyOf(options);
             if (!Double.isFinite(min) || !Double.isFinite(max) || max < min || options.size() > 256
                     || options.stream().distinct().count() != options.size()

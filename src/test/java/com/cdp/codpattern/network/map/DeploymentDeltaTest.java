@@ -15,6 +15,8 @@ public final class DeploymentDeltaTest {
     private static final Layer LAYER = new Layer("path","gate",Scope.ROLE,List.of("left","right"),
             Shape.POINT,Cardinality.ORDERED,8192,Map.of("point",Pick.BLOCK),List.of(
                 new Field("next",Kind.REFERENCE,false,"",0,1,List.of(),"gate"),
+                new Field("chain",Kind.REFERENCES,false,"",0,1,List.of(),"gate"),
+                new Field("table",Kind.TABLE,false,"",0,1,List.of("x","y"),""),
                 new Field("t",Kind.DECIMAL,true,"0",0,1,List.of(),"")),
             EnumSet.allOf(Action.class),"path","");
     private static final DeploymentDescriptor D = new DeploymentDescriptor("race",ResourceLocation.parse("qa:gate"),
@@ -44,6 +46,14 @@ public final class DeploymentDeltaTest {
         var move = new Edit(REORDER,Key.of(LAYER,B),null,"a",-1,Map.of(),Map.of());
         if (!apply(move).equals(List.of(B,A)) || !apply(del,unlink).equals(List.of(unlink.value()))) throw new AssertionError();
         reject(()->apply(del));
+        for (var key : List.of("chain","table")) {
+            var fields = new HashMap<>(A.fields());
+            fields.put(key,key.equals("chain") ? List.of("a","b") : List.of("1","2","3","4"));
+            var over = new Element("a","gate","left",A.anchors(),0,0,fields);
+            reject(()->apply(Edit.put(EDIT,LAYER,over,Map.of())));
+            fields.put(key,key.equals("chain") ? List.of("b") : List.of("1","2"));
+            apply(Edit.put(EDIT,LAYER,new Element("a","gate","left",A.anchors(),0,0,fields),Map.of()));
+        }
         reject(()->apply(Edit.put(ADD,LAYER,A,Map.of())));
         reject(()->apply(Edit.put(ROTATE,LAYER,unlink.value(),Map.of())));
         for (var s : List.of("NaN","Infinity","1e9999","2","-1",""))

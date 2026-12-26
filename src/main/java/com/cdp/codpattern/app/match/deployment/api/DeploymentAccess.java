@@ -34,6 +34,9 @@ public final class DeploymentAccess {
     public static Feet feet(ServerPlayer player, Handle handle, RoomId room) {
         return DeploymentGateway.feet(player,handle,room);
     }
+    public static Feet feet(ServerPlayer player, Handle handle, RoomId room, String layer, String anchor) {
+        return DeploymentGateway.feet(player,handle,room,layer,anchor);
+    }
     public static DeploymentResult save(ServerPlayer player, Handle handle, UUID operation, DeploymentDelta delta) {
         return DeploymentGateway.save(player,handle,operation,delta);
     }

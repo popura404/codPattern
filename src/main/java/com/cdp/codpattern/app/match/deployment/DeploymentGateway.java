@@ -21,11 +21,14 @@ import static com.cdp.codpattern.network.map.DeploymentPayload.*;
 /** V2 uses the same server-thread owner, session, queue, and monotonic sequence as the standard editor. */
 public final class DeploymentGateway {
     private DeploymentGateway() {}
+    record Footprint(DeploymentView base, String layer, String anchor, net.minecraft.core.BlockPos pos, int tick) {
+        boolean expired(int now) { return now - tick >= 20 * 60 * 30; }
+    }
     static final class State {
         final DeploymentAssembly upload = new DeploymentAssembly();
         Map<String, Capability> negotiated = Map.of();
         DeploymentView base;
-        final Map<UUID,net.minecraft.core.BlockPos> positions = new HashMap<>();
+        final Map<UUID,Footprint> positions = new HashMap<>();
         UUID lastOperation;
         List<DeploymentProblem> problems = List.of();
         int start, frames;
@@ -154,19 +157,39 @@ public final class DeploymentGateway {
     private record Identity(String kind, RoomId room, String digest) {}
 
     public static Feet feet(ServerPlayer player, Handle handle, RoomId room) {
-        var s = require(player,handle);
-        if (!DeploymentSessionService.limit(player)) throw new SecurityException("rate_limited");
-        return feet(s,room);
+        return feet(player,handle,room,"","");
     }
 
-    private static Feet feet(Session s, RoomId room) {
-        if (s.extension.base == null || !s.extension.base.room().equals(room)
-                || !DeploymentSources.allows(s,room.gameType(),Access.SAVE) || s.extension.positions.size() >= 8192)
+    public static Feet feet(ServerPlayer player, Handle handle, RoomId room, String layer, String anchor) {
+        var s = require(player,handle);
+        if (!DeploymentSessionService.limit(player)) throw new SecurityException("rate_limited");
+        return feet(s,room,layer,anchor);
+    }
+
+    private static Feet feet(Session s, RoomId room, String layer, String anchor) {
+        if (s.extension.base == null || !s.extension.base.room().equals(room) || !s.extension.base.blocked().isEmpty()
+                || !DeploymentSources.allows(s,room.gameType(),Access.SAVE))
             throw new SecurityException("denied");
+        var descriptor = ModeModules.catalog().deploymentProvider(room.gameType()).orElseThrow().descriptor();
+        if (layer.isEmpty() && anchor.isEmpty()) {
+            for (var candidate : descriptor.layers()) for (var entry : candidate.anchors().entrySet()) {
+                if (entry.getValue() != DeploymentDescriptor.Pick.FEET) continue;
+                if (!layer.isEmpty()) throw new IllegalArgumentException("Ambiguous feet anchor");
+                layer = candidate.id();
+                anchor = entry.getKey();
+            }
+        }
+        if (layer.isEmpty() || descriptor.layer(layer).anchors().get(anchor) != DeploymentDescriptor.Pick.FEET)
+            throw new IllegalArgumentException("Invalid feet anchor");
+        int tick = s.owner.server.getTickCount();
+        if (s.extension.positions.size() >= 8192) {
+            s.extension.positions.values().removeIf(p -> p.expired(tick));
+            if (s.extension.positions.size() >= 8192) throw new SecurityException("denied");
+        }
         var pos = s.owner.blockPosition().immutable();
         if (!DeploymentPicking.destination(s.owner,pos,false).isEmpty()) throw new IllegalArgumentException("feet");
         var proof = UUID.randomUUID();
-        s.extension.positions.put(proof,pos);
+        s.extension.positions.put(proof,new Footprint(s.extension.base,layer,anchor,pos,tick));
         return new Feet(proof,pos);
     }
 
@@ -295,9 +318,13 @@ public final class DeploymentGateway {
             s.sequence = f.sequence();
             switch (f.action()) {
                 case "feet" -> {
-                    var room = unpack(complete,1024,MapAdminData::readRoom);
-                    ensure(s,room.gameType(),Access.SAVE);
-                    var feet = feet(s,room);
+                    record Request(RoomId room, String layer, String anchor) {}
+                    var r = unpack(complete,2048,b -> {
+                        var room = MapAdminData.readRoom(b);
+                        return b.isReadable() ? new Request(room,b.readUtf(128),b.readUtf(128)) : new Request(room,"","");
+                    });
+                    ensure(s,r.room().gameType(),Access.SAVE);
+                    var feet = feet(s,r.room(),r.layer(),r.anchor());
                     respond(player,f,"feet",pack(24,b -> { b.writeUUID(feet.proof()); b.writeBlockPos(feet.position()); }));
                 }
                 case "problems" -> {

@@ -69,7 +69,7 @@ public final class DeploymentConsumerGameTests {
                             for (var entry : l.anchors().entrySet()) {
                                 var name = entry.getKey();
                                 if (entry.getValue() == DeploymentDescriptor.Pick.FEET) {
-                                    var proof = DeploymentAccess.feet(admin,handle,room);
+                                    var proof = DeploymentAccess.feet(admin,handle,room,l.id(),name);
                                     feet.put(name,proof.proof());
                                     anchors.put(name,proof.position());
                                 } else {

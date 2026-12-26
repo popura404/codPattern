@@ -97,6 +97,7 @@ public final class DeploymentBatch {
                     donors.put(id,donors.getOrDefault(edit.relative(),edit.relative()));
                 } else {
                     anchors(layer,value);
+                    writable(layer,null,value);
                     placement.check(layer,null,edit);
                 }
                 node = new Node(value);
@@ -113,6 +114,7 @@ public final class DeploymentBatch {
                 if (op == REPAIR) { repairs.add(id); continue; }
                 if (op != REORDER) {
                     if (!same(node.value,value,op)) throw new Rejected("denied",id,"");
+                    if (op == EDIT) writable(layer,node.value,value);
                     if (op == MOVE) {
                         anchors(layer,value);
                         placement.check(layer,node.value,edit);
@@ -168,13 +170,22 @@ public final class DeploymentBatch {
         if (!l.anchors().keySet().equals(e.anchors().keySet())) throw new Rejected("invalid_target",e.id(),"");
     }
 
+    private static void writable(Layer layer, Element old, Element next) {
+        for (var f : layer.fields()) {
+            var before = old == null ? f.initial().isEmpty() ? null : List.of(f.initial()) : old.fields().get(f.id());
+            if (Objects.equals(before,next.fields().get(f.id()))) continue;
+            if (!f.writable(next.fields()) || old != null && !f.writable(old.fields()))
+                throw new Rejected("readonly",next.id(),f.id());
+        }
+    }
+
     private static void fields(Element e, Layer layer, Map<String,Node> index) {
         int known = 0;
         for (var f : layer.fields()) {
             var values = e.fields().get(f.id());
             if (values != null) known++;
             if (values == null || values.isEmpty()) {
-                if (f.required()) throw new Rejected("incomplete",e.id(),f.id());
+                if (f.required() && f.visible(e.fields())) throw new Rejected("incomplete",e.id(),f.id());
                 continue;
             }
             String first = values.get(0);
@@ -195,8 +206,8 @@ public final class DeploymentBatch {
                     case TEXT -> (!f.required() || !first.isBlank()) && first.codePoints().noneMatch(Character::isISOControl)
                             && (f.max() <= 0 || first.codePointCount(0,first.length()) <= f.max());
                     case RESOURCE, ENUM -> f.options().contains(first);
-                    case TABLE -> values.size() % f.options().size() == 0 && values.size()/f.options().size() <= 64;
-                    case REFERENCE, REFERENCES -> values.size() <= 64 && new HashSet<>(values).size() == values.size()
+                    case TABLE -> values.size() % f.options().size() == 0 && values.size()/f.options().size() <= f.collectionLimit();
+                    case REFERENCE, REFERENCES -> values.size() <= f.collectionLimit() && new HashSet<>(values).size() == values.size()
                             && values.stream().allMatch(id -> index.containsKey(id) && index.get(id).value.layer().equals(f.target()));
                 };
             } catch (NumberFormatException invalid) { valid = false; }

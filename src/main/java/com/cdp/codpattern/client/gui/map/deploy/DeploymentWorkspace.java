@@ -1,5 +1,15 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import com.cdp.codpattern.app.match.ModeModules;
+import com.cdp.codpattern.app.match.deployment.DeploymentPicking;
+import com.cdp.codpattern.app.match.deployment.api.*;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
+import com.cdp.codpattern.client.gui.map.shared.DeploymentLink;
+import com.cdp.codpattern.network.map.DeploymentDeltaWire;
+import com.cdp.codpattern.network.map.DeploymentFrame;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import java.util.UUID;
 import com.cdp.codpattern.app.match.deployment.DeploymentChangeSet;
 import com.cdp.codpattern.app.match.deployment.DeploymentCreation;
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
@@ -30,8 +40,39 @@ public final class DeploymentWorkspace {
     private final BiFunction<ToolGrant, RoomId, Long> read;
     private final LongSupplier millis;
     private DeploymentSnapshot snapshot;
-    private com.cdp.codpattern.app.match.deployment.api.DeploymentView extension;
-    public com.cdp.codpattern.app.match.deployment.api.DeploymentView extension() { return extension; }
+    private DeploymentView extension;
+    private ElementDraft elements;
+    // A draft frame owns immutable values and bounds. Selection changes reuse both, edits replace one.
+    private record Checked(List<DeploymentData.Element> values, DeploymentRange bounds, List<DeploymentProblem> issues) {
+        Checked(ElementDraft draft, List<DeploymentProblem> issues) {
+            this(draft.elements(), draft.bounds(), List.copyOf(issues));
+        }
+        boolean matches(ElementDraft draft) {
+            return draft != null && values == draft.elements() && bounds == draft.bounds();
+        }
+    }
+    private Checked checked;
+    private record Replacement(long version, String layer, BlockPos pos, long until) {}
+    private Replacement replacement;
+    private boolean waitingForFeet;
+    private long placementSequence;
+
+    boolean cancelPending() {
+        boolean active = waitingForFeet || replacement != null && millis.getAsLong() <= replacement.until();
+        if (waitingForFeet) DeploymentLink.cancelFeet(grant);
+        placementSequence++;
+        waitingForFeet = false;
+        replacement = null;
+        return active;
+    }
+    public DeploymentView extension() { return extension; }
+    public ToolGrant grant() { return grant; }
+    public ElementDraft elements() { return elements; }
+    public List<DeploymentProblem> problems() {
+        if (checked != null && !checked.matches(elements)) checked = null;
+        return checked == null ? List.of() : checked.issues();
+    }
+    public void message(String code) { notice(code); }
     private long pending, started;
     private String error = "", team = "";
     private SpawnPointKind kind = SpawnPointKind.INITIAL;
@@ -92,18 +133,25 @@ public final class DeploymentWorkspace {
     public PointDraft draft() { return draft; }
     public String target() { return target; }
     public boolean finish() { return finish; }
-    public boolean dirty() { return draft != null && (draft.dirty() || draft.conflict()); }
-    RangeSelection selection() { return draft == null ? null : draft.selection(); }
+    public boolean dirty() {
+        return elements != null ? elements.dirty() || elements.conflict() || elements.uncertain()
+                : draft != null && (draft.dirty() || draft.conflict());
+    }
+    RangeSelection selection() {
+        return elements != null ? elements.selection() : draft == null ? null : draft.selection();
+    }
     public boolean resizing() { return selection() != null; }
     public int corner() { return resizing() ? selection().next() : 0; }
     public DeploymentRange range() { return resizing() ? selection().data() : null; }
 
     boolean canResize() {
+        if (elements != null) return editable() && elements.descriptor().resize()
+                && DeploymentLink.allows(extension.room().gameType(), Access.RESIZE);
         return editable() && DeploymentSchema.find(snapshot.room().gameType()).filter(DeploymentSchema::resize).isPresent();
     }
 
     public boolean beginRange() {
-        if (!canResize() || !draft.beginRange()) return false;
+        if (!canResize() || !(elements != null ? elements.beginRange() : draft.beginRange())) return false;
         selected = null;
         notice("");
         return true;
@@ -120,6 +168,11 @@ public final class DeploymentWorkspace {
             notice(issue);
             return false;
         }
+        if (elements != null) {
+            boolean changed = elements.applyRange();
+            notice(changed ? "" : "no_changes");
+            return changed;
+        }
         if (!draft.applyRange()) {
             notice(draft.error().isEmpty() ? "no_changes" : draft.error());
             return false;
@@ -129,10 +182,22 @@ public final class DeploymentWorkspace {
     }
 
     public void cancelRange() {
-        if (resizing() && !writing && draft.cancelRange()) notice("");
+        if (!resizing() || writing) return;
+        if (elements != null) { elements.cancelRange(); notice(""); }
+        else if (draft.cancelRange()) notice("");
     }
 
     int excluded() {
+        if (elements != null) {
+            var r = resizing() ? selection().data() : elements.bounds();
+            if (r == null || r.first() == null || r.second() == null) return 0;
+            int count = 0;
+            var bounds = new com.phasetranscrystal.fpsmatch.core.data.AreaData(r.first(),r.second()).getBlockInclusiveAABB();
+            for (var e : elements.elements()) {
+                for (var p : e.anchors().values()) if (!bounds.contains(p.getCenter())) { count++; break; }
+            }
+            return count;
+        }
         return draft == null ? 0 : resizing() ? selection().outsideCount()
                 : draft.changes().range() == null ? 0 : draft.outsideCount();
     }
@@ -140,6 +205,7 @@ public final class DeploymentWorkspace {
     String saveIssue() {
         if (resizing()) return "range_pending";
         if (!editable()) return blocked();
+        if (elements != null) return elements.issue();
         return excluded() > 0 ? "outside_range" : "";
     }
     public float yaw() { return yaw; }
@@ -148,6 +214,11 @@ public final class DeploymentWorkspace {
     void bindingResult(String code) { if (canBind()) notice(code); }
     public void yaw(float angle) { if (Float.isFinite(angle)) yaw = Mth.wrapDegrees(angle); }
     boolean beginPlacement() {
+        if (elements != null) {
+            boolean place = editable() && extension.room().equals(created) && elements.allowed(Action.ADD);
+            created = null;
+            return place;
+        }
         boolean place = created != null && editable() && created.equals(snapshot.room())
                 && supports(DeploymentSchema.Action.ADD);
         created = null;
@@ -159,6 +230,11 @@ public final class DeploymentWorkspace {
         if (uncertain) return "unknown_result";
         if (creation == null) {
             if (!notice.isEmpty()) return notice;
+            if (elements != null) {
+                if (elements.conflict()) return "conflict";
+                if (elements.memoryOnly()) return "memory_only";
+                if (!DeploymentComponents.supports(elements.layer())) return "component_missing";
+            }
             if (draft != null && draft.conflict()) return "conflict";
             return draft != null && draft.memoryOnly() ? "memory_only" : "";
         }
@@ -172,12 +248,12 @@ public final class DeploymentWorkspace {
     public void refresh() {
         if (writing) return;
         if (creation != null) creation.flush();
-        invalidate();
-        catalog.refresh();
+        if (invalidate()) catalog.refresh();
     }
 
     public void select(RoomId room) {
         if (writing || catalog.loadingList() || catalog.visible().stream().noneMatch(row -> row.roomId().equals(room))) return;
+        if (!stashElements()) return;
         legacyCreation = null;
         if (creation != null) leave(false);
         catalog.select(room);
@@ -185,7 +261,7 @@ public final class DeploymentWorkspace {
     }
 
     public void mode(String id) {
-        if (writing || catalog.loadingList()) return;
+        if (writing || catalog.loadingList() || !stashElements()) return;
         if (creation != null) {
             catalog.mode(id);
             return;
@@ -228,7 +304,21 @@ public final class DeploymentWorkspace {
         legacyChoice = true;
     }
 
-    private void invalidate() {
+    private boolean stashElements() {
+        if (elements == null || elements.stashForNavigation()) return true;
+        notice("memory_only");
+        return false;
+    }
+
+    private boolean invalidate() {
+        if (!stashElements()) return false;
+        if (elements != null) {
+            elements = null;
+            uncertain = false;
+            notice("");
+        }
+        cancelPending();
+        checked = null;
         if (draft != null) {
             notice(draft.flush() ? "" : "memory_only");
             draft = null;
@@ -243,10 +333,15 @@ public final class DeploymentWorkspace {
         kind = SpawnPointKind.INITIAL;
         layer = List.of();
         error = "";
+        return true;
     }
 
     private void load() {
-        invalidate();
+        load("", List.of());
+    }
+
+    private void load(String checkedRevision, List<DeploymentProblem> savedIssues) {
+        if (!invalidate()) return;
         var target = catalog.selected();
         if (target == null) return;
         if (DeploymentSchema.find(target.gameType()).isEmpty()) {
@@ -262,6 +357,16 @@ public final class DeploymentWorkspace {
                         pending = 0;
                         extension = view;
                         error = view == null ? failure : view.blocked();
+                        if (view == null) return;
+                        var descriptor = ModeModules.catalog().deploymentProvider(target.gameType()).orElseThrow().descriptor();
+                        elements = new ElementDraft(descriptor,view,store);
+                        if (!savedIssues.isEmpty() && view.revision().equals(checkedRevision) && !elements.dirty())
+                            checked = new Checked(elements, savedIssues);
+                        if (elements.uncertain()) {
+                            uncertain = true;
+                            verifySave();
+                        } else if (elements.conflict()) notice("conflict");
+                        else if (elements.dirty()) notice("restored");
                     });
             if (pending <= 0) { pending = 0; error = "unsupported"; }
             return;
@@ -313,6 +418,7 @@ public final class DeploymentWorkspace {
     public void tick() {
         if (creation != null && !writing) creation.tick();
         if (draft != null && !writing) draft.tick();
+        if (elements != null && !writing) elements.tick();
         catalog.tick();
         if (pending != 0 && millis.getAsLong() - started >= 15_000L) {
             pending = 0;
@@ -331,7 +437,7 @@ public final class DeploymentWorkspace {
         if (closed || writing || catalog.loadingList() || !canCreate(mode)) return false;
         if (creation != null && mode.equals(creation.mode())) return true;
         if (creation != null) leave(false);
-        invalidate();
+        if (!invalidate()) return false;
         creation = store.creation(mode);
         notice(legacyCreation != null ? legacyCreation.fill(creation) : creation.restored() ? "restored" : "");
         legacyCreation = null;
@@ -363,7 +469,7 @@ public final class DeploymentWorkspace {
 
     private void followCreated(RoomId room) {
         leave(true);
-        invalidate();
+        if (!invalidate()) return;
         created = room;
         catalog.follow(room);
     }
@@ -377,6 +483,7 @@ public final class DeploymentWorkspace {
     public void saveDraft() {
         if (closed || writing) return;
         if (creation != null) notice(creation.flush() ? "stashed" : "memory_only");
+        else if (elements != null) { elements.flush(); notice(elements.memoryOnly() ? "memory_only" : "stashed"); }
         else if (draft != null) notice(draft.flush() ? "stashed" : "memory_only");
     }
 
@@ -418,14 +525,18 @@ public final class DeploymentWorkspace {
 
     public void register() {
         if (closed || writing || catalog.loadingList() || creation == null || !issue().isEmpty()) return;
-        creation.flush();
         var draft = creation;
         var data = draft.data();
         var target = RoomId.of(data.mode(), data.name());
-        writing = true;
         boolean extended = DeploymentSchema.find(data.mode()).isEmpty();
-        if (extended) draft.submitted(java.util.UUID.randomUUID(),
-                com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(data));
+        if (extended) {
+            if (!draft.submitted(java.util.UUID.randomUUID(),
+                    com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(data))) {
+                notice("memory_only");
+                return;
+            }
+        } else draft.flush();
+        writing = true;
         Consumer<DeploymentResult> done = result -> {
             if (closed || !writing || creation != draft) return;
             writing = false;
@@ -451,6 +562,7 @@ public final class DeploymentWorkspace {
     public void close() {
         if (!closed && creation != null) creation.flush();
         if (!closed && draft != null) draft.flush();
+        if (!closed && elements != null) elements.flush();
         closed = true;
     }
 
@@ -469,6 +581,10 @@ public final class DeploymentWorkspace {
     }
 
     public boolean editable() {
+        if (elements != null) return !closed && !finish && !writing && !uncertain && !elements.uncertain()
+                && !elements.conflict() && !resizing() && extension.blocked().isEmpty()
+                && DeploymentComponents.supports(elements.layer())
+                && DeploymentLink.allows(extension.room().gameType(),Access.SAVE);
         return draft != null && !closed && !finish && !writing && !uncertain && !draft.conflict() && !resizing()
                 && snapshot.blocked().isEmpty() && !team.isEmpty();
     }
@@ -482,6 +598,11 @@ public final class DeploymentWorkspace {
         if (writing) return "saving";
         if (uncertain) return "unknown_result";
         if (draft != null && draft.conflict()) return "conflict";
+        if (elements != null) {
+            if (elements.conflict()) return "conflict";
+            if (!extension.blocked().isEmpty()) return extension.blocked();
+            if (!DeploymentComponents.supports(elements.layer())) return "component_missing";
+        }
         if (snapshot != null && !snapshot.blocked().isEmpty()) return snapshot.blocked();
         return "invalid_target";
     }
@@ -498,8 +619,79 @@ public final class DeploymentWorkspace {
         return "";
     }
 
+    public String moveElement(String id, String anchor, Hit hit) {
+        if (elements == null || !editable()) return blocked();
+        return pickElement(id,anchor,hit);
+    }
+
+    private String pickElement(String id, String anchor, Hit hit) {
+        var current = elements;
+        var layer = current.layer();
+        var pick = layer.anchors().get(anchor);
+        if (pick == null) return "invalid_target";
+        if (waitingForFeet) return "rate_limited";
+        if (pick == Pick.FEET) {
+            long version = current.version();
+            long sequence = ++placementSequence;
+            waitingForFeet = true;
+            if (!DeploymentLink.feet(grant,current.base().room(),layer.id(),anchor,(feet,failure) -> {
+                if (closed || current != elements || sequence != placementSequence) return;
+                waitingForFeet = false;
+                if (!editable() || version != current.version()) return;
+                notice(feet == null ? failure : placeAt(current,id,anchor,pick,null,feet));
+            })) {
+                waitingForFeet = false;
+                return "expired";
+            }
+            return "";
+        }
+        if (hit == null || !hit.valid()) return hit == null ? "miss" : hit.error();
+        return placeAt(current,id,anchor,pick,hit,null);
+    }
+
+    private String placeAt(ElementDraft current, String id, String anchor, Pick pick, Hit hit, DeploymentAccess.Feet feet) {
+        var level = Minecraft.getInstance().level;
+        if (level == null || !level.dimension().location().toString().equals(grant.dimension())) return "wrong_dimension";
+        var pos = DeploymentPicking.target(pick,hit,feet == null ? null : feet.position());
+        var layer = current.layer();
+        if (level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4) == null) return "unloaded";
+        if (!level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos)) return "border";
+        if (!level.getFluidState(pos).isEmpty()) return "fluid";
+        if (pick == Pick.ADJACENT || pick == Pick.ABOVE) {
+            var state = level.getBlockState(pos);
+            if (!state.canBeReplaced() || state.hasBlockEntity()) return "changed";
+        }
+        if (pick == Pick.STANDING) {
+            String reason = DeploymentPicking.spawnError(level,hit,null);
+            if (!reason.isEmpty()) return reason;
+        }
+        try {
+            var policy = ModeModules.catalog().deploymentProvider(extension.room().gameType()).orElseThrow().picking();
+            var reason = policy.check(level,layer,anchor,pos,hit);
+            if (!reason.isEmpty()) return reason;
+        } catch (RuntimeException | LinkageError invalid) { return "component_failed"; }
+        if (id == null && layer.cardinality() == Cardinality.SINGLE
+                && !current.visible().isEmpty() && current.pending().isEmpty()) {
+            var prior = replacement;
+            long now = millis.getAsLong();
+            if (prior == null || prior.version() != current.version() || !pos.equals(prior.pos())
+                    || !layer.id().equals(prior.layer()) || prior.until() < now) {
+                replacement = new Replacement(current.version(),layer.id(),pos,now + 5000);
+                return "replace_again";
+            }
+        }
+        replacement = null;
+        String code = id == null ? current.place(hit,feet,yaw) : current.move(id,anchor,hit,feet);
+        if (code.isEmpty()) {
+            checked = null;
+            notice("");
+        }
+        return code;
+    }
+
     public String place(Hit hit) {
         if (!editable()) return blocked();
+        if (elements != null) return pickElement(null,elements.anchor(),hit);
         var point = draft.add(team, kind, hit, yaw);
         return updated(point != null, point);
     }
@@ -513,34 +705,67 @@ public final class DeploymentWorkspace {
 
     public String delete(Point point) {
         if (!editable()) return blocked();
+        if (elements != null) {
+            String result = elements.delete();
+            notice(result);
+            return result;
+        }
         if (point == null || !layer.contains(point)) return "invalid_target";
         return updated(draft.delete(point), null);
     }
 
     public String rotate(float angle) {
         if (!editable()) return blocked();
+        if (elements != null && elements.selected() != null)
+            return elements.rotate(Mth.wrapDegrees(angle),elements.selected().pitch());
         if (selected == null || !Float.isFinite(angle)) return "invalid_target";
         var point = draft.yaw(selected, Mth.wrapDegrees(angle));
         return updated(point != null, point);
     }
 
-    public void clear() { if (editable() && !layer.isEmpty()) updated(draft.clear(team, kind), null); }
-    public void merge() { if (editable()) updated(draft.merge(), null); }
-    public void undo() { if (editable() && draft.canUndo()) updated(draft.undo(), null); }
-    public void redo() { if (editable() && draft.canRedo()) updated(draft.redo(), null); }
-    public void jump(int step) { if (editable() && step != draft.step()) updated(draft.jump(step), null); }
+    public void clear() {
+        if (!editable()) return;
+        if (elements != null) notice(elements.clear());
+        else if (!layer.isEmpty()) updated(draft.clear(team, kind), null);
+    }
+    public void merge() { if (editable() && draft != null) updated(draft.merge(), null); }
+    public void undo() {
+        if (!editable()) return;
+        if (elements != null) { elements.undo(); notice(""); }
+        else if (draft.canUndo()) updated(draft.undo(), null);
+    }
+    public void redo() {
+        if (!editable()) return;
+        if (elements != null) { elements.redo(); notice(""); }
+        else if (draft.canRedo()) updated(draft.redo(), null);
+    }
+    public void jump(int step) { if (editable() && draft != null && step != draft.step()) updated(draft.jump(step), null); }
     public void reapply() {
         if (draft != null && !writing && draft.canReapply() && snapshot.blocked().isEmpty())
             updated(draft.reapply(), null);
     }
 
     void keepAndExit() {
+        if (elements != null && !writing) {
+            elements.flush();
+            if (elements.memoryOnly()) { notice("memory_only"); return; }
+            finish = true;
+            return;
+        }
         if (draft == null || writing) return;
         if (draft.flush()) finish = true;
         else notice("memory_only");
     }
 
     public void discard(boolean exit) {
+        if (elements != null && !writing) {
+            if (!elements.discard()) { notice("discard_failed"); return; }
+            elements = null;
+            uncertain = false;
+            finish = exit;
+            if (!finish) load();
+            return;
+        }
         if (draft == null || writing) return;
         boolean ok = draft.discard();
         if (ok) {
@@ -551,7 +776,103 @@ public final class DeploymentWorkspace {
     }
 
     public void save() { save(false); }
-    public void save(boolean exit) { save(exit, MapToolsClient::save); }
+    public void save(boolean exit) {
+        if (elements != null) saveElements(exit);
+        else save(exit, MapToolsClient::save);
+    }
+    private void saveElements(boolean exit) {
+        if (writing || closed || waitingForFeet) return;
+        if (elements.uncertain()) { verifySave(); return; }
+        var invalid = saveIssue();
+        if (!invalid.isEmpty()) { notice(invalid); return; }
+        if (!elements.dirty()) { notice("no_changes"); return; }
+        var current = elements;
+        var op = UUID.randomUUID();
+        byte[] bytes;
+        try {
+            var delta = current.delta();
+            for (var e : delta.edits())
+                if (!DeploymentComponents.supports(current.descriptor().layer(e.key().layer()))) {
+                    notice("component_missing"); return;
+                }
+            bytes = DeploymentDeltaWire.encode(delta);
+        } catch (IndexOutOfBoundsException e) {
+            notice("too_large");
+            return;
+        } catch (IllegalArgumentException | IllegalStateException invalidDraft) {
+            notice("invalid_target");
+            return;
+        }
+        if (!current.submitting(op,DeploymentFrame.digest(bytes))) { notice("memory_only"); return; }
+        writing = true;
+        checked = null;
+        notice("");
+        if (!MapToolsClient.extended(grant,op,"save",bytes,r -> complete(current,op,r,exit,false))) {
+            writing = false;
+            uncertain = true;
+            current.failed(true);
+            notice("unknown_result");
+        }
+    }
+
+    public void verifySave() {
+        var current = elements;
+        if (closed || writing || current == null || current.operation() == null) return;
+        var operation = current.operation();
+        writing = true;
+        uncertain = true;
+        if (!DeploymentLink.status(grant,current.base().room(),operation,current.digest(),false,
+                result -> complete(current,operation,result,false,true))) {
+            writing = false;
+            notice("unknown_result");
+        }
+    }
+
+    private void complete(ElementDraft current, UUID operation, DeploymentResult result, boolean exit, boolean checking) {
+        if (closed || !writing || current != elements || !operation.equals(current.operation())) return;
+        boolean success = result.success() && current.base().room().equals(result.room()) && !result.revision().isBlank();
+        if (!success) {
+            writing = false;
+            var code = result.success() ? "unknown_result" : result.error();
+            uncertain = checking && !"save_failed".equals(code) || "unknown_result".equals(code)
+                    || "queued".equals(code) || "recovery_required".equals(code);
+            if ("feet_again".equals(code)) current.expireFeet();
+            current.failed(uncertain);
+            if ("stale".equals(code) && !uncertain) load();
+            notice(code);
+            target = result.target();
+            if (current == elements && !uncertain) {
+                var request = new Checked(current, List.of());
+                checked = request;
+                DeploymentLink.problems(grant,operation,issues -> {
+                    if (closed || writing || current != elements || checked != request || !request.matches(current)) return;
+                    // Only an explicit click on a problem may change selection or interrupt text entry.
+                    checked = new Checked(current, issues);
+                });
+            }
+            return;
+        }
+        boolean cleared = current.confirmed();
+        uncertain = false;
+        if (!cleared) {
+            writing = false;
+            current.failed(true);
+            uncertain = true;
+            notice("discard_failed");
+            return;
+        }
+        if (exit) { writing = false; finish = true; return; }
+        // Query issues before selecting the new revision. Selecting invalidates the old problem list.
+        Consumer<List<DeploymentProblem>> show = list -> {
+            if (closed || elements != current) return;
+            writing = false;
+            elements = null;
+            load(result.revision(), list);
+            notice(result.target().equals("no_changes") ? "no_changes" : list.isEmpty() ? "saved" : "saved_not_ready");
+        };
+        if (checking || !DeploymentLink.problems(grant,operation,show)) show.accept(List.of());
+    }
+
     void save(boolean exit, Submission submit) {
         if (draft == null || !draft.dirty()) return;
         String issue = saveIssue();

@@ -11,6 +11,8 @@ final class PracticeTool {
     private PracticeTool() {}
 
     static void install() {
+        com.cdp.codpattern.client.gui.map.deploy.DeploymentComponents.register(
+                net.minecraft.resources.ResourceLocation.parse("deployment_fixture:gate"), new GateComponent());
         MinecraftForge.EVENT_BUS.addListener((PlayerInteractEvent.RightClickItem event) -> request(event));
         MinecraftForge.EVENT_BUS.addListener((PlayerInteractEvent.RightClickBlock event) -> request(event));
     }
