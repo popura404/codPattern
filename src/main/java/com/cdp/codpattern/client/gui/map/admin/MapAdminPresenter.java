@@ -1,6 +1,8 @@
 package com.cdp.codpattern.client.gui.map.admin;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.ModeModules;
+import com.cdp.codpattern.client.gui.map.shared.DeploymentLink;
 import com.cdp.codpattern.client.gui.map.admin.MapAdminView.Action;
 import com.cdp.codpattern.client.gui.map.admin.MapAdminView.Intent;
 import com.cdp.codpattern.client.gui.map.admin.MapAdminView.Prompt;
@@ -24,6 +26,7 @@ public final class MapAdminPresenter {
     private final TeleportController teleport = new TeleportController(catalog, ModNetworkChannel::sendToServer);
     private final MapAdminFragment fragment = new MapAdminFragment();
     private final MapAdminText text = new MapAdminText();
+    private final MapDeploymentSummary deployment = new MapDeploymentSummary();
     private final Runnable close;
     private final BooleanSupplier active;
     private Prompt prompt;
@@ -45,6 +48,7 @@ public final class MapAdminPresenter {
     public void open() { admin.refresh(); publish(); }
     public void dispose() {
         disposed = true;
+        deployment.clear();
         afterGuard = null;
         fragment.release();
     }
@@ -61,6 +65,19 @@ public final class MapAdminPresenter {
     public void accept(MapAdminResponsePacket response) {
         if (disposed || !catalog.session().equals(response.session())) return;
         if (!teleport.accept(response) && !admin.accept(response)) return;
+        if (response.operation() == Operation.DETAIL) {
+            var detail = catalog.detail();
+            var room = catalog.selected();
+            var modes = ModeModules.catalog();
+            if (detail != null && detail.summary().roomId().equals(room)
+                    && modes.deployment(room.gameType()).isEmpty() && modes.deploymentProvider(room.gameType()).isPresent()) {
+                deployment.load(detail, DeploymentLink::summary, () -> {
+                    if (!disposed && active.getAsBoolean() && catalog.detail() == detail
+                            && room.equals(catalog.selected()) && detail.revision().equals(catalog.detail().revision()))
+                        publish();
+                });
+            } else deployment.clear();
+        }
         if (teleport.active() && teleport.room() != null && !teleport.room().equals(catalog.selected()))
             teleport.close();
         publish();
@@ -72,7 +89,8 @@ public final class MapAdminPresenter {
             language = Language.getInstance();
             text.localize();
         }
-        last = text.view(admin, teleport, prompt, input);
+        if (catalog.detail() == null) deployment.clear();
+        last = text.view(admin, teleport, prompt, input, deployment.forDetail(catalog.detail()));
         fragment.publish(last);
     }
 

@@ -11,10 +11,12 @@ import java.util.function.LongSupplier;
 /** One unregistered map. Keep incomplete text separate from the server request. */
 public final class CreationDraft {
     private record State(UUID id, String mode, String name, String low, String high,
-                         Surface first, Surface second, int next) {
+                         Surface first, Surface second, int next, UUID operation, String digest, String target) {
         boolean valid(String target) {
             if (id == null || !target.equals(mode) || name == null || low == null || high == null
                     || next < 0 || next > 2 || next == 0 && (first == null || second == null)) return false;
+            if (operation != null && (digest == null || !digest.matches("[0-9a-f]{64}") || this.target == null
+                    || this.target.isBlank() || this.target.length() > 64)) return false;
             if (first != null) first.hit();
             if (second != null) second.hit();
             return true;
@@ -26,6 +28,8 @@ public final class CreationDraft {
     private final String mode;
     private final boolean restored;
     private final UUID id;
+    private UUID operation;
+    private String digest, target;
     private String name = "", low = "", high = "";
     private Hit first, second;
     private int next = 1;
@@ -47,11 +51,24 @@ public final class CreationDraft {
             first = saved.first == null ? null : saved.first.hit();
             second = saved.second == null ? null : saved.second.hit();
             next = saved.next;
+            operation = saved.operation;
+            digest = saved.digest;
+            target = saved.target;
         }
         rebuild();
     }
 
     public UUID id() { return id; }
+    UUID operation() { return operation; }
+    String digest() { return digest; }
+    String target() { return target; }
+    void submitted(UUID op, String hash) {
+        operation = op;
+        digest = hash;
+        target = op == null ? null : name.trim();
+        due = 0;
+        flush();
+    }
     public String mode() { return mode; }
     public String name() { return name; }
     public String minY() { return low; }
@@ -140,7 +157,8 @@ public final class CreationDraft {
     public boolean flush() {
         if (!pending()) return true;
         due = Long.MAX_VALUE;
-        return slot.save(dirty() ? new State(id, mode, name, low, high, Surface.from(first), Surface.from(second), next) : null);
+        return slot.save(dirty() || operation != null ? new State(id, mode, name, low, high,
+                Surface.from(first), Surface.from(second), next, operation, digest, target) : null);
     }
 
     public boolean discard() {

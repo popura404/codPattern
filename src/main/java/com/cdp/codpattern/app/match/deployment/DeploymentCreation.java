@@ -1,6 +1,7 @@
 package com.cdp.codpattern.app.match.deployment;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
+import com.cdp.codpattern.app.match.ModeModules;
 import net.minecraft.core.BlockPos;
 
 import java.nio.charset.StandardCharsets;
@@ -17,7 +18,8 @@ public record DeploymentCreation(String mode, String name, Hit first, Hit second
     }
 
     public String validate() {
-        if (mode == null || DeploymentSchema.find(mode).filter(s -> s.mode().equals(mode) && s.create()).isEmpty())
+        if (mode == null || ModeModules.catalog().deploymentProvider(mode).map(p -> p.descriptor())
+                .filter(d -> d.mode().equals(mode) && d.create()).isEmpty())
             return "unsupported";
         if (first == null || second == null || !first.valid() || !second.valid()) return "incomplete";
         if ((minY == null) != (maxY == null) || minY != null && minY > maxY) return "invalid_height";

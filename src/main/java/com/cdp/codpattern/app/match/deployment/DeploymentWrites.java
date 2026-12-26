@@ -15,6 +15,7 @@ import java.util.HexFormat;
 import java.util.HashMap;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.Consumer;
 
 /** Server-thread ledger. Entries live exactly as long as the authorizing session, including failed operations. */
 public final class DeploymentWrites {
@@ -22,7 +23,7 @@ public final class DeploymentWrites {
     private int frameStart, frames;
     // Each authorized session owns at most one complete upload. Removing a session also cancels it.
     private record Pending(long order, int queuedAt, UUID operation, long sequence, Object payload,
-                           Supplier<DeploymentResult> action) {}
+                           Supplier<DeploymentResult> action, Consumer<DeploymentResult> reply) {}
     private static long nextOrder;
     private Pending pending;
     private record Outcome(Object payload, DeploymentResult result) {}
@@ -104,30 +105,36 @@ public final class DeploymentWrites {
 
     static void submit(ServerPlayer player, UUID token, UUID op, long seq, Object payload,
                        Supplier<DeploymentResult> action) {
+        enqueue(player, token, op, seq, payload, action, null);
+    }
+
+    static DeploymentResult enqueue(ServerPlayer player, UUID token, UUID op, long seq, Object payload,
+                                     Supplier<DeploymentResult> action, Consumer<DeploymentResult> reply) {
         var session = authorized(player, token);
         String error;
         if (session == null) error = "expired";
-        else if (!DeploymentSessionService.limit(player)) error = "rate_limited";
+        else if (reply == null && !DeploymentSessionService.limit(player)) error = "rate_limited";
         else {
             var state = session.writes;
             var previous = state.receipts.get(op);
             if (previous != null) {
                 var result = previous.payload().equals(payload) ? previous.result() : DeploymentResult.fail("replay");
-                ModNetworkChannel.sendToPlayer(new DeploymentReceipt(token, op, result), player);
-                return;
+                if (reply == null) ModNetworkChannel.sendToPlayer(new DeploymentReceipt(token, op, result), player);
+                return result;
             }
             if (state.pending != null) {
                 if (!state.pending.operation().equals(op)) error = "rate_limited";
                 else if (!state.pending.payload().equals(payload)) error = "replay";
-                else return; // The original receipt will acknowledge both deliveries.
+                else return DeploymentResult.fail("queued");
             } else if (seq <= session.sequence) error = "stale";
             else {
                 session.touched = player.server.getTickCount();
-                state.pending = new Pending(++nextOrder, session.touched, op, seq, payload, action);
-                return;
+                state.pending = new Pending(++nextOrder, session.touched, op, seq, payload, action, reply);
+                return DeploymentResult.fail("queued");
             }
         }
-        ModNetworkChannel.sendToPlayer(new DeploymentReceipt(token, op, DeploymentResult.fail(error)), player);
+        if (reply == null) ModNetworkChannel.sendToPlayer(new DeploymentReceipt(token, op, DeploymentResult.fail(error)), player);
+        return DeploymentResult.fail(error);
     }
 
     long pendingOrder() {
@@ -142,10 +149,23 @@ public final class DeploymentWrites {
             session.sequence = request.sequence();
             if (player.server.getTickCount() - request.queuedAt() > 100) return DeploymentResult.fail("rate_limited");
             var applied = request.action().get();
-            if (applied.success()) session.baseline = null;
+            if (applied.success()) {
+                session.baseline = null;
+                session.extension.base = null;
+            }
             return applied;
         });
-        ModNetworkChannel.sendToPlayer(new DeploymentReceipt(session.grant.session(), request.operation(), result), player);
+        if (request.reply() == null)
+            ModNetworkChannel.sendToPlayer(new DeploymentReceipt(session.grant.session(), request.operation(), result), player);
+        else request.reply().accept(result);
+    }
+
+    DeploymentResult lookup(UUID operation, Object payload) {
+        var old = receipts.get(operation);
+        if (old != null) return old.payload().equals(payload) ? old.result() : DeploymentResult.fail("replay");
+        if (pending != null && pending.operation().equals(operation))
+            return DeploymentResult.fail(pending.payload().equals(payload) ? "queued" : "replay");
+        return DeploymentResult.fail("unknown_result");
     }
 
     DeploymentResult apply(UUID op, Object payload, boolean fresh, Supplier<DeploymentResult> action) {

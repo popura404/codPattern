@@ -25,6 +25,19 @@ public final class CreationDraftTest {
         Path sandbox = Files.createTempDirectory("cdp-draft-test-");
         try {
             exercise(sandbox.resolve("creation"));
+            var root = sandbox.resolve("pending");
+            var sent = store(root).creation(FTL);
+            sent.name("北港");
+            sent.pick(hit(4, 60, 4));
+            sent.pick(hit(8, 65, 8));
+            UUID op = UUID.randomUUID();
+            var digest = com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(sent.data());
+            sent.submitted(op, digest);
+            var recovered = store(root).creation(FTL);
+            check(op.equals(recovered.operation()) && digest.equals(recovered.digest())
+                    && "北港".equals(recovered.target()), "recover operation without a session token");
+            recovered.submitted(null, null);
+            check(store(root).creation(FTL).operation() == null, "confirmed terminal failure can be edited");
             fallback(sandbox.resolve("blocked"));
             reject(sandbox.resolve("corrupt"));
             System.out.println("PASS creation: picks, raw inputs, recovery, scope, coalescing, conflict and safe failure");

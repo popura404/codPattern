@@ -198,7 +198,7 @@ public final class DeploymentWorkspace {
     public void accept(MapAdminResponsePacket response) {
         if (!catalog.accept(response) || catalog.loadingList()) return;
         if ("ready".equals(catalog.statusKey()) || "partial_banner".equals(catalog.statusKey())) {
-            if (uncertain && catalog.partialErrors() == 0) {
+            if (uncertain && catalog.partialErrors() == 0 && (creation == null || creation.operation() == null)) {
                 uncertain = false;
                 notice("");
             }
@@ -322,7 +322,9 @@ public final class DeploymentWorkspace {
 
     public boolean canCreate(String mode) {
         return mode != null && catalog.modes().stream().anyMatch(row -> row.id().equals(mode))
-                && DeploymentSchema.find(mode).filter(DeploymentSchema::create).isPresent();
+                && (DeploymentSchema.find(mode).filter(DeploymentSchema::create).isPresent()
+                || com.cdp.codpattern.client.gui.map.shared.DeploymentLink.allows(mode,
+                        com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access.CREATE));
     }
 
     public boolean newMap(String mode) {
@@ -333,7 +335,37 @@ public final class DeploymentWorkspace {
         creation = store.creation(mode);
         notice(legacyCreation != null ? legacyCreation.fill(creation) : creation.restored() ? "restored" : "");
         legacyCreation = null;
+        if (creation.operation() != null) checkCreation(creation);
         return true;
+    }
+
+    private void checkCreation(CreationDraft draft) {
+        uncertain = true;
+        notice("unknown_result");
+        var room = RoomId.of(draft.mode(), draft.target());
+        com.cdp.codpattern.client.gui.map.shared.DeploymentLink.status(grant, room, draft.operation(),
+                draft.digest(), true, result -> {
+                    if (closed || creation != draft || !uncertain) return;
+                    if (result.success() && room.equals(result.room()) && !result.revision().isBlank()) {
+                        if (!draft.validate().isEmpty() || !draft.digest().equals(
+                                com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(draft.data()))) {
+                            notice("conflict");
+                            return;
+                        }
+                        followCreated(result.room());
+                    } else if (result.error().equals("duplicate_map") || result.error().equals("create_failed")) {
+                        draft.submitted(null, null);
+                        uncertain = false;
+                        notice(result.error());
+                    }
+                });
+    }
+
+    private void followCreated(RoomId room) {
+        leave(true);
+        invalidate();
+        created = room;
+        catalog.follow(room);
     }
 
     private void notice(String code) {
@@ -391,22 +423,28 @@ public final class DeploymentWorkspace {
         var data = draft.data();
         var target = RoomId.of(data.mode(), data.name());
         writing = true;
-        if (!registration.submit(grant, data, result -> {
+        boolean extended = DeploymentSchema.find(data.mode()).isEmpty();
+        if (extended) draft.submitted(java.util.UUID.randomUUID(),
+                com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(data));
+        Consumer<DeploymentResult> done = result -> {
             if (closed || !writing || creation != draft) return;
             writing = false;
             if (!result.success() || !target.equals(result.room()) || result.revision().isBlank()) {
                 String failure = result.success() ? "unknown_result" : result.error();
-                uncertain = "unknown_result".equals(failure);
+                uncertain = "unknown_result".equals(failure) || extended && "recovery_required".equals(failure);
+                if (extended && !uncertain) draft.submitted(null, null);
                 notice(failure);
                 return;
             }
-            leave(true);
-            invalidate();
-            created = result.room();
-            catalog.follow(result.room());
-        })) {
+            followCreated(result.room());
+        };
+        boolean sent = extended ? MapToolsClient.extended(grant, draft.operation(), "create",
+                com.cdp.codpattern.network.map.DeploymentCommands.create(data), done)
+                : registration.submit(grant, data, done);
+        if (!sent) {
             writing = false;
-            notice("expired");
+            uncertain = extended;
+            notice(extended ? "unknown_result" : "expired");
         }
     }
 

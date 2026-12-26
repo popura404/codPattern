@@ -3,6 +3,7 @@ package com.phasetranscrystal.fpsmatch.core;
 import com.cdp.codpattern.compat.fpsmatch.FpsMatchCoreGateway;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
 import com.cdp.codpattern.app.match.deployment.DeploymentJournal;
+import com.cdp.codpattern.app.match.deployment.DeploymentCreationJournal;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.player.PlayerStateRuleService;
 import com.cdp.codpattern.app.match.port.ModeRoomLifecyclePort;
@@ -311,6 +312,7 @@ public class FPSMCore {
         INSTANCE = new FPSMCore(event.getServer());
         MinecraftForge.EVENT_BUS.post((Event) new RegisterFPSMapEvent(INSTANCE));
         MinecraftForge.EVENT_BUS.post((Event) new RegisterFPSMSaveDataEvent(INSTANCE.fpsmDataManager));
+        DeploymentCreationJournal.recover(event.getServer());
         DeploymentJournal.recover(ServerMapStorage.get(event.getServer()));
         new com.cdp.codpattern.app.match.management.MapManagementJournal(
                 event.getServer(), com.cdp.codpattern.config.storage.ServerMapStorage.get(event.getServer()))

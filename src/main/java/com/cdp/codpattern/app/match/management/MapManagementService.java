@@ -5,6 +5,9 @@ import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.GameModeRuntimeProvider;
 import com.cdp.codpattern.app.match.GameModeRuntimeRegistry;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
+import com.cdp.codpattern.app.match.ModeModules;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentReader;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentSummary;
 import com.cdp.codpattern.app.match.editor.ModeMapEditorSchemas;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceRegistry;
@@ -234,6 +237,39 @@ public final class MapManagementService {
                 configuredEndPoint(handle.get()), handle.get().summaryPort().supportsConfiguredEndPoint(),
                 termination.generation(id), managementRevision, deploymentCounts(mode, map.get())
         ));
+    }
+
+    /** V2 detail only. The caller checks the management grant and negotiated descriptor before entry. */
+    public static DeploymentSummary deploymentSummary(MinecraftServer server, RoomId room, String expectedRevision) {
+        onServerThread(server);
+        if (!FPSMCore.initialized() || FPSMCore.getInstance().getServer() != server || room == null
+                || !GameModeRegistry.canonicalize(room.gameType()).equals(room.gameType()))
+            throw new IllegalArgumentException("Invalid summary target");
+        var source = ModeModules.catalog().deploymentProvider(room.gameType());
+        if (source.isEmpty()) return new DeploymentSummary(List.of(), "unavailable");
+        var map = FPSMCore.getInstance().getMapByTypeWithName(room.gameType(), room.mapName()).orElse(null);
+        if (map == null || expectedRevision == null || expectedRevision.isBlank()
+                || expectedRevision.equals("unsupported") || expectedRevision.equals("unpersisted"))
+            return new DeploymentSummary(List.of(), "unavailable");
+        try {
+            if (!expectedRevision.equals(revision(server, room, map)))
+                return new DeploymentSummary(List.of(), "stale");
+            var provider = source.orElseThrow();
+            var context = new DeploymentReader.Context(room, expectedRevision,
+                    map.getServerLevel().dimension().location().toString(), map);
+            var summary = provider.reader().summary(context);
+            var seen = new HashSet<List<String>>();
+            for (var row : summary.counts()) {
+                var layer = provider.descriptor().layer(row.layer());
+                if (!layer.keys().contains(row.scope()) || row.count() > layer.max()
+                        || !seen.add(List.of(row.layer(), row.scope())))
+                    throw new IllegalArgumentException("Invalid summary scope " + row.layer());
+            }
+            return summary;
+        } catch (RuntimeException | LinkageError failure) {
+            LOGGER.warn("Cannot read deployment summary for {}", room, failure);
+            return new DeploymentSummary(List.of(), "error");
+        }
     }
 
     private static List<DeploymentCounts> deploymentCounts(String mode, BaseMap map) {

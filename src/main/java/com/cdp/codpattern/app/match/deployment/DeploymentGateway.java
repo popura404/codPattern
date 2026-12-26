@@ -54,6 +54,15 @@ public final class DeploymentGateway {
             var d = entry.getValue().descriptor();
             var access = EnumSet.of(Access.READ);
             for (var a : Access.values()) if (DeploymentSources.allows(s, mode, a)) access.add(a);
+            if (access.contains(Access.CREATE)) {
+                try {
+                    var core = FPSMCore.getInstance();
+                    var storage = com.cdp.codpattern.config.storage.ServerMapStorage.get(player.server);
+                    if (core.getServer() != player.server || !core.checkGameType(mode)
+                            || core.getPreBuildGame(mode) == null || storage.migration().registration(mode) == null
+                            || storage.blocked(mode) || storage.managementUnavailable(mode)) access.remove(Access.CREATE);
+                } catch (RuntimeException unavailable) { access.remove(Access.CREATE); }
+            }
             result.add(new Capability(mode, d.fingerprint(), access));
         }
         return List.copyOf(result);
@@ -125,6 +134,49 @@ public final class DeploymentGateway {
         respond(player, frame, "error", pack(256, buf -> buf.writeUtf(reason, 64)));
     }
 
+    private record Identity(String kind, RoomId room, String digest) {}
+
+    public static DeploymentResult create(ServerPlayer player, Handle token, UUID operation, DeploymentCreation data) {
+        var s = require(player, token);
+        if (!DeploymentSessionService.limit(player)) return DeploymentResult.fail("rate_limited");
+        return create(s, operation, s.sequence + 1, data, DeploymentFrame.digest(DeploymentCommands.create(data)),
+                ignored -> {});
+    }
+
+    private static DeploymentResult create(Session s, UUID op, long seq, DeploymentCreation data, String digest,
+            java.util.function.Consumer<DeploymentResult> callback) {
+        var room = RoomId.of(data.mode(), data.name());
+        if (op == null || ModeModules.catalog().deployment(room.gameType()).isPresent()
+                || !DeploymentSources.allows(s, room.gameType(), Access.CREATE))
+            return DeploymentResult.fail("denied");
+        return DeploymentWrites.enqueue(s.owner, s.grant.session(), op, seq, new Identity("create", room, digest), () -> {
+            if (!DeploymentSources.allows(s, room.gameType(), Access.CREATE)) return DeploymentResult.fail("denied");
+            return DeploymentCreationService.createExtended(s.owner, data, op, digest);
+        }, callback);
+    }
+
+    public static DeploymentResult status(ServerPlayer player, Handle token, RoomId room, UUID operation,
+                                           String digest, boolean creation) {
+        var s = require(player, token);
+        if (!DeploymentSessionService.limit(player)) return DeploymentResult.fail("rate_limited");
+        return status(s, operation, new DeploymentCommands.Status(room, digest, creation));
+    }
+
+    private static DeploymentResult status(Session s, UUID operation, DeploymentCommands.Status request) {
+        var room = request.room();
+        if (s.grant.kind() != ToolKind.DEPLOYMENT || !DeploymentSources.allows(s, room.gameType(), Access.READ)
+                || !DeploymentSources.allows(s, room.gameType(), request.creation() ? Access.CREATE : Access.SAVE)
+                || !request.digest().matches("[0-9a-f]{64}")) return DeploymentResult.fail("denied");
+        var known = s.writes.lookup(operation, new Identity(request.creation() ? "create" : "save", room, request.digest()));
+        if (!known.error().equals("unknown_result")) return known;
+        return request.creation() ? DeploymentCreationService.status(s.owner, room, operation, request.digest()) : known;
+    }
+
+    private static void result(ServerPlayer player, DeploymentFrame f, DeploymentResult result) {
+        respond(player, f, result.error().equals("queued") ? "queued" : "result",
+                pack(2048, b -> new DeploymentReceipt(f.session(), f.operation(), result).encode(b)));
+    }
+
     public static void receive(ServerPlayer player, DeploymentFrame f) {
         if (!player.server.isSameThread() || !DeploymentChannel.present(player.connection.connection)) return;
         try {
@@ -158,10 +210,34 @@ public final class DeploymentGateway {
                 if (state.frames <= 9) error(player, f, "rate_limited");
                 return;
             }
+            if ("create".equals(f.action())) {
+                var data = DeploymentCommands.creation(complete);
+                ensure(s, data.mode(), Access.CREATE);
+                var queued = create(s, f.operation(), f.sequence(), data, f.digest(), receipt -> result(player, f, receipt));
+                result(player, f, queued);
+                return;
+            }
+            if ("status".equals(f.action())) {
+                var target = DeploymentCommands.status(complete);
+                ensure(s, target.room().gameType(), Access.READ);
+                var status = status(s, f.operation(), target);
+                respond(player, f, "result", pack(2048, b ->
+                        new DeploymentReceipt(f.session(), f.operation(), status).encode(b)));
+                return;
+            }
             if (f.sequence() <= s.sequence) { error(player, f, "stale"); return; }
             s.touched = tick;
             s.sequence = f.sequence();
             switch (f.action()) {
+                case "summary" -> {
+                    var target = DeploymentCommands.detail(complete);
+                    var room = target.room();
+                    if (s.grant.kind() != ToolKind.MANAGEMENT || target.revision().isBlank())
+                        throw new SecurityException("denied");
+                    ensure(s, room.gameType(), Access.READ);
+                    var summary = MapManagementService.deploymentSummary(player.server, room, target.revision());
+                    respond(player, f, "summary", DeploymentSummaryWire.encode(summary));
+                }
                 case "catalog" -> {
                     var offered = DeploymentHandshake.decode(complete);
                     Map<String, Capability> accepted = new LinkedHashMap<>();

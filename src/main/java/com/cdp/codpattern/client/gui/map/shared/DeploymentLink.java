@@ -3,6 +3,8 @@ package com.cdp.codpattern.client.gui.map.shared;
 import com.cdp.codpattern.adapter.forge.network.DeploymentChannel;
 import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.deployment.ToolGrant;
+import com.cdp.codpattern.app.match.deployment.DeploymentResult;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentSummary;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.Capability;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentView;
@@ -22,6 +24,7 @@ public final class DeploymentLink {
     private static Map<String, Capability> negotiated = Map.of();
     private static final Map<String, Read> pending = new HashMap<>();
     private static Runnable waiting;
+    private static ToolGrant current;
     private record Read(Connection connection, UUID token, UUID op, long sequence, DeploymentAssembly pages,
                         long until, BiConsumer<byte[], String> done) {}
 
@@ -29,6 +32,7 @@ public final class DeploymentLink {
         pending.clear();
         waiting = null;
         negotiated = Map.of();
+        current = null;
     }
 
     public static boolean allows(String mode, Access access) {
@@ -47,6 +51,7 @@ public final class DeploymentLink {
     static void start(Connection connection, ToolGrant grant) {
         clear();
         if (!DeploymentChannel.present(connection)) return;
+        current = grant;
         var modes = ModeModules.catalog().deploymentProviders().values().stream()
                 .map(p -> new Capability(p.descriptor().mode(), p.descriptor().fingerprint(), EnumSet.allOf(Access.class)))
                 .toList();
@@ -81,6 +86,47 @@ public final class DeploymentLink {
         else if (!allows(room.gameType(), Access.READ)) return -1;
         else action.run();
         return request;
+    }
+
+    public static boolean summary(RoomId room, String revision, BiConsumer<DeploymentSummary, String> done) {
+        var grant = current;
+        if (grant == null || !MapToolsClient.active(grant) || revision == null || revision.isBlank()
+                || ModeModules.catalog().deployment(room.gameType()).isPresent()) return false;
+        Runnable action = () -> {
+            var listener = Minecraft.getInstance().getConnection();
+            if (listener == null || !MapToolsClient.active(grant)) return;
+            if (!allows(room.gameType(), Access.READ)) { done.accept(null, "unsupported"); return; }
+            send(listener.getConnection(), grant.session(), UUID.randomUUID(), MapToolsClient.next(),
+                    "summary", "summary", DeploymentCommands.query(room, revision),
+                    (data, error) -> done.accept(data == null ? null : DeploymentSummaryWire.decode(data), error));
+        };
+        if (pending.containsKey("catalog")) waiting = action;
+        else if (!allows(room.gameType(), Access.READ)) return false;
+        else action.run();
+        return true;
+    }
+
+    static void submit(Connection connection, ToolGrant grant, UUID id, long seq, String action,
+                       byte[] data, java.util.function.Consumer<DeploymentResult> done) {
+        send(connection, grant.session(), id, seq, action, "result", data, (bytes, error) -> {
+            if (bytes == null) {
+                done.accept(DeploymentResult.fail(error.equals("timeout") ? "unknown_result" : error));
+                return;
+            }
+            var receipt = unpack(bytes, 2048, DeploymentReceipt::decode);
+            if (!receipt.operation().equals(id) || !receipt.session().equals(grant.session()))
+                done.accept(DeploymentResult.fail("unknown_result"));
+            else done.accept(receipt.result());
+        });
+    }
+
+    public static boolean status(ToolGrant grant, RoomId room, UUID operation, String digest, boolean creation,
+                                 java.util.function.Consumer<DeploymentResult> done) {
+        var listener = Minecraft.getInstance().getConnection();
+        if (!MapToolsClient.active(grant) || listener == null || !allows(room.gameType(), Access.READ)) return false;
+        submit(listener.getConnection(), grant, operation, MapToolsClient.next(), "status",
+                DeploymentCommands.query(new DeploymentCommands.Status(room, digest, creation)), done);
+        return true;
     }
 
     static void send(Connection connection, UUID token, UUID op, long seq, String action, String reply,

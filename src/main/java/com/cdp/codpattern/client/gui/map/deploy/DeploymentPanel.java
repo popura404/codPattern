@@ -41,6 +41,7 @@ final class DeploymentPanel {
     private Menu menu;
     private boolean modes, objects, swapped, hidden, tools = true, navigation = true, dirty = true;
     private int width, height, offset, pointOffset, resize;
+    private int creationOffset;
     private int toolsWidth = 196, objectsWidth = 202, left, right;
     private int activeMode;
     private String activeTool;
@@ -199,6 +200,7 @@ final class DeploymentPanel {
     boolean scroll(double x, double y, double delta) {
         int step = delta > 0 ? -1 : 1;
         if (review.active()) review.scroll(step);
+        else if (menu == Menu.CREATE && x < MENU_WIDTH && y >= TOP) creationOffset += step;
         else if (menu == Menu.MAPS && x < MENU_WIDTH && y >= LIST_TOP && y < LIST_TOP + ROW * VISIBLE_MAPS)
             offset += step;
         else if (!hidden && menu == null && objects && x >= objectsX() && x < objectsX() + objectsWidth && y > TOP)
@@ -383,14 +385,23 @@ final class DeploymentPanel {
     }
 
     private void creationMenu() {
-        hud.panel(0, TOP, MENU_WIDTH, 138, BAR);
+        var eligible = catalog.modes().stream().filter(option -> workspace.canCreate(option.id())).toList();
+        int visible = Math.min(VISIBLE_MAPS, Math.max(1, (height - TOP - BOTTOM - 12) / ROW - 1));
+        creationOffset = Mth.clamp(creationOffset, 0, Math.max(0, eligible.size() - visible));
+        int n = Math.min(visible, eligible.size());
+        hud.panel(0, TOP, MENU_WIDTH, (Math.max(1, n) + 1) * ROW + 12, BAR);
         hud.text(10, TOP + 6, MENU_WIDTH - 20, admin("choose_mode"), GOLD);
-        int i = 1;
-        for (var option : catalog.modes()) {
-            if (!workspace.canCreate(option.id())) continue;
-            entry(i++, modeName(option.id()), false, () -> begin(option.id()));
+        for (int i = 0; i < n; i++) {
+            var option = eligible.get(creationOffset + i);
+            entry(i + 1, modeName(option.id()), false, () -> begin(option.id()));
         }
-        if (i == 1) hud.text(10, TOP + 33, MENU_WIDTH - 20, t("unsupported"), WARNING);
+        if (n == 0) hud.text(10, TOP + 33, MENU_WIDTH - 20, t("unsupported"), WARNING);
+        if (eligible.size() > visible) {
+            int range = visible * ROW;
+            int thumb = Math.max(8, range * visible / eligible.size());
+            hud.panel(MENU_WIDTH - 6, TOP + ROW + creationOffset * (range - thumb) / (eligible.size() - visible),
+                    2, thumb, GOLD);
+        }
     }
 
     private void exitMenu() {

@@ -1,5 +1,8 @@
 package com.cdp.codpattern.client.gui.map.admin;
 
+import com.cdp.codpattern.app.match.ModeModules;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentSummary;
 import com.cdp.codpattern.client.gui.map.admin.MapAdminView.*;
 import com.cdp.codpattern.network.map.MapAdminData;
 import net.minecraft.client.Minecraft;
@@ -22,6 +25,8 @@ final class MapAdminText {
     private Map<String, String> labels;
     private List<MapAdminData.MapRow> previous;
     private List<Row> rows;
+    private DeploymentSummary lastSummary;
+    private String summaryText;
 
     static String m(String suffix, Object... args) { return I18n.get(ADMIN + suffix, args); }
     static String t(String suffix, Object... args) { return I18n.get(TELEPORT + suffix, args); }
@@ -39,9 +44,11 @@ final class MapAdminText {
             strings.put("tp." + key, t(key));
         labels = Map.copyOf(strings);
         previous = null;
+        lastSummary = null;
     }
 
-    MapAdminView view(MapAdminController admin, TeleportController tp, Prompt prompt, long input) {
+    MapAdminView view(MapAdminController admin, TeleportController tp, Prompt prompt, long input,
+                      DeploymentSummary summary) {
         var c = admin.catalog();
         var window = Minecraft.getInstance().getWindow();
         if (previous != c.visible()) {
@@ -74,7 +81,7 @@ final class MapAdminText {
                 tp.active() && tp.settings() != null ? tp.settings().revision() : d == null ? "" : d.revision(),
                 labels, filter, List.copyOf(choices), c.search(), rows, m("total", rows.size(), c.maps().size()),
                 m(c.loadingList() ? "loading" : "empty"), title, state, content,
-                d == null ? "" : deployment(d), d == null ? "" : end(d), d == null ? "" : tasks(admin), reason,
+                d == null ? "" : deployment(d, summary), d == null ? "" : end(d), d == null ? "" : tasks(admin), reason,
                 admin.name(), hint, admin.can(RENAME), editing, !admin.busy() && !tp.busy() && !c.loadingList(),
                 admin.can(FORCE_END), admin.recovery() != null, admin.can(DELETE), admin.deleting(),
                 admin.can(DELETE_RETRY), admin.can(DELETE_CANCEL), admin.can(END_POINT_DETAIL),
@@ -96,7 +103,15 @@ final class MapAdminText {
                 + "\n" + m("revision", d.revision().substring(0, Math.min(12, d.revision().length())));
     }
 
-    private static String deployment(MapAdminData.DetailRow d) {
+    private String deployment(MapAdminData.DetailRow d, DeploymentSummary summary) {
+        if (summary != null) {
+            if (lastSummary != summary) {
+                var provider = ModeModules.catalog().deploymentProvider(d.summary().roomId().gameType());
+                summaryText = provider.map(p -> describe(p.descriptor(), summary)).orElseGet(() -> m("summary.unavailable"));
+                lastSummary = summary;
+            }
+            return summaryText;
+        }
         return d.teams().stream().map(team -> {
             String name = mode("screen.codpattern.room.team." + team.name(), team.name());
             String line = name + "    " + m("initial", team.initial());
@@ -105,6 +120,36 @@ final class MapAdminText {
             else if (team.dynamic() == 0) line += "    " + m("fallback");
             return line;
         }).collect(Collectors.joining("\n"));
+    }
+
+    private static String describe(DeploymentDescriptor descriptor, DeploymentSummary summary) {
+        String prefix = "deployment." + descriptor.id().getNamespace() + "." + descriptor.id().getPath() + ".";
+        var lines = new ArrayList<String>();
+        switch (summary.status()) {
+            case "loading", "unavailable", "error", "stale" -> { return m("summary." + summary.status()); }
+            case "ready", "not_ready" -> lines.add(m("summary." + summary.status()));
+        }
+        if (summary.counts().isEmpty()) lines.add(m("summary.unavailable"));
+        var layers = descriptor.layers().stream().collect(Collectors.toMap(DeploymentDescriptor.Layer::id, l -> l));
+        String lastSection = "";
+        for (var row : summary.counts()) {
+            var layer = layers.get(row.layer());
+            if (layer == null || !layer.keys().contains(row.scope()) || row.count() > layer.max()) return m("summary.error");
+            if (!lastSection.equals(layer.section())) {
+                lastSection = layer.section();
+                lines.add(mode(prefix + lastSection, lastSection));
+            }
+            String label = mode(prefix + row.layer(), row.layer());
+            String scope = switch (layer.scope()) {
+                case GLOBAL -> "";
+                case SHARED -> m("summary.shared");
+                case ROLE -> mode(prefix + row.scope(), row.scope());
+                case TEAM -> mode(prefix + row.scope(), mode("screen.codpattern.room.team." + row.scope(), row.scope()));
+            };
+            if (!scope.isEmpty()) label += " · " + scope;
+            lines.add("    " + label + "    " + row.count());
+        }
+        return String.join("\n", lines);
     }
 
     private static String end(MapAdminData.DetailRow d) {

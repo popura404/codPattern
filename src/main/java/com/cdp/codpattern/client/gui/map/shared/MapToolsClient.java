@@ -116,9 +116,22 @@ public final class MapToolsClient {
     public static boolean create(ToolGrant expected, DeploymentCreation data, Consumer<DeploymentResult> done) {
         if (!active(expected) || writing != null || !data.validate().isEmpty()) return false;
         var id = UUID.randomUUID();
+        if (DeploymentSchema.find(data.mode()).isEmpty()) {
+            if (!DeploymentLink.allows(data.mode(),
+                    com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access.CREATE)) return false;
+            return extended(expected, id, "create", DeploymentCommands.create(data), done);
+        }
         var packet = new CreateDeployment(expected.session(), id, ++sequence,
                 new DeploymentCreation(data.mode(), data.name().trim(), data.first(), data.second(), data.minY(), data.maxY()));
         return send(id, () -> ModNetworkChannel.sendToServer(packet), done);
+    }
+
+    public static boolean extended(ToolGrant expected, UUID id, String action, byte[] data, Consumer<DeploymentResult> done) {
+        if (!active(expected) || writing != null) return false;
+        long seq = ++sequence;
+        var connection = context.connection();
+        return send(id, () -> DeploymentLink.submit(connection, expected, id, seq, action, data,
+                result -> receipt(connection, new DeploymentReceipt(expected.session(), id, result))), done);
     }
 
     public static boolean save(ToolGrant expected, DeploymentChangeSet data, Consumer<DeploymentResult> done) {

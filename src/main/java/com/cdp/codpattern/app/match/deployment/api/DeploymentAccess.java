@@ -1,6 +1,8 @@
 package com.cdp.codpattern.app.match.deployment.api;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentGateway;
+import com.cdp.codpattern.app.match.deployment.DeploymentCreation;
+import com.cdp.codpattern.app.match.deployment.DeploymentResult;
 import com.cdp.codpattern.app.match.model.RoomId;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -26,5 +28,17 @@ public final class DeploymentAccess {
     }
     public static void close(ServerPlayer player, Handle handle) {
         DeploymentGateway.close(player, handle);
+    }
+
+    public static DeploymentResult create(ServerPlayer player, Handle handle, UUID operation, DeploymentCreation request) {
+        return DeploymentGateway.create(player, handle, operation, request);
+    }
+    public static String digest(DeploymentCreation request) {
+        return com.cdp.codpattern.network.map.DeploymentFrame.digest(
+                com.cdp.codpattern.network.map.DeploymentCommands.create(request));
+    }
+    public static DeploymentResult creationStatus(ServerPlayer player, Handle handle, RoomId room, UUID operation,
+                                                  String digest) {
+        return DeploymentGateway.status(player, handle, room, operation, digest, true);
     }
 }

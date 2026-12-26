@@ -1,6 +1,7 @@
 package com.phasetranscrystal.fpsmatch.common.service;
 
 import com.cdp.codpattern.app.match.GameModeRegistry;
+import com.cdp.codpattern.app.match.deployment.DeploymentCreationJournal;
 import com.cdp.codpattern.app.match.management.EndTeleportService;
 import com.cdp.codpattern.app.match.management.MapDefinitionComparison;
 import com.cdp.codpattern.app.match.management.MapManagementService;
@@ -44,6 +45,11 @@ public final class MapCreationService {
     }
 
     public Result createMap(ServerPlayer player, String selectedType, String draftMapName, BlockPos pos1, BlockPos pos2) {
+        return createMap(player, selectedType, draftMapName, pos1, pos2, null);
+    }
+
+    public Result createMap(ServerPlayer player, String selectedType, String draftMapName, BlockPos pos1, BlockPos pos2,
+                            DeploymentCreationJournal intent) {
         String type = GameModeRegistry.canonicalize(selectedType);
         FPSMCore core = FPSMCore.getInstance();
         if (!core.checkGameType(type)) {
@@ -80,18 +86,24 @@ public final class MapCreationService {
         var acquired = new HashSet<String>();
         BaseMap newMap = null;
         boolean claimed = false;
+        boolean ownInstance = false;
         try {
             // Claim exactly one empty directory. Never archive a pre-existing or concurrently created map.
             StorageFiles.checkPath(destination);
             Files.createDirectories(destination.getParent());
             Files.createDirectory(destination);
             claimed = true;
-            try (var ignored = MapMutationResources.track(acquired::add)) {
+            if (intent != null) intent.claim(destination);
+            try (var ignored = MapMutationResources.track(name -> {
+                if (intent != null) intent.team(name);
+                acquired.add(name);
+            })) {
                 newMap = factory.apply(player.serverLevel(), mapName, area.get());
             }
             if (newMap.getServerLevel() != player.serverLevel() || !type.equals(newMap.getGameType())
-                    || !mapName.equals(newMap.getMapName()) || !area.get().equals(newMap.getMapArea()))
+                    || core.isRegistered(newMap) || !mapName.equals(newMap.getMapName()) || !area.get().equals(newMap.getMapArea()))
                 throw new IllegalStateException("Factory returned a different map");
+            ownInstance = true;
             EndTeleportService.registerAndSaveNew(player.server, newMap);
             String revision = "";
             if (ModeMapPersistenceRegistry.find(type).orElseThrow() instanceof ModeMapMutationProvider provider) {
@@ -101,6 +113,7 @@ public final class MapCreationService {
                 var expected = registration.prepareDefinition(mapName, null, provider.captureDefinition(newMap));
                 if (!MapDefinitionComparison.compare(expected, actual).matches())
                     throw new IllegalStateException("New map definition mismatch");
+                if (intent != null) intent.seal(destination);
                 revision = MapManagementService.revision(player.server, RoomId.of(type, mapName));
                 if (revision.isBlank() || revision.equals("unsupported") || revision.equals("unpersisted"))
                     throw new IllegalStateException("New map has no durable revision");
@@ -108,10 +121,9 @@ public final class MapCreationService {
             return new Result(true, "ok", type, mapName, newMap, "commands.fpsm.create.success", List.of(mapName), revision);
         } catch (Exception | LinkageError e) {
             com.mojang.logging.LogUtils.getLogger().error("Failed to create map {}/{}", type, mapName, e);
-            if (claimed) storage.abandonCreation(type, mapName);
             try {
-                if (newMap != null) {
-                    core.unregisterMap(newMap);
+                if (ownInstance) {
+                    if (core.isRegistered(newMap)) core.unregisterMap(newMap);
                     newMap.getMapTeams().retireCreatedScoreboardTeams();
                 } else {
                     // A constructor may fail after acquiring its spectator or some participating teams.
@@ -123,9 +135,11 @@ public final class MapCreationService {
                         scoreboard.removePlayerTeam(team);
                     }
                 }
+                if (claimed && intent == null) storage.abandonCreation(type, mapName);
+                if (claimed && intent != null) intent.quarantine(destination);
                 if (claimed && !Files.notExists(destination, LinkOption.NOFOLLOW_LINKS))
                     throw new IllegalStateException("Failed creation remains in the active map directory");
-            } catch (RuntimeException | LinkageError rollback) {
+            } catch (java.io.IOException | RuntimeException | LinkageError rollback) {
                 storage.blockManagement(type);
                 com.mojang.logging.LogUtils.getLogger().error("Cannot confirm map creation rollback {}/{}", type, mapName, rollback);
                 return Result.failure("recovery_required", "message.codpattern.storage.locked");

@@ -1,6 +1,9 @@
 package com.cdp.codpattern.client.gui.map.admin;
 
 import com.cdp.codpattern.app.match.management.MapDeletionCoordinator;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentSummary;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentSummary.Count;
+import com.cdp.codpattern.network.map.DeploymentSummaryWire;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.gui.map.shared.MapSelectionModel;
 import com.cdp.codpattern.network.map.MapAdminData;
@@ -9,6 +12,9 @@ import com.cdp.codpattern.network.map.MapAdminResponsePacket;
 import net.minecraft.core.BlockPos;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.function.BiConsumer;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +33,7 @@ public final class MapAdminControllerTest {
         var row = new MapAdminData.MapRow(id, "ftl", "idle", true, true, "");
         var detail = new MapAdminData.DetailRow(row, "minecraft:overworld", "idle", BlockPos.ZERO,
                 new BlockPos(2, 2, 2), 3, 3, 3, Optional.empty(), true, generation, "r1");
+        summaries(detail);
         admin.refresh();
         admin.accept(MapAdminResponsePacket.list(out.remove(), List.of(new MapAdminData.ModeRow("frontline", "ftl")),
                 List.of(row), 1, 1, 0));
@@ -96,6 +103,55 @@ public final class MapAdminControllerTest {
         for (int i = 0; i < 120; ++i) admin.tick();
         check(out.isEmpty());
         System.out.println("PASS map admin confirmation, stale input, replay and task polling");
+    }
+
+    private static void summaries(MapAdminData.DetailRow first) {
+        var received = new ArrayDeque<BiConsumer<DeploymentSummary, String>>();
+        MapDeploymentSummary.Request request = (room, revision, callback) -> received.add(callback);
+        var prompts = new AtomicLong();
+        var summary = new MapDeploymentSummary();
+        var second = new MapAdminData.DetailRow(new MapAdminData.MapRow(RoomId.of("other", "north"),
+                "other", "idle", false, false, ""), first.dimensionId(), "idle", first.pos1(), first.pos2(),
+                3, 3, 3, Optional.empty(), true, UUID.randomUUID(), "r2");
+        var data = new DeploymentSummary(List.of(new Count("entry", "one", 0),
+                new Count("entry", "two", 3), new Count("reserve", "shared", 2)), "not_ready");
+        var wire = DeploymentSummaryWire.encode(data);
+        check(data.equals(DeploymentSummaryWire.decode(wire)));
+        reject(() -> DeploymentSummaryWire.decode(Arrays.copyOf(wire, wire.length - 1)));
+        reject(() -> DeploymentSummaryWire.decode(Arrays.copyOf(wire, wire.length + 1)));
+        reject(() -> DeploymentSummaryWire.encode(new DeploymentSummary(
+                List.of(new Count("entry", "one", 0), new Count("entry", "one", 1)), "")));
+        reject(() -> DeploymentSummaryWire.encode(new DeploymentSummary(List.of(new Count("entry", "one", 8193)), "")));
+        var rows = new ArrayList<Count>();
+        for (int i = 0; i < 8192; i++) rows.add(new Count("layer" + i / 128, "項".repeat(125) + (i % 128), 1));
+        var maximum = new DeploymentSummary(rows, "");
+        check(maximum.equals(DeploymentSummaryWire.decode(DeploymentSummaryWire.encode(maximum))));
+        summary.load(first, request, prompts::incrementAndGet);
+        summary.load(second, request, prompts::incrementAndGet);
+        received.remove().accept(data, "");
+        check(prompts.get() == 0 && summary.forDetail(first) == null && summary.forDetail(second).status().equals("loading"));
+        received.remove().accept(null, "timeout");
+        check(summary.forDetail(second).status().equals("error"));
+        summary.load(first, request, prompts::incrementAndGet);
+        summary.load(first, request, prompts::incrementAndGet);
+        received.remove().accept(null, "stale");
+        check(summary.forDetail(first).status().equals("loading"));
+        received.remove().accept(data, "");
+        check(summary.forDetail(first).equals(data));
+        summary.load(first, (room, revision, reply) -> false, prompts::incrementAndGet);
+        check(summary.forDetail(first).status().equals("unavailable"));
+        summary.load(first, request, prompts::incrementAndGet);
+        summary.clear();
+        received.remove().accept(data, "");
+        check(prompts.get() == 2 && summary.forDetail(first) == null);
+        System.out.println("PASS T06 summary counts, 8192 rows, malformed payloads, refresh and stale callbacks");
+    }
+
+    private static void reject(Runnable test) {
+        try {
+            test.run();
+            throw new AssertionError("Invalid summary accepted");
+        } catch (IllegalArgumentException expected) { }
     }
 
     private static void check(boolean condition) {
