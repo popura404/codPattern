@@ -19,7 +19,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -30,6 +29,8 @@ public final class MapManagementJournal {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final int VERSION = 1;
     private static final int MANAGED_VERSION = 2;
+    private static final int CLAIMED_RENAME = 3;
+    private static final int MANAGED_RENAME = 4;
     private static final int MAX_RECORDS = 128;
 
     public static final class Operation {
@@ -72,6 +73,7 @@ public final class MapManagementJournal {
     public Operation prepareRename(String mode, String oldName, String newName, List<String> copiedFiles,
                                    Set<String> retiringTeams, DeploymentFacilities.Approval facilities) throws IOException {
         Operation op = base("RENAME", mode, oldName, facilities);
+        op.version = facilities == null ? CLAIMED_RENAME : MANAGED_RENAME;
         op.newName = newName;
         op.destination = storage.paths().map(storage.migration().registration(mode).directory(), newName).toString();
         op.backup = directory.resolve("backups").resolve(op.id).resolve(MapStoragePaths.mapDirectory(oldName)).toString();
@@ -81,6 +83,34 @@ public final class MapManagementJournal {
         op.retiringTeams = new ArrayList<>(retiringTeams);
         write(op);
         return op;
+    }
+
+    private static Path claim(Operation op) {
+        return Path.of(op.destination).resolve(".rename-" + op.id);
+    }
+
+    /** Publish the empty directory with its proof of ownership already in place. */
+    public Path createRenameDestination(Operation op) throws IOException {
+        validate(op);
+        if (!"PREPARED".equals(op.state) || op.version < CLAIMED_RENAME)
+            throw new IOException("No rename reservation");
+        Path staging = Path.of(op.backup).getParent().resolve("staging");
+        Path target = Path.of(op.destination);
+        StorageFiles.checkPath(staging);
+        StorageFiles.checkPath(target);
+        Files.createDirectories(staging.getParent());
+        Files.createDirectory(staging);
+        StorageFiles.create(staging.resolve(claim(op).getFileName()), op.id);
+        Files.move(staging, target);
+        return target;
+    }
+
+    static Path verifyClaim(Operation op) throws IOException {
+        Path marker = claim(op);
+        StorageFiles.checkPath(marker);
+        if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) || Files.size(marker) != op.id.length()
+                || !Files.readString(marker).equals(op.id)) throw new IOException("Unowned rename destination");
+        return marker;
     }
 
     public Operation prepareDelete(String mode, String name, MapStorageMigration.ArchiveReceipt receipt,
@@ -138,6 +168,7 @@ public final class MapManagementJournal {
     }
 
     public void commit(Operation op) throws IOException {
+        if (op.version >= CLAIMED_RENAME) verifyClaim(op);
         op.state = "COMMITTED";
         write(op);
     }
@@ -163,7 +194,7 @@ public final class MapManagementJournal {
     }
 
     private void validate(Operation op) throws IOException {
-        if (op == null || op.version != (op.facilities == null ? VERSION : MANAGED_VERSION) || op.id == null || op.kind == null || op.state == null
+        if (op == null || op.id == null || op.kind == null || op.state == null
                 || op.mode == null || op.directory == null || op.owner == null
                 || op.oldName == null || op.source == null || op.copiedFiles == null
                 || op.provisionalTeams == null || op.retiringTeams == null
@@ -171,6 +202,9 @@ public final class MapManagementJournal {
                 || !Set.of("PREPARED", "COMMITTED", "COMPLETE").contains(op.state)) {
             throw new IOException("Invalid management operation");
         }
+        if (op.version != (op.facilities == null ? VERSION : MANAGED_VERSION)
+                && !(op.kind.equals("RENAME") && op.version == (op.facilities == null ? CLAIMED_RENAME : MANAGED_RENAME)))
+            throw new IOException("Invalid management record version");
         if (op.facilities != null && op.kind.equals("RENAME") == op.facilities.target().isEmpty())
             throw new IOException("Invalid management facility decision");
         try { UUID.fromString(op.id); if (op.deletionId != null) UUID.fromString(op.deletionId); }
@@ -227,32 +261,22 @@ public final class MapManagementJournal {
         StorageFiles.checkPath(source);
         StorageFiles.checkPath(backup);
         StorageFiles.checkPath(target);
+        if (!Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) {
+            if (op.version >= CLAIMED_RENAME) verifyClaim(op);
+            else if (!Files.isDirectory(backup, LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Unproven legacy rename destination");
+            // Preserve even same-name external edits outside the catalog.
+            Path quarantine = directory.resolve("backups").resolve(op.id).resolve("rolled-back");
+            StorageFiles.checkPath(quarantine);
+            Files.move(target, quarantine);
+        }
         if (Files.exists(backup, LinkOption.NOFOLLOW_LINKS)) {
             if (Files.exists(source, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Both original and backup exist");
             Files.createDirectories(source.getParent());
             Files.move(backup, source);
         }
         if (!Files.isRegularFile(source.resolve("map.json"))) throw new IOException("Original map is missing");
-        removeOwnedDestination(target, op.copiedFiles);
         removeTeams(op.provisionalTeams);
-    }
-
-    private void removeOwnedDestination(Path target, List<String> ownedFiles) throws IOException {
-        if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) return;
-        StorageFiles.checkPath(target);
-        Set<String> owned = new HashSet<>(ownedFiles);
-        try (var tree = Files.walk(target)) {
-            List<Path> paths = tree.limit(1025).toList();
-            if (paths.size() > 1024) throw new IOException("Provisional map exceeds recovery limit");
-            for (Path path : paths) {
-                StorageFiles.checkPath(path);
-                if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
-                        && !owned.contains(target.relativize(path).toString()))
-                    throw new IOException("Untracked provisional file: " + path);
-                if (Files.isSymbolicLink(path)) throw new IOException("Symbolic link in provisional map");
-            }
-            for (Path path : paths.stream().sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
-        }
     }
 
     private void removeTeams(List<String> names) throws IOException {
@@ -285,6 +309,8 @@ public final class MapManagementJournal {
                 Files.createDirectories(retired.getParent());
                 Files.move(backup, retired);
             }
+            if (op.version >= CLAIMED_RENAME && !Files.notExists(claim(op), LinkOption.NOFOLLOW_LINKS))
+                Files.delete(verifyClaim(op));
             RoomTerminationService.get(server).retireUnusedGeneration(RoomId.of(op.mode, op.oldName));
         } else {
             Path source = Path.of(op.source);

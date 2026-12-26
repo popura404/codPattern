@@ -110,8 +110,7 @@ final class MapMutationEngine {
                         operation = journal.prepareRename(room.gameType(), room.mapName(), target.mapName(),
                                 entries.stream().filter(Files::isRegularFile).map(p -> source.relativize(p).toString()).toList(),
                                 original.getMapTeams().createdScoreboardTeamNames(), approval);
-                        Path destination = Path.of(operation.destination);
-                        Files.createDirectory(destination);
+                        Path destination = journal.createRenameDestination(operation);
                         for (Path entry : entries) {
                             Path output = destination.resolve(source.relativize(entry));
                             if (Files.isDirectory(entry)) Files.createDirectory(output);
@@ -130,7 +129,7 @@ final class MapMutationEngine {
                         provider.save(replacement, core.getFPSMDataManager());
                         var persisted = registration.readDefinition(Files.readString(destination.resolve("map.json")));
                         requireDefinition(room, target, "saved", disk, persisted);
-                        verifyRules(source, destination, entries, facilities);
+                        verifyRules(source, destination, entries, facilities, MapManagementJournal.verifyClaim(operation));
                         if (!Objects.equals(revision, MapManagementService.revision(server, room)))
                             throw new IllegalStateException("Source changed during replacement preparation");
                         Files.createDirectories(Path.of(operation.backup).getParent());
@@ -227,6 +226,10 @@ final class MapMutationEngine {
     }
 
     private static List<Path> entries(Path root) throws IOException {
+        return entries(root, null);
+    }
+
+    private static List<Path> entries(Path root, Path claim) throws IOException {
         StorageFiles.checkPath(root);
         List<Path> entries = new ArrayList<>();
         long bytes = 0;
@@ -234,7 +237,7 @@ final class MapMutationEngine {
             var iterator = walk.iterator();
             while (iterator.hasNext()) {
                 Path path = iterator.next();
-                if (path.equals(root)) continue;
+                if (path.equals(root) || path.equals(claim)) continue;
                 StorageFiles.checkPath(path);
                 if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
                     throw new IOException("Unsupported map entry");
@@ -248,8 +251,8 @@ final class MapMutationEngine {
     }
 
     private static void verifyRules(Path source, Path destination, List<Path> original,
-                                    DeploymentFacilities.Plan facilities) throws IOException {
-        var copied = entries(destination).stream().map(destination::relativize).toList();
+                                    DeploymentFacilities.Plan facilities, Path claim) throws IOException {
+        var copied = entries(destination, claim).stream().map(destination::relativize).toList();
         if (!copied.equals(original.stream().map(source::relativize).toList()))
             throw new IOException("Constructor changed the map file manifest");
         for (Path path : original) {

@@ -377,7 +377,7 @@ public final class MapManagementGameTests {
         Files.writeString(source.resolve("map.json"), "{}");
         var journal = new MapManagementJournal(server, storage);
         var operation = journal.prepareRename("frontline", name, name + "-new", List.of("map.json"), Set.of());
-        Files.createDirectories(target);
+        journal.createRenameDestination(operation);
         Files.copy(source.resolve("map.json"), target.resolve("map.json"));
         Files.createDirectories(Path.of(operation.backup).getParent());
         Files.move(source, Path.of(operation.backup));
@@ -434,7 +434,18 @@ public final class MapManagementGameTests {
         var journal = new MapManagementJournal(server, storage);
         var prepared = journal.prepareRename("frontline", name, name + "-new", List.of("map.json"), Set.of());
         Files.createDirectories(target);
+        Files.writeString(target.resolve("map.json"), "foreign");
+        boolean refused = false;
+        try { journal.rollbackPrepared(journal.read(prepared)); }
+        catch (java.io.IOException expected) { refused = true; }
+        helper.assertTrue(refused && Files.readString(target.resolve("map.json")).equals("foreign")
+                        && Files.isRegularFile(source.resolve("map.json")),
+                "an unclaimed destination appearing during a crash must never be deleted or moved");
+        Files.delete(target.resolve("map.json"));
+        Files.delete(target);
+        journal.createRenameDestination(prepared);
         Files.copy(source.resolve("map.json"), target.resolve("map.json"));
+        Files.writeString(target.resolve("map.json"), "external change");
         Files.createDirectories(Path.of(prepared.backup).getParent());
         Files.move(source, Path.of(prepared.backup));
         new MapManagementJournal(server, storage).recoverAll();
@@ -442,6 +453,8 @@ public final class MapManagementGameTests {
                         && !Files.exists(target) && !Files.exists(Path.of(prepared.backup)),
                 "restart reconciliation chooses original identity for prepared operations");
         helper.assertTrue(!storage.blocked("frontline"), "completed recovery releases the mode");
+        helper.assertTrue(Files.readString(Path.of(prepared.backup).getParent().resolve("rolled-back/map.json"))
+                        .equals("external change"), "recovery preserves even same-name external edits outside the catalog");
         Files.delete(source.resolve("map.json"));
         Files.delete(source);
         helper.succeed();

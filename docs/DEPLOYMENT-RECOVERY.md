@@ -22,6 +22,8 @@
 
 ## 故障处置
 
+改名先在暂存目录写入本次操作的归属标记，再独占移入目标路径。回滚时，以同名文件代替原文件也不会被递归删除。已确认归属的目标目录会整体保留到 `.storage/management/backups/<操作号>/rolled-back`。没有凭据的同名目录会留在原地并阻止继续恢复。停服备份后核对该目录和操作日志，不要手动补写标记。
+
 世界内主要位置为 `serverconfig/codpattern/maps`，包含各模式目录、`.storage`、迁移和管理日志。V1 日志在 `.storage/deployment`，V2 分为 `.storage/deployment-v2/creation` 与 `.storage/deployment-v2/transactions`。不要将文件名或内部 JSON 视为第三方可写 API。
 
 |现场|检查与行动|
