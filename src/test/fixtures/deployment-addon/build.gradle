@@ -1,0 +1,60 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'org.parchmentmc.librarian.forgegradle' version '1.2.0.7-dev-SNAPSHOT'
+}
+
+group = 'dev.cdp.fixture'
+version = '1'
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+minecraft {
+    mappings channel: 'parchment', version: '2023.09.03-1.20.1'
+}
+
+// A source checkout, test classes or an exploded dev mod must never satisfy this dependency.
+def requireDistribution = { name, path ->
+    if (!path) throw new GradleException("Supply -P${name}=<path to the CodPattern distribution JAR>")
+    File input = file(path)
+    if (!input.isFile() || !input.name.endsWith('.jar'))
+        throw new GradleException("Expected a distribution JAR for ${name}: ${input}")
+    new java.util.zip.ZipFile(input).withCloseable { zip ->
+        if (!zip.getEntry('com/cdp/codpattern/app/match/ModeModules.class')
+                || !zip.getEntry('META-INF/jarjar/metadata.json'))
+            throw new GradleException("Expected the full CodPattern distribution for ${name}: ${input}")
+    }
+    input
+}
+def candidate = requireDistribution('mainJar', findProperty('mainJar'))
+def baseline = requireDistribution('baselineJar', findProperty('baselineJar') ?: candidate)
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
+    compileOnly files(candidate)
+}
+
+// Keep the @Mod class on the *old* Java surface even when compiling a bridge against a new JAR.
+def entry = 'dev/cdp/fixture/DeploymentFixture.java'
+sourceSets.main.java.exclude(entry)
+def bootstrap = tasks.register('compileBootstrap', JavaCompile) {
+    source = fileTree('src/main/java') { include entry }
+    classpath = (sourceSets.main.compileClasspath - files(candidate)) + files(baseline)
+    destinationDirectory = layout.buildDirectory.dir('classes/java/bootstrap')
+}
+sourceSets.main.output.dir(bootstrap.map { it.destinationDirectory.get().asFile }, builtBy: bootstrap)
+tasks.named('compileJava', JavaCompile) {
+    classpath += files(bootstrap)
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('jar') { finalizedBy 'reobfJar' }
+
+if (hasProperty('baselineJar')) {
+    def verify = tasks.register('verifyBaselineBootstrap', JavaExec) {
+        group = 'verification'
+        dependsOn 'testClasses', 'reobfJar'
+        classpath = files(sourceSets.test.output, tasks.named('jar').flatMap { it.archiveFile }, baseline) +
+                (sourceSets.main.compileClasspath - files(candidate))
+        mainClass = 'dev.cdp.fixture.BaselineBootstrapCheck'
+        workingDir = layout.buildDirectory.get().asFile
+    }
+    tasks.named('check') { dependsOn verify }
+}

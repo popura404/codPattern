@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="GPL-3.0-only"
+
+[[mods]]
+modId="deployment_fixture"
+version="1"
+displayName="CDP Deployment API Test Fixture"
+
+[[dependencies.deployment_fixture]]
+modId="codpattern"
+mandatory=true
+versionRange="[0.11.0b,)"
+ordering="AFTER"
+side="BOTH"

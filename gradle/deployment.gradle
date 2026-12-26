@@ -1,0 +1,49 @@
+// Never add the fixture to the main or test runtime. Installed only in explicitly isolated runs.
+def fixture = file('src/test/fixtures/deployment-addon/src/main')
+def fixtureClasses = tasks.register('compileDeploymentFixture', JavaCompile) {
+    dependsOn 'classes'
+    source = fileTree(new File(fixture, 'java')) { include '**/*.java' }
+    classpath = sourceSets.main.output + sourceSets.main.compileClasspath
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-proc:none']
+    destinationDirectory = layout.buildDirectory.dir('deployment-qa/classes')
+}
+def fixtureJar = tasks.register('deploymentFixtureJar', Jar) {
+    archiveFileName = 'deployment-fixture-dev.jar'
+    destinationDirectory = layout.buildDirectory.dir('deployment-qa/fixture')
+    from(fixtureClasses)
+    from(new File(fixture, 'resources'))
+}
+if (providers.gradleProperty('withDeploymentFixture').getOrElse('false').toBoolean()) {
+    tasks.matching { it.name in ['runGameTestServer','runClient','runServer'] }.configureEach { run ->
+        def root = file(findProperty(run.name == 'runGameTestServer' ? 'gameTestRunDir' : 'deploymentRunDir')
+                ?: 'build/deployment-qa').canonicalFile
+        if (!root.toPath().startsWith(layout.buildDirectory.dir('deployment-qa').get().asFile.canonicalFile.toPath())
+                || !root.toPath().equals(run.workingDir.canonicalFile.toPath()))
+            throw new GradleException('Set an isolated run directory under build/deployment-qa')
+        dependsOn fixtureJar
+        doFirst { project.copy { from fixtureJar; into new File(root,'mods') } }
+    }
+}
+tasks.register('verifyDeploymentFixtureIsolation') {
+    group = 'verification'
+    dependsOn 'verifyMainOnlyDistribution'
+    doLast {
+        def dist = file("build/distributions/codpattern-main-${mod_version}/codpattern-${mod_version}.jar")
+        new java.util.zip.ZipFile(dist).withCloseable { zip ->
+            zip.entries().each { e ->
+                if (e.name.contains('deployment_fixture') || e.name.startsWith('dev/cdp/fixture/') ||
+                    (e.name.endsWith('.class') || e.name.endsWith('.json') || e.name.endsWith('.toml')) &&
+                    zip.getInputStream(e).withCloseable { it.getText('ISO-8859-1') =~ /deployment_fixture|dev[.\/]cdp[.\/]fixture/ }.find())
+                    throw new GradleException("Test addon leaked into ${e.name}")
+            }
+        }
+    }
+}
+tasks.named('check') { dependsOn 'verifyDeploymentFixtureIsolation' }
+tasks.register('runDeploymentBaselineProbe', JavaExec) {
+    group = 'verification'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.cdp.codpattern.verification.DeploymentBaselineProbe'
+    dependsOn 'testClasses'
+}
