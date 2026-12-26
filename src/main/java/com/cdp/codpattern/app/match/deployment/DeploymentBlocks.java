@@ -1,0 +1,193 @@
+package com.cdp.codpattern.app.match.deployment;
+
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.mixin.accessor.ChunkMapAccessor;
+import net.minecraft.core.*;
+import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.*;
+import net.minecraftforge.registries.ForgeRegistries;
+import java.io.IOException;
+import java.util.*;
+
+/** No chunk tickets, generic NBT callbacks, loot or arbitrary block types.
+ * Every transition must be between two recognized images, even on the reverse path. */
+final class DeploymentBlocks {
+    static final String AIR = "minecraft:air";
+    static final String BARREL = "minecraft:barrel";
+    static final Set<String> SUPPORTED = Set.of("minecraft:gold_block","minecraft:iron_block",
+            "minecraft:diamond_block","minecraft:emerald_block",BARREL,"minecraft:glass","minecraft:stone",
+            "minecraft:quartz_block","minecraft:lapis_block");
+    static final class Unavailable extends IOException {
+        Unavailable(String message) { super(message); }
+    }
+    record Change(String dimension,int x,int y,int z,String owner,String before,String after,
+                  String beforeEntity,String afterEntity) {
+        Change {
+            if (owner.isBlank() || owner.length()>128 || ResourceLocation.tryParse(dimension)==null
+                    || !(AIR.equals(before) || SUPPORTED.contains(before))
+                    || !(AIR.equals(after) || SUPPORTED.contains(after))
+                    || beforeEntity.length()>8192 || afterEntity.length()>8192)
+                throw new IllegalArgumentException("Invalid block image");
+        }
+        BlockPos pos() { return new BlockPos(x,y,z); }
+    }
+    private static ServerLevel world(MinecraftServer server, String dimension) throws IOException {
+        if (!server.isSameThread()) throw new IOException("Off server thread");
+        for (var level : server.getAllLevels())
+            if (level.dimension().location().toString().equals(dimension)) return level;
+        throw new Unavailable("Dimension unavailable " + dimension);
+    }
+    private static LevelChunk chunk(ServerLevel level, BlockPos pos) throws IOException {
+        if (!level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos))
+            throw new IOException("Outside world " + pos);
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4,pos.getZ() >> 4);
+        if (chunk==null) throw new Unavailable("Chunk unavailable " + pos);
+        return chunk;
+    }
+    private static BlockState state(String id) {
+        return Objects.requireNonNull(ForgeRegistries.BLOCKS.getValue(ResourceLocation.parse(id))).defaultBlockState();
+    }
+    private static String entity(ServerLevel level, BlockPos pos, String id) {
+        if (!BARREL.equals(id)) return "";
+        var be = new BarrelBlockEntity(pos,state(id));
+        be.setLevel(level);
+        return be.saveWithFullMetadata().toString();
+    }
+    private static boolean matches(LevelChunk chunk, BlockPos pos, String id, String entity) {
+        if (!chunk.getBlockState(pos).equals(state(id))) return false;
+        var be = chunk.getBlockEntity(pos,LevelChunk.EntityCreationType.CHECK);
+        if (be == null) return entity.isEmpty() && !BARREL.equals(id);
+        return BARREL.equals(id) && be instanceof BarrelBlockEntity && be.saveWithFullMetadata().toString().equals(entity);
+    }
+    static Change prepare(ServerLevel level, BlockPos pos, String owner, String before, String after,
+                          boolean repair) throws IOException {
+        var chunk = chunk(level,pos);
+        if (repair && chunk.getBlockState(pos).is(Blocks.AIR)) before = AIR;
+        if (!before.equals(after)) neighbours(level,pos);
+        String old = entity(level,pos,before);
+        if (!matches(chunk,pos,before,old)) throw new IOException("Unowned or modified block " + pos);
+        return new Change(level.dimension().location().toString(),pos.getX(),pos.getY(),pos.getZ(),owner,
+                before,after,old,entity(level,pos,after));
+    }
+
+    private static void neighbours(ServerLevel level, BlockPos pos) throws IOException {
+        for (var side : Direction.values()) {
+            var p = pos.relative(side);
+            var state = chunk(level,p).getBlockState(p);
+            // Do not trigger redstone, fluid, gravity or adjoining container behaviour.
+            if (!state.isAir() && (state.hasBlockEntity() || !state.getFluidState().isEmpty()
+                    || state.isSignalSource() || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
+                    || !state.isCollisionShapeFullBlock(level,p)))
+                throw new IOException("Unsupported neighbouring block " + p);
+        }
+    }
+
+    static void apply(MinecraftServer server, RoomId room, List<Change> changes, boolean forward) throws IOException {
+        if (changes.isEmpty()) return;
+        validate(server,room,changes);
+        var level = world(server,changes.get(0).dimension);
+        for (int i=0;i<changes.size();i++) {
+            var change = changes.get(forward ? i : changes.size()-1-i);
+            var pos = change.pos();
+            var chunk = chunk(level,pos);
+            String target = forward ? change.after : change.before;
+            String nbt = forward ? change.afterEntity : change.beforeEntity;
+            if (matches(chunk,pos,target,nbt)) continue;
+            neighbours(level,pos);
+            if (!matches(chunk,pos,forward ? change.before : change.after,forward ? change.beforeEntity : change.afterEntity))
+                throw new IOException("Third-party block at " + room + " " + pos);
+            if (!level.setBlock(pos,state(target),Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS)
+                    || !matches(chunk,pos,target,nbt)) throw new IOException("Block confirmation failed " + pos);
+        }
+        for (var c : changes)
+            if (!matches(chunk(level,c.pos()),c.pos(),forward ? c.after : c.before,forward ? c.afterEntity : c.beforeEntity))
+                throw new IOException("Changed during publication " + c.pos());
+    }
+
+    static void validate(MinecraftServer server, RoomId room, List<Change> changes) throws IOException {
+        if (changes.size()>256) throw new IOException("Block limit");
+        Set<BlockPos> seen = new HashSet<>();
+        Set<BlockPos> containers = new HashSet<>();
+        if (changes.isEmpty()) return;
+        var level = world(server,changes.get(0).dimension);
+        for (var c : changes) {
+            if (!seen.add(c.pos()) || !changes.get(0).dimension.equals(c.dimension)
+                    || !entity(level,c.pos(),c.before).equals(c.beforeEntity)
+                    || !entity(level,c.pos(),c.after).equals(c.afterEntity))
+                throw new IOException("Bad block manifest " + room + " " + c.pos());
+            if (BARREL.equals(c.before) || BARREL.equals(c.after)) containers.add(c.pos());
+            var chunk = chunk(level,c.pos());
+            if (!matches(chunk,c.pos(),c.before,c.beforeEntity) && !matches(chunk,c.pos(),c.after,c.afterEntity))
+                throw new IOException("Unrelated world change " + room + " at " + c.pos());
+        }
+        for (var container : containers) for (var side : Direction.values())
+            if (seen.contains(container.relative(side))) throw new IOException("Adjacent container " + container);
+    }
+
+    /** Saving a chunk only queues IO. Check the flushed section palette and full block-entity image. */
+    static boolean durable(MinecraftServer server, RoomId room, List<Change> changes, boolean forward) throws IOException {
+        if (changes.isEmpty()) return true;
+        var level = world(server,changes.get(0).dimension);
+        var storage = level.getChunkSource().chunkMap;
+        var chunks = new LinkedHashMap<ChunkPos,List<Change>>();
+        for (var c : changes) {
+            var chunk = chunk(level,c.pos());
+            if (!matches(chunk,c.pos(),forward ? c.after : c.before,forward ? c.afterEntity : c.beforeEntity))
+                throw new IOException("World differs from decision " + room + " " + c.pos());
+            chunks.computeIfAbsent(chunk.getPos(),k -> new ArrayList<>()).add(c);
+        }
+        for (var positions : chunks.values()) {
+            var chunk = chunk(level,positions.get(0).pos());
+            if (chunk.isUnsaved() && !((ChunkMapAccessor) storage).codpattern$save(chunk)) {
+                chunk.setUnsaved(true);
+                return false;
+            }
+        }
+        storage.flushWorker();
+        for (var entry : chunks.entrySet()) {
+            var saved = storage.read(entry.getKey()).join().orElse(null);
+            if (saved == null || saved.getInt("xPos") != entry.getKey().x || saved.getInt("zPos") != entry.getKey().z)
+                return false;
+            var sections = new HashMap<Integer,PalettedContainer<BlockState>>();
+            for (var c : entry.getValue()) {
+                int y = c.y >> 4;
+                if (!sections.containsKey(y)) {
+                    for (var tag : saved.getList("sections",Tag.TAG_COMPOUND)) {
+                        var section = (CompoundTag) tag;
+                        if (section.getByte("Y") != y || !section.contains("block_states")) continue;
+                        var palette = PalettedContainer.codecRW(Block.BLOCK_STATE_REGISTRY,BlockState.CODEC,
+                                PalettedContainer.Strategy.SECTION_STATES,Blocks.AIR.defaultBlockState())
+                                .parse(NbtOps.INSTANCE,section.getCompound("block_states")).result();
+                        if (palette.isEmpty()) throw new IOException("Unreadable saved palette " + c.pos());
+                        sections.put(y,palette.get());
+                    }
+                }
+                var cells = sections.get(y);
+                var observed = cells == null ? Blocks.AIR.defaultBlockState() : cells.get(c.x&15,c.y&15,c.z&15);
+                String entity = "";
+                for (var tag : saved.getList("block_entities",Tag.TAG_COMPOUND)) {
+                    var be = (CompoundTag) tag;
+                    if (be.getInt("x") == c.x && be.getInt("y") == c.y && be.getInt("z") == c.z) {
+                        var copy = be.copy();
+                        copy.remove("keepPacked");
+                        entity = copy.toString();
+                    }
+                }
+                if (!observed.equals(state(forward ? c.after : c.before))
+                        || !entity.equals(forward ? c.afterEntity : c.beforeEntity)) {
+                    chunk(level,c.pos()).setUnsaved(true);
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+}

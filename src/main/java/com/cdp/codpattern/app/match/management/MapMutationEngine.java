@@ -69,6 +69,8 @@ final class MapMutationEngine {
             return result(Outcome.UNSUPPORTED, room, room, "Mode has no mutation adapter");
         ServerMapStorage storage = ServerMapStorage.get(server);
         if (storage.blocked(room.gameType())) return result(Outcome.STORAGE_UNAVAILABLE, room, room, "Storage is unavailable");
+        if (com.cdp.codpattern.app.match.deployment.DeploymentGateway.hasAssets(server,room))
+            return result(Outcome.UNSUPPORTED,room,room,"Remove managed facilities before renaming or archiving");
         MapManagementJournal journal = new MapManagementJournal(server, storage);
         MapManagementJournal.Operation operation = null;
         BaseMap replacement = null;

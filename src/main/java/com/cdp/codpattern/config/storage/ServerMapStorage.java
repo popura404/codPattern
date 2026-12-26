@@ -29,6 +29,7 @@ public final class ServerMapStorage {
     private Thread managementOwner;
     private boolean managementBlockedAll;
     private final Set<String> managementRecovery = new HashSet<>();
+    private final Map<String, Set<UUID>> deploymentRecovery = new HashMap<>();
     private final AtomicBoolean refreshing = new AtomicBoolean();
     private volatile boolean closing;
     private volatile long checkedAt;
@@ -58,7 +59,31 @@ public final class ServerMapStorage {
     }
 
     public synchronized boolean managementUnavailable(String mode) {
-        return managementBlockedAll || managementRecovery.contains(mode) || managementReserved(mode);
+        return managementBlockedAll || managementRecovery.contains(mode) || deploymentPending(mode)
+                || managementReserved(mode);
+    }
+
+    public synchronized boolean deploymentPending(String mode) {
+        return deploymentRecovery.containsKey(mode);
+    }
+
+    /** Recovery of one transaction must never release a migration, archive or another deployment. */
+    public synchronized void holdDeployment(String mode, UUID transaction) {
+        if (deploymentRecovery.computeIfAbsent(mode, ignored -> new HashSet<>()).add(transaction))
+            CodTdmRoomManager.getInstance().markRoomListDirty();
+    }
+
+    public synchronized void releaseDeployment(String mode, UUID transaction) {
+        var held = deploymentRecovery.get(mode);
+        if (held != null && held.remove(transaction) && held.isEmpty()) {
+            deploymentRecovery.remove(mode);
+            CodTdmRoomManager.getInstance().markRoomListDirty();
+        }
+    }
+
+    public synchronized boolean canRecoverDeployment(String mode) {
+        return !closing && !commandBusy.get() && managementMode == null && !managementBlockedAll
+                && !managementRecovery.contains(mode) && !locked.contains(mode);
     }
 
     public synchronized void blockAllManagement(String reason) {
@@ -100,7 +125,10 @@ public final class ServerMapStorage {
 
     public void requireAvailable(String mode) {
         boolean owner;
-        synchronized (this) { owner = managementReserved(mode) && managementOwner == Thread.currentThread(); }
+        synchronized (this) {
+            owner = managementReserved(mode) && managementOwner == Thread.currentThread()
+                    && !deploymentPending(mode) && !managementBlockedAll && !managementRecovery.contains(mode);
+        }
         if (blocked(mode) && !owner) throw new IllegalStateException("Map storage is awaiting migration/management: " + mode);
     }
 
@@ -207,7 +235,7 @@ public final class ServerMapStorage {
                     boolean occupied = FPSMCore.initialized() && FPSMCore.getInstance().getAllMaps().values().stream()
                             .flatMap(Collection::stream).anyMatch(map -> modes.contains(map.getGameType())
                                     && (map.isStart || !map.getMapTeams().getJoinedPlayersWithSpec().isEmpty()));
-                    if (closing || occupied) {
+                    if (closing || occupied || modes.stream().anyMatch(this::managementUnavailable)) {
                         source.sendFailure(Component.translatable("message.codpattern.storage.busy"));
                         commandBusy.set(false); return;
                     }

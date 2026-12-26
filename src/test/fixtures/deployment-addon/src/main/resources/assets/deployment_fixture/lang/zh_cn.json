@@ -1,4 +1,11 @@
 {
+  "deployment.deployment_fixture.practice.material": "设施方块",
+  "deployment.deployment_fixture.practice.gold": "金块",
+  "deployment.deployment_fixture.practice.barrel": "木桶",
+  "deployment.deployment_fixture.practice.fees": "设施价格表",
+  "deployment.deployment_fixture.practice.error.occupied": "两处设施不能占用同一方块。",
+  "deployment.deployment_fixture.practice.error.repair": "只能修复已有设施或供电设施，修复时请保持位置和方块类型不变。",
+  "deployment.deployment_fixture.practice.error.too_many": "单张地图的设施和供电设施合计不能超过 256 个。",
   "deployment.deployment_fixture.practice.roster": "分组出生点",
   "deployment.deployment_fixture.practice.red": "红组",
   "deployment.deployment_fixture.practice.blue": "蓝组",

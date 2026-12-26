@@ -6,6 +6,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "codpattern.refmap.json",
   "mixins": [
+    "accessor.ChunkMapAccessor",
     "accessor.AbstractContainerMenuAccessor",
     "accessor.InventoryAccessor",
     "inventory.InventoryMenuMixin",

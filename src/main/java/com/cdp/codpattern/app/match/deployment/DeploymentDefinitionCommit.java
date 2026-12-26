@@ -75,7 +75,9 @@ final class DeploymentDefinitionCommit {
             if (invalid) return new DeploymentResult(null,"","invalid_target",issues.get(0).element());
             var candidate = registration.prepareDefinition(room.mapName(),null,prepared.persisted().deepCopy());
             var expected = prepared.runtime().deepCopy();
-            if (result.repairs().isEmpty() && MapDefinitionComparison.compare(persisted,candidate).matches()
+            var resources = DeploymentResourcesPlan.prepare(provider,player.serverLevel(),base,result,path.getParent());
+            if (resources.blocks().isEmpty() && resources.after().isEmpty()
+                    && MapDefinitionComparison.compare(persisted,candidate).matches()
                     && MapDefinitionComparison.compare(runtime,expected).matches())
                 return new DeploymentResult(room,view.revision(),"","no_changes");
             var text = new GsonBuilder().serializeNulls().setPrettyPrinting().create().toJson(candidate);
@@ -90,7 +92,7 @@ final class DeploymentDefinitionCommit {
                             if (stage == DeploymentCommitService.Stage.BEFORE_WRITE
                                     && !DeploymentSources.allows(session,mode,Access.SAVE))
                                 throw new IOException("Deployment authorization revoked");
-                        });
+                        },resources);
                 if (receipt.success()) state.positions.clear();
                 return receipt;
             }

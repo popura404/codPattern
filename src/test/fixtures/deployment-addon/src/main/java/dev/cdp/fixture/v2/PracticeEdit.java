@@ -112,6 +112,15 @@ enum PracticeEdit implements DeploymentWriter, DeploymentValidator {
     @Override public List<Issue> validate(Prepared prepared, Candidate candidate, Purpose purpose) {
         var area = new AreaData(candidate.first(), candidate.second());
         var issues = inspect(prepared.persisted(), area, candidate.elements());
+        var locations = new HashSet<BlockPos>();
+        var repairs = new HashSet<>(candidate.repairs());
+        for (var element : candidate.elements()) {
+            if (!PracticeResources.manages(element.layer())) continue;
+            repairs.remove(element.id());
+            if (!locations.add(element.anchors().get("pos"))) issues.add(issue("occupied", element.id(), "pos"));
+        }
+        for (var id : repairs) issues.add(issue("repair", id, "pos"));
+        if (locations.size() > 256) issues.add(issue("too_many", "", "pos"));
         if (purpose == Purpose.START && !PracticeDeployment.counts(PracticeDeployment.layout(prepared.persisted()))
                 .status().equals("ready")) issues.add(issue("not_ready", "", "entry"));
         return List.copyOf(issues);

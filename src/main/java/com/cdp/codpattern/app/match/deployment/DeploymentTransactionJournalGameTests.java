@@ -4,6 +4,9 @@ import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.deployment.DeploymentCommitService.Stage;
 import com.cdp.codpattern.app.match.deployment.DeploymentTransactionJournal.Boundary;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentView;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentData;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentProvider;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentWriter;
 import com.cdp.codpattern.app.match.gametest.MapToolGameTests;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.persistence.ModeMapMutationProvider;
@@ -38,6 +41,154 @@ public final class DeploymentTransactionJournalGameTests {
     }
 
     private static final class PowerLoss extends Error {}
+
+    @GameTest(template = "empty", batch = "deployment_resources", timeoutTicks = 300)
+    public static void fileAndWorldFaultsRestoreRegisteredResources(GameTestHelper h) throws IOException {
+        for (var provider : ModeModules.catalog().deploymentProviders().values()) {
+            var resources = provider.resources();
+            if (resources.isEmpty() || !resources.get().files().containsKey("fees")
+                    || !resources.get().blocks().containsKey("device")) continue;
+            exerciseResources(h, provider);
+        }
+        h.succeed();
+    }
+
+    private static void exerciseResources(GameTestHelper h, DeploymentProvider provider) throws IOException {
+        var player = admin(h);
+        var level = player.serverLevel();
+        var server = player.server;
+        var storage = ServerMapStorage.get(server);
+        var core = FPSMCore.getInstance();
+        var mode = provider.descriptor().mode();
+        var room = RoomId.of(mode, "multi-" + UUID.randomUUID().toString().substring(0, 8));
+        var codec = (ModeMapMutationProvider) ModeMapPersistenceRegistry.find(mode).orElseThrow();
+        var registration = storage.migration().registration(mode);
+        var root = storage.paths().map(registration.directory(), room.mapName());
+        var paths = DeploymentResourcesPlan.paths(mode);
+        var definition = root.resolve("map.json");
+        var attachment = root.resolve(paths.get("fees"));
+        var owners = root.resolve(paths.get(DeploymentResourcesPlan.OWNERS));
+        var cell = h.absolutePos(new BlockPos(1, 6, 1)).atY(level.getMaxBuildHeight()-36);
+        var first = cell.offset(-1, -1, -1);
+        var second = cell.offset(2, 2, 2);
+        var original = level.getBlockState(cell);
+        h.assertTrue(original.isAir(), "occupied test cell");
+        var created = MapCreationService.instance().createMap(player, mode, room.mapName(), first, second);
+        h.assertTrue(created.success(), "multi-file fixture failed");
+        try {
+            var view = DeploymentGateway.capture(DeploymentSessionService.find(player), room);
+            String before = Files.readString(definition);
+            var runtime = codec.captureDefinition(created.map());
+            var source = new DeploymentWriter.Base(room, view.revision(), view.dimension(),
+                    registration.readDefinition(before), runtime, view.elements());
+            var sector = new DeploymentData.Element("sec", "sector", "global", Map.of("first", first, "second", second),
+                    0, 0, Map.of("name", List.of("Zone")));
+            var device = new DeploymentData.Element("unit", "device", "global", Map.of("pos", cell), 0, 0,
+                    Map.of("price", List.of("25"), "sector", List.of("sec"), "material", List.of("gold")));
+            var candidate = new DeploymentWriter.Candidate(first, second, List.of(sector, device),
+                    Set.of("device", "sector"), Set.of());
+            var prepared = provider.writer().orElseThrow().prepare(source, candidate);
+            var publication = new DeploymentPublication(definition, registration, before, prepared.persisted().toString(),
+                    prepared.persisted(), prepared.runtime());
+            var plan = DeploymentResourcesPlan.prepare(provider, level, source, candidate, root);
+            h.assertTrue(plan.after().size() == 2 && plan.blocks().size() == 1, "missing fixture resources");
+            String digest = "e".repeat(64);
+            var empty = new DeploymentResourcesPlan(paths, Map.of("fees", Optional.empty()),
+                    Map.of("fees", Optional.of("")), List.of());
+            var detached = DeploymentTransactionJournal.begin(storage, player, UUID.randomUUID(), digest, view, publication, empty);
+            StorageFiles.create(attachment, "different");
+            try {
+                detached.recoverOne(server);
+                throw new AssertionError("overwrote unrelated attachment");
+            } catch (IOException expected) {
+                h.assertTrue("different".equals(Files.readString(attachment)), "attachment lost");
+            }
+            StorageFiles.write(attachment, "");
+            detached.recoverOne(server);
+            h.assertTrue(Files.notExists(attachment), "absent and empty collapsed");
+            for (var stage : List.of(Boundary.BEFORE_FILE, Boundary.AFTER_FILE,
+                    Boundary.BEFORE_WORLD, Boundary.AFTER_WORLD, Boundary.BEFORE_DECISION)) {
+                int files = stage == Boundary.BEFORE_FILE || stage == Boundary.AFTER_FILE ? 3 : 1;
+                for (int number = 1; number <= files; number++) {
+                    int stop = number;
+                    int[] seen = {0};
+                    var operation = UUID.randomUUID();
+                    try (var guard = storage.beginManagement(mode)) {
+                        var result = DeploymentTransactionJournal.commit(storage, guard, player, operation, digest, view,
+                                publication, new DeploymentReplacement(created.map(), codec, publication), at -> {},
+                                plan, at -> {
+                                    if (at == stage && ++seen[0] == stop) {
+                                        if (at == Boundary.BEFORE_DECISION) throw new IOException("rollback after transfer");
+                                        throw new PowerLoss();
+                                    }
+                                });
+                        h.assertTrue(stage == Boundary.BEFORE_DECISION && result.error().equals("save_failed"),
+                                "expected resource interruption at " + stage + " " + result);
+                    } catch (PowerLoss expected) {
+                        h.assertTrue(seen[0] == stop, "fault not reached");
+                    }
+                    for (int i = 0; i < 2; i++)
+                        h.assertTrue(DeploymentTransactionJournal.recover(server), "restart " + stage);
+                    h.assertTrue(before.equals(Files.readString(definition)) && Files.notExists(attachment)
+                            && Files.notExists(owners) && original.equals(level.getBlockState(cell))
+                            && core.isRegistered(created.map()) && !storage.blocked(mode)
+                            && "save_failed".equals(DeploymentTransactionJournal.status(player, room, operation, digest).error()),
+                            "transaction not rolled back at " + stage + " #" + stop);
+                }
+            }
+            var id = UUID.randomUUID();
+            try (var guard = storage.beginManagement(mode)) {
+                var result = DeploymentTransactionJournal.commit(storage, guard, player, id, digest, view, publication,
+                        new DeploymentReplacement(created.map(), codec, publication), at -> {}, plan, at -> {
+                            if (at == Boundary.COMMITTED) throw new PowerLoss();
+                        });
+                throw new AssertionError("did not interrupt after decision " + result);
+            } catch (PowerLoss expected) {
+                // Reproduce independently persisted images, with an old chunk and missing fee attachment.
+                Files.delete(attachment);
+                level.setBlock(cell, original, 2);
+            }
+            for (int i = 0; i < 2; i++) h.assertTrue(DeploymentTransactionJournal.recover(server), "committed restart");
+            publication.verify();
+            h.assertTrue(DeploymentTransactionJournal.status(player, room, id, digest).success()
+                    && level.getBlockState(cell).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK)
+                    && plan.after().get("fees").orElseThrow().equals(Files.readString(attachment))
+                    && plan.after().get(DeploymentResourcesPlan.OWNERS).orElseThrow().equals(Files.readString(owners))
+                    && !storage.blocked(mode), "committed resources failed to converge");
+            var current = core.getMapByTypeWithName(mode, room.mapName()).orElseThrow();
+            var after = DeploymentGateway.capture(DeploymentSessionService.find(player), room);
+            var reverse = new DeploymentPublication(definition, registration, publication.updated(), before,
+                    registration.readDefinition(before), runtime);
+            var remove = new DeploymentResourcesPlan(paths, plan.after(), plan.before(),
+                    List.of(DeploymentBlocks.prepare(level, cell, "unit", "minecraft:gold_block", "minecraft:air", false)));
+            try (var guard = storage.beginManagement(mode)) {
+                var result = DeploymentTransactionJournal.commit(storage, guard, player, UUID.randomUUID(), digest, after,
+                        reverse, new DeploymentReplacement(current, codec, reverse), at -> {}, remove, at -> {
+                            if (at == Boundary.BEFORE_CLEANUP) throw new IOException("delayed durability proof");
+                        });
+                h.assertTrue(result.success() && Files.notExists(owners) && Files.notExists(attachment)
+                        && original.equals(level.getBlockState(cell)), "resource removal failed " + result);
+            }
+            h.assertTrue(storage.blocked(mode) && DeploymentTransactionJournal.reserved(server, after.dimension(), cell),
+                    "pending world write accepted another edit");
+            var secondLock = UUID.randomUUID();
+            storage.holdDeployment(mode, secondLock);
+            try {
+                DeploymentTransactionJournal.retry(server);
+                h.assertTrue(storage.blocked(mode) && !DeploymentTransactionJournal.reserved(server, after.dimension(), cell),
+                        "durability verification interfered with another lock");
+            } finally { storage.releaseDeployment(mode, secondLock); }
+            h.assertTrue(!storage.blocked(mode), "confirmed deployment still pending");
+            System.out.println("PASS V2 3 files, 9 rollback points, durable commit, two recovery passes and removal");
+        } finally {
+            DeploymentSessionService.logout(new PlayerEvent.PlayerLoggedOutEvent(player));
+            core.getMapByTypeWithName(mode, room.mapName()).ifPresent(map -> {
+                core.unregisterMap(map);
+                codec.retire(map);
+            });
+            level.setBlock(cell, original, 2);
+        }
+    }
 
     @GameTest(template = "empty", batch = "deployment_transaction", timeoutTicks = 300)
     public static void preDecisionFailuresRestoreSlotRulesFilesAndAuthority(GameTestHelper h) throws IOException {

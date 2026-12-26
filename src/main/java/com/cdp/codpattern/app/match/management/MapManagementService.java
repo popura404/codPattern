@@ -305,7 +305,9 @@ public final class MapManagementService {
         boolean canRename = available && MapMutationService.supportsRename(server, id);
         boolean canDelete = available && MapMutationService.supportsDelete(server, id)
                 || MapDeletionCoordinator.get(server).canSubmit(id, map);
-        if (available && !canRename && !canDelete) reason = "mutation_unsupported";
+        if (available && !canRename && !canDelete) reason =
+                com.cdp.codpattern.app.match.deployment.DeploymentGateway.hasAssets(server,id)
+                        ? "managed_assets" : "mutation_unsupported";
         return new MapSummary(id, GameModeRegistry.getOrDefault(id.gameType()).displayNameKey(), status,
                 canRename, canDelete, reason);
     }

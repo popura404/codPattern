@@ -31,6 +31,18 @@ public final class DeploymentGateway {
         int start, frames;
     }
 
+    /** Live world assets cannot follow a name change or archive without explicit removal in the editor. */
+    public static boolean hasAssets(net.minecraft.server.MinecraftServer server, RoomId room) {
+        try {
+            var storage = com.cdp.codpattern.config.storage.ServerMapStorage.get(server);
+            var registration = storage.migration().registration(room.gameType());
+            if (registration == null) return true;
+            var path = storage.paths().map(registration.directory(),room.mapName()).resolve(DeploymentResourcesPlan.MANIFEST);
+            com.cdp.codpattern.config.storage.StorageFiles.checkPath(path);
+            return !java.nio.file.Files.notExists(path,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        } catch (java.io.IOException | RuntimeException unavailable) { return true; }
+    }
+
     private static Handle handle(Session s) {
         return new Handle(s.grant.session(), s.grant.world(), s.grant.dimension());
     }

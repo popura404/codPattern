@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentProvider;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentReader;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentResources;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentSummary;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentToolBinding;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentValidator;
@@ -26,7 +27,7 @@ enum PracticeDeployment implements DeploymentProvider, DeploymentReader {
     private static final List<String> GLOBAL = List.of("global");
     static final ResourceLocation TOOL = ResourceLocation.fromNamespaceAndPath(DeploymentFixture.MOD_ID, "practice_tool");
     private static final DeploymentDescriptor DESCRIPTOR = new DeploymentDescriptor(
-            PracticeModule.MODE, new ResourceLocation(DeploymentFixture.MOD_ID, "practice"), 2, true, true,
+            PracticeModule.MODE, new ResourceLocation(DeploymentFixture.MOD_ID, "practice"), 3, true, true,
             List.of(
                     layer("start", "entry", Scope.ROLE, List.of("attack", "defend"), Shape.POINT, Cardinality.MANY,
                             32, Map.of("pos", Pick.STANDING)),
@@ -53,6 +54,7 @@ enum PracticeDeployment implements DeploymentProvider, DeploymentReader {
                             1, Map.of("pos", Pick.ADJACENT)),
                     layer("course", "device", Scope.GLOBAL, GLOBAL, Shape.OBJECT, Cardinality.MANY,
                             256, Map.of("pos", Pick.ADJACENT),
+                            new Field("material", Kind.ENUM, false, "gold", 0, 1, List.of("gold", "barrel"), ""),
                             new Field("price", Kind.INTEGER, true, "25", 0, 100000, List.of(), ""),
                             new Field("prices", Kind.TABLE, false, "", 0, 64, List.of("tier", "cost"), ""),
                             new Field("sector", Kind.REFERENCE, true, "", 0, 1, List.of(), "sector")),
@@ -72,6 +74,7 @@ enum PracticeDeployment implements DeploymentProvider, DeploymentReader {
         var actions = EnumSet.of(Action.ADD, Action.MOVE, Action.DELETE, Action.CLEAR);
         if (shape == Shape.POINT) actions.add(Action.ROTATE);
         if (fields.length > 0) actions.add(Action.EDIT);
+        if (PracticeResources.manages(id)) actions.add(Action.REPAIR);
         if (cardinality == Cardinality.ORDERED) actions.add(Action.REORDER);
         return new Layer(section, id, scope, keys, shape, cardinality, max, anchors, List.of(fields), actions,
                 "layout." + id, "");
@@ -94,6 +97,7 @@ enum PracticeDeployment implements DeploymentProvider, DeploymentReader {
     @Override public DeploymentReader reader() { return this; }
     @Override public Optional<DeploymentWriter> writer() { return Optional.of(PracticeEdit.INSTANCE); }
     @Override public Optional<DeploymentValidator> validator() { return Optional.of(PracticeEdit.INSTANCE); }
+    @Override public Optional<DeploymentResources> resources() { return Optional.of(PracticeResources.INSTANCE); }
     @Override public List<Element> read(Context context) { return ((PracticeMap) context.map()).data().elements(context.revision()); }
     @Override public DeploymentSummary summary(Context context) { return ((PracticeMap) context.map()).data().summary(); }
 

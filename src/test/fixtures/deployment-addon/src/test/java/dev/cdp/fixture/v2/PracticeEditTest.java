@@ -113,7 +113,7 @@ public final class PracticeEditTest {
                 Map.of("slot", List.of("b"))));
         all.add(new Element("g", "barrier", "global", Map.of("first", POS, "second", POS.above(), "use", POS.east()),
                 0, 0, Map.of("groups", List.of("B", entries.get(2).id()))));
-        all.add(new Element("supply", "power", "global", point, 0, 0, Map.of()));
+        all.add(new Element("supply", "power", "global", Map.of("pos", POS.north()), 0, 0, Map.of()));
         all.add(new Element("f", "patrol", "global", point, 0, 0, Map.of()));
         all.add(new Element("c1", "checkpoint", "global", posts, 0, 0,
                 Map.of("label", List.of("Start"), "next", List.of("c2"))));

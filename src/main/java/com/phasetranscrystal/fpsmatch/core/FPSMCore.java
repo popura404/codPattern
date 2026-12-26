@@ -326,6 +326,11 @@ public class FPSMCore {
     @SubscribeEvent
     public static void onServerTickEvent(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END && initialized()) {
+            var core = getInstance();
+            if (core.server.getTickCount() % 40 == 1) {
+                DeploymentTransactionJournal.retry(core.server);
+                core.fpsmDataManager.resumeDeploymentReads();
+            }
             getInstance().onServerTick();
         }
     }

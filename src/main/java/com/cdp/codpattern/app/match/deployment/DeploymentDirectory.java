@@ -11,7 +11,8 @@ import static com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*
 public final class DeploymentDirectory {
     private DeploymentDirectory() {}
     private record Frozen(DeploymentDescriptor descriptor, DeploymentReader reader, DeploymentPickPolicy picking,
-                          Optional<DeploymentWriter> writer, Optional<DeploymentValidator> validator)
+                          Optional<DeploymentWriter> writer, Optional<DeploymentValidator> validator,
+                          Optional<DeploymentResources> resources)
             implements DeploymentProvider {}
 
     public static Map<String, DeploymentProvider> freeze(List<ModeModule> modules,
@@ -42,7 +43,8 @@ public final class DeploymentDirectory {
                     var frozen = new Frozen(d, Objects.requireNonNull(source.reader(), "reader"),
                             Objects.requireNonNull(source.picking(), "picking"),
                             Objects.requireNonNull(source.writer(), "writer"),
-                            Objects.requireNonNull(source.validator(), "validator"));
+                            Objects.requireNonNull(source.validator(), "validator"),
+                            source.resources().map(DeploymentResourcesPlan::freeze));
                     validate(frozen, definitions.get(mode));
                     for (var tool : d.tools()) {
                         if (!tools.add(tool.id())) fail("Duplicate tool " + tool.id());
@@ -62,6 +64,9 @@ public final class DeploymentDirectory {
         var d = p.descriptor();
         Set<String> layers = new HashSet<>(), owners = new HashSet<>();
         boolean writable = p.writer().isPresent();
+        if (!writable && p.resources().isPresent()) fail("Missing resource writer");
+        if (d.layers().stream().anyMatch(l -> l.actions().contains(Action.REPAIR))
+                && p.resources().isEmpty()) fail("Repair requires a recovery provider");
         if ((d.create() || writable) && (definition.runtimeProvider().isEmpty()
                 || definition.persistenceProvider().filter(ModeMapMutationProvider.class::isInstance).isEmpty()))
             fail("Missing runtime or mutation codec " + d.mode());

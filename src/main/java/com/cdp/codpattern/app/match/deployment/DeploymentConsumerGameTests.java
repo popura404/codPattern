@@ -85,6 +85,23 @@ public final class DeploymentConsumerGameTests {
                                     DeploymentDelta.Key.of(l,element),element,"",-1,hits,feet));
                         }
                     }
+                    for (var layer : d.layers()) {
+                        if (!layer.actions().contains(DeploymentDescriptor.Action.REPAIR) || layer.anchors().size()!=1
+                                || !layer.anchors().containsValue(DeploymentDescriptor.Pick.ADJACENT)
+                                || layer.fields().stream().noneMatch(f -> f.kind()==DeploymentDescriptor.Kind.REFERENCE)) continue;
+                        var fields = new HashMap<String,List<String>>();
+                        for (var field : layer.fields()) {
+                            if (field.kind()==DeploymentDescriptor.Kind.REFERENCE)
+                                fields.put(field.id(),List.of(changes.stream().filter(c -> c.key().layer().equals(field.target()))
+                                        .findFirst().orElseThrow().key().id()));
+                            else if (field.required()) fields.put(field.id(),List.of(field.initial()));
+                        }
+                        var name = layer.anchors().keySet().iterator().next();
+                        var element = new DeploymentData.Element("facility",layer.id(),layer.keys().get(0),
+                                Map.of(name,second.block().above()),0,0,fields);
+                        changes.add(DeploymentDelta.Edit.put(DeploymentDescriptor.Action.ADD,layer,element,Map.of(name,second)));
+                        break;
+                    }
                     delta = new DeploymentDelta(room,view.revision(),view.fingerprint(),null,changes);
                     h.assertTrue(DeploymentDeltaWire.decode(DeploymentDeltaWire.encode(delta)).equals(delta),"Delta roundtrip");
                 }
@@ -111,6 +128,27 @@ public final class DeploymentConsumerGameTests {
                             "missing deployment data");
                 } else h.assertTrue(result.error().equals("stale"),"competing write "+result);
             }
+            var facility = delta.edits().stream().filter(e -> e.key().id().equals("facility")).findFirst();
+            if (facility.isPresent()) {
+                var p = second.block().above();
+                var placed = level.getBlockState(p);
+                var admin = admins.get(1);
+                var handle = handles.get(1);
+                var view = DeploymentAccess.read(admin,handle,room);
+                h.assertTrue(!placed.isAir() && DeploymentGateway.hasAssets(admin.server,room),"missing resource ownership");
+                h.assertTrue(!com.cdp.codpattern.app.match.management.MapMutationService.supportsDelete(admin.server,room),
+                        "unsafe deletion while managing facilities");
+                var repair = new DeploymentDelta.Edit(DeploymentDescriptor.Action.REPAIR,facility.get().key(),
+                        null,"",-1,Map.of(),Map.of());
+                var repairDelta = new DeploymentDelta(room,view.revision(),view.fingerprint(),null,List.of(repair));
+                level.setBlock(p,Blocks.AIR.defaultBlockState(),2);
+                var id = UUID.randomUUID();
+                DeploymentAccess.save(admin,handle,id,repairDelta);
+                DeploymentSessionService.flushOne(admin.server);
+                var receipt = DeploymentAccess.status(admin,handle,room,id,DeploymentAccess.digest(repairDelta));
+                h.assertTrue(receipt.success() && level.getBlockState(p).equals(placed),"repair failed " + receipt);
+                System.out.println("PASS T11 managed file, world asset, deletion guard and explicit repair " + p);
+            }
             System.out.println("PASS external V2 4 writers, 1 publication, 3 stale, reconnect " + delta.edits().size());
         } finally {
             for (var admin : admins) {
@@ -125,10 +163,12 @@ public final class DeploymentConsumerGameTests {
         var player = MapToolGameTests.player(h, true, new ArrayList<>());
         var hand = tool.hands().iterator().next();
         player.setItemInHand(hand, new ItemStack(ForgeRegistries.ITEMS.getValue(tool.item())));
-        var a = h.absolutePos(new BlockPos(0, 5, 0));
+        var a = h.absolutePos(BlockPos.ZERO).atY(level.getMaxBuildHeight()-54);
         var b = a.offset(4, 0, 4);
         var oldA = level.getBlockState(a);
         var oldB = level.getBlockState(b);
+        var oldTarget = level.getBlockState(b.above());
+        h.assertTrue(oldTarget.isAir() && level.getBlockState(b.above(2)).isAir(),"expected empty test space");
         var room = RoomId.of(descriptor.mode(), "训练-" + UUID.randomUUID().toString().substring(0, 7));
         var core = FPSMCore.getInstance();
         try {
@@ -174,6 +214,7 @@ public final class DeploymentConsumerGameTests {
             });
             level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
             level.setBlock(a, oldA, 2);
+            level.setBlock(b.above(), oldTarget, 2);
             level.setBlock(b, oldB, 2);
         }
     }

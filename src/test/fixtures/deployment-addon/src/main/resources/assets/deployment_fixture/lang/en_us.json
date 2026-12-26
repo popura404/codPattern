@@ -1,4 +1,11 @@
 {
+  "deployment.deployment_fixture.practice.material": "Device block",
+  "deployment.deployment_fixture.practice.gold": "Gold block",
+  "deployment.deployment_fixture.practice.barrel": "Barrel",
+  "deployment.deployment_fixture.practice.fees": "Device price list",
+  "deployment.deployment_fixture.practice.error.occupied": "Two facilities cannot occupy the same block.",
+  "deployment.deployment_fixture.practice.error.repair": "Repair an existing device or power station without moving it or changing its block.",
+  "deployment.deployment_fixture.practice.error.too_many": "A map can contain at most 256 devices and power stations in total.",
   "deployment.deployment_fixture.practice.roster": "Roster spawns",
   "deployment.deployment_fixture.practice.red": "Red",
   "deployment.deployment_fixture.practice.blue": "Blue",

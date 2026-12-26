@@ -22,7 +22,8 @@ public final class MapMutationService {
     }
 
     public static boolean supportsRename(MinecraftServer server, RoomId room) {
-        return room != null && ModeMapPersistenceRegistry.find(room.gameType())
+        return room != null && !com.cdp.codpattern.app.match.deployment.DeploymentGateway.hasAssets(server,room)
+                && ModeMapPersistenceRegistry.find(room.gameType())
                 .filter(ModeMapMutationProvider.class::isInstance).isPresent();
     }
 

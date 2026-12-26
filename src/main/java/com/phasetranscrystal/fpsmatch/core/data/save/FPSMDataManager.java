@@ -50,6 +50,7 @@ public class FPSMDataManager {
     private final File legacyRoot;
     private final ServerMapStorage storage;
     private final Map<Class<?>, String> mapTypes = new HashMap<>();
+    private final java.util.Set<String> deferredReads = new java.util.HashSet<>();
 
     public FPSMDataManager(MinecraftServer server) {
         storage = ServerMapStorage.get(server);
@@ -210,13 +211,27 @@ public class FPSMDataManager {
     public void readData() {
         for (var entry : registry.entrySet()) {
             if (mapTypes.containsKey(entry.getKey())) {
-                readMaps(mapTypes.get(entry.getKey()), entry.getValue().getFirst(), entry.getValue().getSecond());
+                var mode = mapTypes.get(entry.getKey());
+                if (storage.deploymentPending(mode)) deferredReads.add(mode);
+                else readMaps(mode, entry.getValue().getFirst(), entry.getValue().getSecond());
             } else {
                 ISavePort<?> port = entry.getValue().getSecond();
                 port.getReader().accept(directory(entry.getValue().getFirst(), port));
             }
         }
         storage.refresh();
+    }
+
+    /** Only modes actually skipped during startup may be loaded after a durability barrier. */
+    public void resumeDeploymentReads() {
+        if (deferredReads.isEmpty()) return;
+        for (var entry : mapTypes.entrySet()) {
+            String mode = entry.getValue();
+            if (!deferredReads.contains(mode) || storage.blocked(mode)) continue;
+            var handler = registry.get(entry.getKey());
+            deferredReads.remove(mode);
+            readMaps(mode, handler.getFirst(), handler.getSecond());
+        }
     }
 
     private <T> void readMaps(String mode, String directory, ISavePort<T> port) {
