@@ -140,13 +140,22 @@ public final class DeploymentCamera implements AutoCloseable {
         beforeTop = null;
     }
 
+    // Cylindrical terrain fog also uses vertical distance. Leave room for eye height and uneven floors.
+    static double topOffset(int chunks) {
+        return Mth.clamp(chunks * 16.0 - 10.0, 16.0, 42.0);
+    }
+
+    private double topOffset() {
+        return player == null ? 42.0 : topOffset(Minecraft.getInstance().options.getEffectiveRenderDistance());
+    }
+
     public void top() {
         leavePreview();
         if (mode() == Mode.TOP) return;
         cancel();
         beforeTop = pose;
         double limit = player == null ? Double.POSITIVE_INFINITY : player.getEyeY() + DeploymentPicking.MAX_CAMERA_Y;
-        var up = new Vec3(position().x, Math.min(limit, position().y + 42), position().z);
+        var up = new Vec3(position().x, Math.min(limit, position().y + topOffset()), position().z);
         set(new Pose(Mode.TOP, up, 180, 90, DEFAULT_SPAN));
     }
 
@@ -174,7 +183,7 @@ public final class DeploymentCamera implements AutoCloseable {
         cancel();
         if (mode() == Mode.TOP) {
             double maxY = player == null ? Double.POSITIVE_INFINITY : player.getEyeY() + DeploymentPicking.MAX_CAMERA_Y;
-            var above = new Vec3(point.x, Math.min(maxY, Math.max(point.y + 16, position().y)), point.z);
+            var above = new Vec3(point.x, Math.min(maxY, Mth.clamp(position().y, point.y + 16, point.y + topOffset())), point.z);
             set(new Pose(Mode.TOP, above, 180, 90, 26));
             return true;
         }

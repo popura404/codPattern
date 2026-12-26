@@ -11,6 +11,8 @@ public final class DeploymentCameraTest {
         for (int[] size : new int[][]{{960, 540}, {1280, 720}, {1920, 1080}, {3440, 1440}, {713, 349}}) {
             roundTrip(size[0], size[1]);
         }
+        check(DeploymentCamera.topOffset(2) == 22 && DeploymentCamera.topOffset(3) == 38
+                && DeploymentCamera.topOffset(6) == 42, "terrain must remain inside low-distance fog");
         gestures();
         navigation();
         for (int count : new int[]{50, 500, 2000}) measure(count);
