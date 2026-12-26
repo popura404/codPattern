@@ -118,10 +118,20 @@ public final class EndTeleportService {
         validate(player.server, requested);
         SpawnPointData normalized = new SpawnPointData(requested.getDimension(), requested.getPosition(),
                 Mth.wrapDegrees(requested.getYaw()), 0);
+        return update(player, room, expectedRevision, normalized);
+    }
+
+    /** Clear a map override, never the global default. */
+    public static Result clear(ServerPlayer player, RoomId room, String expectedRevision) {
+        authorize(player);
+        return update(player, java.util.Objects.requireNonNull(room), expectedRevision, null);
+    }
+
+    private static Result update(ServerPlayer player, RoomId room, String expectedRevision, SpawnPointData normalized) {
         Settings before = read(player, room);
         if (!before.editable()) return new Result(before.reason(), before);
         if (!before.revision().equals(expectedRevision)) return new Result("stale", before);
-        if (before.point().equals(Optional.of(normalized))) return new Result("unchanged", before);
+        if (before.point().equals(Optional.ofNullable(normalized))) return new Result("unchanged", before);
         var storage = ServerMapStorage.get(player.server);
         if (room == null) {
             var json = SpawnPointData.CODEC.encodeStart(JsonOps.INSTANCE, normalized).result().orElseThrow().getAsJsonObject();

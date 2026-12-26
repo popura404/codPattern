@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import static com.cdp.codpattern.app.match.deployment.DeploymentBatch.supportingFloor;
+
 import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking;
 import com.cdp.codpattern.app.match.deployment.api.*;
@@ -194,7 +196,12 @@ public final class DeploymentWorkspace {
             int count = 0;
             var bounds = new com.phasetranscrystal.fpsmatch.core.data.AreaData(r.first(),r.second()).getBlockInclusiveAABB();
             for (var e : elements.elements()) {
-                for (var p : e.anchors().values()) if (!bounds.contains(p.getCenter())) { count++; break; }
+                for (var a : e.anchors().entrySet()) {
+                    var pos = a.getValue();
+                    if (!bounds.contains(pos.getCenter()) && !(bounds.contains(pos.above().getCenter())
+                            && supportingFloor(elements.descriptor(), elements.descriptor().layer(e.layer()),
+                            a.getKey(), pos.getY(), bounds.minY))) { count++; break; }
+                }
             }
             return count;
         }

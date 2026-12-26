@@ -8,6 +8,8 @@ import net.minecraft.resources.ResourceLocation;
 public interface DeploymentResources {
     Map<String,String> files();
     Map<String,ResourceLocation> blocks();
+    /** Horizontal, entity-free facilities. Each registered kind fixes one of north/east/south/west. */
+    default Map<String,String> horizontalFacings() { return Map.of(); }
     Plan prepare(DeploymentWriter.Base base, DeploymentWriter.Candidate candidate,
                  Map<String,Optional<String>> previous);
     record Placement(String owner, String kind, BlockPos position) {

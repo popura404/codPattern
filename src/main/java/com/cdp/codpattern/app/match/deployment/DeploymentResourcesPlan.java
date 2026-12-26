@@ -40,13 +40,17 @@ record DeploymentResourcesPlan(Map<String,String> paths, Map<String,Optional<Str
                     || path.matches("deployment/(con|aux|prn|nul|com[0-9]|lpt[0-9])\\..*") || !used.add(path))
                 throw new IllegalArgumentException("Invalid attached file " + id);
         });
+        var facings = Map.copyOf(provider.horizontalFacings());
+        if (!blocks.keySet().containsAll(facings.keySet())) throw new IllegalArgumentException("Unknown facility");
         blocks.forEach((key,value) -> {
-            if (!key.matches("[a-z][a-z0-9_-]{0,63}") || !DeploymentBlocks.SUPPORTED.contains(value.toString()))
+            DeploymentBlocks.image(value, facings.get(key));
+            if (!key.matches("[a-z][a-z0-9_-]{0,63}"))
                 throw new IllegalArgumentException("Unsupported block " + value);
         });
         return new DeploymentResources() {
             @Override public Map<String,String> files() { return paths; }
             @Override public Map<String,ResourceLocation> blocks() { return blocks; }
+            @Override public Map<String,String> horizontalFacings() { return facings; }
             @Override public Plan prepare(DeploymentWriter.Base base, DeploymentWriter.Candidate result,
                                           Map<String,Optional<String>> previous) {
                 return provider.prepare(base,result,previous);
@@ -89,7 +93,8 @@ record DeploymentResourcesPlan(Map<String,String> paths, Map<String,Optional<Str
             var p = i.position();
             var material = spec.blocks().get(i.kind());
             if (material==null || !ids.containsKey(i.owner()) || !ids.get(i.owner()).anchors().containsValue(p)
-                    || result.put(p,new Claim(i.owner(),material.toString(),p.getX(),p.getY(),p.getZ())) != null)
+                    || result.put(p,new Claim(i.owner(),DeploymentBlocks.image(material,
+                            spec.horizontalFacings().get(i.kind())),p.getX(),p.getY(),p.getZ())) != null)
                 throw new DeploymentBatch.Rejected("invalid_target",i.owner(),"");
         }
         return result;

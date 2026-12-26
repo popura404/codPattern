@@ -143,6 +143,11 @@ public class TdmHudOverlay implements IGuiOverlay {
         PlayerScreenEffects.render(graphics, partialTick, screenWidth, screenHeight, true);
     }
 
+    public void renderSharedThrowableSlots(GuiGraphics graphics, Font font, int width, int height) {
+        var player = Minecraft.getInstance().player;
+        if (player != null) TdmEquipmentHud.renderSlots(graphics, font, width, height, player);
+    }
+
     public void renderSharedPlayerStatusHud(GuiGraphics graphics, Font font, int screenWidth, int screenHeight,
             String statusLabel, int statusColor) {
         LocalPlayerStatusHud.render(graphics, font, screenWidth, screenHeight, statusLabel, statusColor);

@@ -171,6 +171,20 @@ final class TdmEquipmentHud {
         }
     }
 
+    static void renderSlots(GuiGraphics graphics, Font font, int width, int height, LocalPlayer player) {
+        float scale = Math.min(width / 1080f, height / 620f);
+        if (scale <= 0) return;
+        graphics.pose().pushPose();
+        try {
+            int bottom = Math.round(height * .955f) - (TaczClientApi.isGun(player.getMainHandItem()) ? 72 : 0);
+            graphics.pose().translate(Math.round(width * .9735f) - CARD_WIDTH * scale, bottom, 0);
+            graphics.pose().scale(scale, scale, 1);
+            drawThrowables(graphics, font, player, 0);
+        } finally {
+            graphics.pose().popPose();
+        }
+    }
+
     private static void drawThrowables(GuiGraphics graphics, Font font, LocalPlayer player, int bottom) {
         WeaponFilterConfig config = WeaponFilterClientCache.get();
         if (config != null && !config.isThrowablesEnabled()) return;

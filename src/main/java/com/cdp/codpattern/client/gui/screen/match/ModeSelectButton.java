@@ -23,6 +23,7 @@ public class ModeSelectButton extends LobbyButton {
 
     private final ModeDescriptor descriptor;
     private final int accentColor;
+    private final String subtitleKey;
     private boolean joined;
     private boolean engaged;
     private final LobbyModeEffects.Motion motion = new LobbyModeEffects.Motion();
@@ -42,6 +43,7 @@ public class ModeSelectButton extends LobbyButton {
     public ModeSelectButton(ScreenRectangle bounds, ModeDescriptor descriptor, int accentColor, OnPress onPress) {
         super(bounds, Component.translatable(descriptor.displayNameKey()), onPress);
         this.descriptor = descriptor;
+        this.subtitleKey = descriptor.displayNameKey() + ".subtitle";
         this.accentColor = 0xFF000000 | accentColor;
     }
 
@@ -71,6 +73,7 @@ public class ModeSelectButton extends LobbyButton {
     @Override
     protected MutableComponent createNarrationMessage() {
         MutableComponent message = super.createNarrationMessage();
+        if (hasSubtitle()) message.append(" ").append(Component.translatable(subtitleKey));
         return joined ? message.append(" ").append(IN_ROOM) : message;
     }
 
@@ -90,6 +93,10 @@ public class ModeSelectButton extends LobbyButton {
         graphics.pose().popPose();
     }
 
+    private boolean hasSubtitle() {
+        return net.minecraft.client.resources.language.I18n.exists(subtitleKey);
+    }
+
     private void drawLabels(GuiGraphics graphics, ScreenRectangle bounds, float highlight, float press) {
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
@@ -99,11 +106,20 @@ public class ModeSelectButton extends LobbyButton {
         float labelX = bounds.left() + padding + 3f * highlight + 1.5f * press;
         int available = Math.max(0, arrowX - bounds.left() - padding - 9);
         float scale = Mth.clamp((float) available / Math.max(1, font.width(getMessage())), 1f, LABEL_SCALE);
+        Component subtitle = hasSubtitle() ? Component.translatable(subtitleKey) : null;
+        float subScale = subtitle == null ? 0 : Math.min(1f, available / (float) Math.max(1, font.width(subtitle)));
+        float extra = (joined ? font.lineHeight + 2 : 0) + (subtitle == null ? 0 : subScale * font.lineHeight + 1);
+        if (subtitle != null) scale = Math.min(scale, Math.max(.6f, (bounds.height() - extra - 2) / font.lineHeight));
         float titleHeight = font.lineHeight * scale;
-        float labelY = bounds.top() + (bounds.height() - titleHeight - (joined ? font.lineHeight + 2 : 0)) / 2f;
+        float labelY = bounds.top() + (bounds.height() - titleHeight - extra) / 2f;
         int ink = joined ? 0xFF071E1B : FastColor.ARGB32.lerp(highlight, 0xFFE4EBEA, 0xFFFFFFFF);
         GuiTextHelper.drawScaledString(graphics, font, GuiTextHelper.ellipsizeFormatted(font, getMessage(), (int) (available / scale)),
                 labelX, labelY, scale, ink, !joined);
+        if (subtitle != null && subScale > 0) {
+            GuiTextHelper.drawScaledString(graphics, font, subtitle.getVisualOrderText(), labelX,
+                    labelY + titleHeight + 1, subScale, joined ? 0xFF13251E : 0xFFFFD383, !joined);
+            titleHeight += subScale * font.lineHeight + 1;
+        }
         if (joined) {
             graphics.drawString(font, GuiTextHelper.ellipsizeFormatted(font, IN_ROOM, available),
                     Math.round(labelX), Math.round(labelY + titleHeight) + 2, 0xFF173B32, false);

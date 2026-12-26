@@ -181,12 +181,29 @@ public final class DeploymentGateway {
         }
         if (layer.isEmpty() || descriptor.layer(layer).anchors().get(anchor) != DeploymentDescriptor.Pick.FEET)
             throw new IllegalArgumentException("Invalid feet anchor");
+        return recordPosition(s, layer, anchor, s.owner.blockPosition());
+    }
+
+    public static Feet toolPoint(ServerPlayer player, Handle handle, RoomId room, String layer, String anchor,
+                                 net.minecraft.core.BlockPos position) {
+        var s = require(player, handle);
+        var base = s.extension.base;
+        if (s.binding == null || base == null || !base.room().equals(room) || !base.blocked().isEmpty()
+                || !DeploymentSources.allows(s, room.gameType(), Access.SAVE)) throw new SecurityException("denied");
+        var provider = ModeModules.catalog().deploymentProvider(room.gameType()).orElseThrow();
+        var pick = provider.descriptor().layer(layer).anchors().get(anchor);
+        if (pick == null || pick == DeploymentDescriptor.Pick.FEET)
+            throw new IllegalArgumentException("Use feet for a player position");
+        return recordPosition(s, layer, anchor, position);
+    }
+
+    private static Feet recordPosition(Session s, String layer, String anchor, net.minecraft.core.BlockPos position) {
         int tick = s.owner.server.getTickCount();
         if (s.extension.positions.size() >= 8192) {
             s.extension.positions.values().removeIf(p -> p.expired(tick));
             if (s.extension.positions.size() >= 8192) throw new SecurityException("denied");
         }
-        var pos = s.owner.blockPosition().immutable();
+        var pos = position.immutable();
         if (!DeploymentPicking.destination(s.owner,pos,false).isEmpty()) throw new IllegalArgumentException("feet");
         var proof = UUID.randomUUID();
         s.extension.positions.put(proof,new Footprint(s.extension.base,layer,anchor,pos,tick));
@@ -199,9 +216,24 @@ public final class DeploymentGateway {
     }
 
     public static DeploymentResult save(ServerPlayer player, Handle handle, UUID operation, DeploymentDelta delta) {
+        return save(player,handle,operation,delta,ignored -> {});
+    }
+
+    public static DeploymentResult save(ServerPlayer player, Handle handle, UUID operation, DeploymentDelta delta,
+            java.util.function.Consumer<DeploymentResult> callback) {
         var s = require(player,handle);
         if (!DeploymentSessionService.limit(player)) return DeploymentResult.fail("rate_limited");
-        return save(s,operation,s.sequence + 1,delta,DeploymentAccess.digest(delta),ignored -> {});
+        return save(s,operation,s.sequence + 1,delta,DeploymentAccess.digest(delta),safe(callback));
+    }
+
+    private static java.util.function.Consumer<DeploymentResult> safe(java.util.function.Consumer<DeploymentResult> reply) {
+        Objects.requireNonNull(reply);
+        return result -> {
+            try { reply.accept(result); }
+            catch (RuntimeException | LinkageError failure) {
+                LogUtils.getLogger().error("Deployment result callback failed", failure);
+            }
+        };
     }
 
     private static DeploymentResult save(Session s, UUID op, long seq, DeploymentDelta data, String digest,
@@ -216,10 +248,15 @@ public final class DeploymentGateway {
     }
 
     public static DeploymentResult create(ServerPlayer player, Handle token, UUID operation, DeploymentCreation data) {
+        return create(player,token,operation,data,ignored -> {});
+    }
+
+    public static DeploymentResult create(ServerPlayer player, Handle token, UUID operation, DeploymentCreation data,
+            java.util.function.Consumer<DeploymentResult> callback) {
         var s = require(player, token);
         if (!DeploymentSessionService.limit(player)) return DeploymentResult.fail("rate_limited");
         return create(s, operation, s.sequence + 1, data, DeploymentFrame.digest(DeploymentCommands.create(data)),
-                ignored -> {});
+                safe(callback));
     }
 
     private static DeploymentResult create(Session s, UUID op, long seq, DeploymentCreation data, String digest,

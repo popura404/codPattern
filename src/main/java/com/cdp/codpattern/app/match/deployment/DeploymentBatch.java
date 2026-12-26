@@ -43,6 +43,20 @@ public final class DeploymentBatch {
     }
     private static ScopeKey group(Element e) { return new ScopeKey(e.layer(),e.scope()); }
 
+    /** A box may describe the floor supporting the lowest playable layer. */
+    public static boolean supportingFloor(DeploymentDescriptor descriptor, Layer layer, String anchor,
+                                          int y, double minimum) {
+        if (y + 1d != minimum || layer.shape() != Shape.BOX || layer.anchors().get(anchor) != Pick.BLOCK)
+            return false;
+        try {
+            var provider = com.cdp.codpattern.app.match.ModeModules.catalog().deploymentProvider(descriptor.mode());
+            return provider.filter(p -> p.descriptor().equals(descriptor))
+                    .map(p -> p.picking().floorBelow(layer)).orElse(false);
+        } catch (IllegalStateException unavailable) {
+            return false;
+        }
+    }
+
     public static Candidate apply(DeploymentDescriptor descriptor, DeploymentView base, DeploymentDelta delta,
                                   Placement placement) {
         if (!base.room().equals(delta.room()) || !base.revision().equals(delta.revision())
@@ -148,6 +162,7 @@ public final class DeploymentBatch {
                 for (var a : e.anchors().entrySet()) {
                     var p = a.getValue();
                     if (!between(p.getX(),first.getX(),second.getX()) || !between(p.getY(),first.getY(),second.getY())
+                            && !supportingFloor(descriptor, layer, a.getKey(), p.getY(), Math.min(first.getY(),second.getY()))
                             || !between(p.getZ(),first.getZ(),second.getZ()))
                         throw new Rejected("outside_range",e.id(),a.getKey());
                 }

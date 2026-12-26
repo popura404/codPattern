@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import static com.cdp.codpattern.app.match.deployment.DeploymentBatch.supportingFloor;
+
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking;
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
@@ -516,7 +518,9 @@ public final class DeploymentViewport {
         } catch (RuntimeException | LinkageError invalid) { return "component_failed"; }
         var range = elements.bounds();
         var bounds = new AreaData(range.first(),range.second()).getBlockInclusiveAABB();
-        return bounds.contains(pos.getCenter()) ? "" : "outside_range";
+        return bounds.contains(pos.getCenter()) || bounds.contains(pos.above().getCenter())
+                && supportingFloor(elements.descriptor(), elements.layer(), key, pos.getY(), bounds.minY)
+                ? "" : "outside_range";
     }
 
     private BlockPos preview(BlockPos prior, Integer y) {

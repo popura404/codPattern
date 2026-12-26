@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import static com.cdp.codpattern.app.match.deployment.DeploymentBatch.supportingFloor;
+
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Kind;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Pick;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Shape;
@@ -135,7 +137,12 @@ final class ElementOverlay {
             int color = color(n);
             for (var anchor : n.anchors) {
                 var pos = anchor.pos;
-                if (!clipping.contains(pos.getX()+.5, pos.getY()+.5, pos.getZ()+.5)) { color = ERROR; break; }
+                if (!clipping.contains(pos.getX()+.5, pos.getY()+.5, pos.getZ()+.5)
+                        && !(clipping.contains(pos.getX()+.5, pos.getY()+1.5, pos.getZ()+.5)
+                        && supportingFloor(draft.descriptor(), n.layer, anchor.key, pos.getY(), clipping.minY))) {
+                    color = ERROR;
+                    break;
+                }
             }
             if (n.layer.shape() == Shape.POINT) {
                 double d = n.foot.distanceToSqr(pen.eye());

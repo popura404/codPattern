@@ -37,6 +37,19 @@ public final class DeploymentAccess {
     public static Feet feet(ServerPlayer player, Handle handle, RoomId room, String layer, String anchor) {
         return DeploymentGateway.feet(player,handle,room,layer,anchor);
     }
+    /** Record a position acquired by a dedicated server-side tool after its native selection checks.
+     * Use the returned proof in Edit.feet. The host checks the position again at commit. */
+    public static Feet toolPoint(ServerPlayer player, Handle handle, RoomId room, String layer,
+                                 String anchor, net.minecraft.core.BlockPos position) {
+        return DeploymentGateway.toolPoint(player, handle, room, layer, anchor, position);
+    }
+
+    /** Callback runs on the server thread only for newly queued work that reaches execution.
+     * Immediate errors, replays and cancelled sessions do not invoke it. */
+    public static DeploymentResult save(ServerPlayer player, Handle handle, UUID operation, DeploymentDelta data,
+            java.util.function.Consumer<DeploymentResult> callback) {
+        return DeploymentGateway.save(player, handle, operation, data, callback);
+    }
     public static DeploymentResult save(ServerPlayer player, Handle handle, UUID operation, DeploymentDelta delta) {
         return DeploymentGateway.save(player,handle,operation,delta);
     }
@@ -51,6 +64,12 @@ public final class DeploymentAccess {
         return DeploymentGateway.problems(player,handle,operation);
     }
 
+    /** Callback runs on the server thread only for newly queued work that reaches execution.
+     * Immediate errors, replays and cancelled sessions do not invoke it. */
+    public static DeploymentResult create(ServerPlayer player, Handle handle, UUID operation, DeploymentCreation data,
+            java.util.function.Consumer<DeploymentResult> callback) {
+        return DeploymentGateway.create(player, handle, operation, data, callback);
+    }
     public static DeploymentResult create(ServerPlayer player, Handle handle, UUID operation, DeploymentCreation request) {
         return DeploymentGateway.create(player, handle, operation, request);
     }

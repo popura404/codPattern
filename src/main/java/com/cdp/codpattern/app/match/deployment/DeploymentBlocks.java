@@ -12,6 +12,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentResources;
 import net.minecraft.world.level.chunk.*;
 import net.minecraftforge.registries.ForgeRegistries;
 import java.io.IOException;
@@ -25,6 +27,28 @@ final class DeploymentBlocks {
     static final Set<String> SUPPORTED = Set.of("minecraft:gold_block","minecraft:iron_block",
             "minecraft:diamond_block","minecraft:emerald_block",BARREL,"minecraft:glass","minecraft:stone",
             "minecraft:quartz_block","minecraft:lapis_block");
+    private static final Set<String> DIRECTIONS = Set.of("north", "south", "east", "west");
+
+    static String image(ResourceLocation block, String facing) {
+        if (facing == null && SUPPORTED.contains(block.toString())) return block.toString();
+        if (facing == null || !DIRECTIONS.contains(facing) || block.getNamespace().equals("minecraft"))
+            throw new IllegalArgumentException("Invalid facility " + block);
+        return block + "[facing=" + facing + "]";
+    }
+
+    // Reading a journal must not resolve a missing provider's block.
+    private static boolean format(String image) {
+        return AIR.equals(image) || SUPPORTED.contains(image)
+                || image.length() <= 256 && image.matches("[a-z0-9_.-]+:[a-z0-9_./-]+\\[facing=(north|south|east|west)\\]");
+    }
+
+    static Set<String> registered(DeploymentResources spec) {
+        Set<String> images = new HashSet<>();
+        spec.blocks().forEach((kind, block) -> images.add(image(block, spec.horizontalFacings().get(kind))));
+        images.add(AIR);
+        return images;
+    }
+
     static final class Unavailable extends IOException {
         Unavailable(String message) { super(message); }
     }
@@ -32,8 +56,8 @@ final class DeploymentBlocks {
                   String beforeEntity,String afterEntity) {
         Change {
             if (owner.isBlank() || owner.length()>128 || ResourceLocation.tryParse(dimension)==null
-                    || !(AIR.equals(before) || SUPPORTED.contains(before))
-                    || !(AIR.equals(after) || SUPPORTED.contains(after))
+                    || !format(before)
+                    || !format(after)
                     || beforeEntity.length()>8192 || afterEntity.length()>8192)
                 throw new IllegalArgumentException("Invalid block image");
         }
@@ -53,7 +77,19 @@ final class DeploymentBlocks {
         return chunk;
     }
     private static BlockState state(String id) {
-        return Objects.requireNonNull(ForgeRegistries.BLOCKS.getValue(ResourceLocation.parse(id))).defaultBlockState();
+        int marker = id.indexOf('[');
+        var name = ResourceLocation.parse(marker < 0 ? id : id.substring(0,marker));
+        var block = Objects.requireNonNull(ForgeRegistries.BLOCKS.getValue(name));
+        if (!name.equals(ForgeRegistries.BLOCKS.getKey(block))) throw new IllegalArgumentException("Missing " + name);
+        var result = block.defaultBlockState();
+        if (marker < 0) return result;
+        var facing = BlockStateProperties.HORIZONTAL_FACING;
+        var powered = BlockStateProperties.POWERED;
+        if (!result.hasProperty(facing) || result.hasBlockEntity() || !result.getFluidState().isEmpty()
+                || !Set.of(facing, powered).containsAll(result.getProperties())
+                || result.hasProperty(powered) && result.getValue(powered))
+            throw new IllegalArgumentException("Unsupported facility state " + id);
+        return result.setValue(facing, Objects.requireNonNull(Direction.byName(id.substring(marker+8,id.length()-1))));
     }
     private static String entity(ServerLevel level, BlockPos pos, String id) {
         if (!BARREL.equals(id)) return "";
@@ -123,7 +159,8 @@ final class DeploymentBlocks {
                     || !entity(level,c.pos(),c.before).equals(c.beforeEntity)
                     || !entity(level,c.pos(),c.after).equals(c.afterEntity))
                 throw new IOException("Bad block manifest " + room + " " + c.pos());
-            if (BARREL.equals(c.before) || BARREL.equals(c.after)) containers.add(c.pos());
+            if (BARREL.equals(c.before) || BARREL.equals(c.after)
+                    || c.before.indexOf('[') >= 0 || c.after.indexOf('[') >= 0) containers.add(c.pos());
             var chunk = chunk(level,c.pos());
             if (!matches(chunk,c.pos(),c.before,c.beforeEntity) && !matches(chunk,c.pos(),c.after,c.afterEntity))
                 throw new IOException("Unrelated world change " + room + " at " + c.pos());

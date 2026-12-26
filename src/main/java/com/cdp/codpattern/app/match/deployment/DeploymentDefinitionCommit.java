@@ -123,11 +123,16 @@ final class DeploymentDefinitionCommit {
             var hit = edit.hits().get(name);
             var proof = edit.feet().get(name);
             var sample = s.extension.positions.get(proof);
-            String error = pick == Pick.FEET ? sample != null && sample.base() == s.extension.base
+            if (pick == Pick.FEET && proof == null)
+                throw new DeploymentBatch.Rejected("feet_again",e.id(),name);
+            boolean recorded = proof != null && (pick == Pick.FEET || s.binding != null);
+            String error = recorded ? sample != null && sample.base() == s.extension.base
                     && l.id().equals(sample.layer()) && name.equals(sample.anchor()) && pos.equals(sample.pos())
                     && !sample.expired(player.server.getTickCount()) ? "" : "feet_again"
                     : DeploymentPicking.verify(player,hit,pick == Pick.STANDING);
-            if (error.isEmpty() && !pos.equals(DeploymentPicking.target(pick,hit,pos))) error = "changed";
+            if (error.isEmpty() && !recorded && !pos.equals(DeploymentPicking.target(pick,hit,pos))) error = "changed";
+            if (error.isEmpty() && recorded && pick == Pick.STANDING)
+                error = DeploymentPicking.standing(player.serverLevel(),pos,null);
             if (error.isEmpty()) error = DeploymentPicking.destination(player,pos,pick == Pick.ADJACENT || pick == Pick.ABOVE);
             if (error.isEmpty()) error = provider.picking().check(player.serverLevel(),l,name,pos,hit);
             if (!error.isEmpty()) throw new DeploymentBatch.Rejected(error,e.id(),name);

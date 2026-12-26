@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import static com.cdp.codpattern.app.match.deployment.DeploymentBatch.supportingFloor;
+
 import com.cdp.codpattern.app.match.deployment.DeploymentBatch;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Action;
@@ -87,6 +89,8 @@ final class ElementInspection {
                     var a = area.first();
                     var b = area.second();
                     if (outside(pos.getX(), a.getX(), b.getX()) || outside(pos.getY(), a.getY(), b.getY())
+                            && !supportingFloor(descriptor, descriptor.layer(e.layer()), anchor.getKey(), pos.getY(),
+                            Math.min(a.getY(), b.getY()))
                             || outside(pos.getZ(), a.getZ(), b.getZ())) {
                         result.add(issue(draft, e, anchor.getKey(), t("out_of_bounds"), locate));
                         break;

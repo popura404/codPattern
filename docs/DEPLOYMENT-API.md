@@ -154,3 +154,12 @@ DeploymentComponents.register(ResourceLocation.parse("myaddon:gate"), new GateCo
 交付前至少走一次无图创建、读回、混合编辑、撤销重做、断线核对、同图冲突、正常结束与强制结束、两轮重启、缺提供者隔离及恢复。独立检查未知字段、隐藏对象和附加文件。先用旧包及本次分发包分别启动同一个附属 JAR，再验证两个方向混装。性能测试用真实玩家规模和部署磁盘，特别记录最慢 Tick。硬上限是拒绝边界，不代表实时性能保证。Windows 多文件实测存在明显长尾，不建议在运行对局时做大批设施变更。
 
 正式附属还需维护游戏规则、队伍管理、存档迁移、武器与背包、业务脚本和启动判定。示例不注册四个正式模式，移除示例后干净主包仅有两种内置模式。
+
+## 9. 专用工具和附属兼容补充
+
+- 原版 0.11.0b 没有 V2。A8 至本次补充之间的开发包也没有以下新增方法。采用这些能力前再检查 DeploymentAccess.toolPoint 等所需方法。不要只比较版本号。
+- 专用工具在服务器完成原生取点、距离、命中与操作权限检查后，调用 DeploymentAccess.toolPoint(player,handle,room,layer,anchor,position)。只接受已绑定专用工具的同图写会话。将返回的 proof 放入对应 Edit.feet，不能同时传同一锚点的 hits。凭据与读取基线绑定，提交时重新检查位置、站立、流体及替换条件。FEET 仍用原方法。策略 check 在工具凭据路径的 hit 可空。此入口不提供网络消息，禁止直接转发未经验证的客户端坐标。
+- DeploymentAccess.save 和 create 可多传一个 Consumer<DeploymentResult>。只有新入队且执行的请求触发服务端线程回调，立即错误和历史结果通过返回值处理。会话失效会取消排队，旧工具应保留待核对状态和超时机制。提交前不要改动物品 NBT。
+- DeploymentPickPolicy.floorBelow(layer) 默认关闭。仅 BOX 的 BLOCK 锚点可明确声明位于地图下界正下一层的支撑面，水平方向仍在图内。实际有效区域由提供者复核。
+- DeploymentResources.horizontalFacings() 可为非原版、无方块实体的设施声明 kind 到 north、south、east、west 的固定映射。blocks() 按每个方向提供对应 kind。只允许水平朝向及可选的未激活 powered，不支持任意 NBT。恢复时校验注册、归属和朝向。不得声明具有额外放置或移除副作用的方块。变更这些规则时提高提供者版本。
+- EndTeleportService.clear(player, room, revision) 仅清空单图结束点。客户端 TdmHudOverlay.renderSharedThrowableSlots 供附属 HUD 调用。大厅自动查找 displayNameKey 加 .subtitle 的翻译，副标题和已加入提示各自独立。

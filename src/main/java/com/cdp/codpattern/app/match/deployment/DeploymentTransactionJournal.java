@@ -357,8 +357,14 @@ public final class DeploymentTransactionJournal {
 
     private static void validateBlocks(Intent entry) throws IOException {
         if (entry.blocks().size() > MAX_BLOCKS) throw new IOException("Block limit exceeded");
+        if (entry.blocks().isEmpty()) return;
+        var spec = ModeModules.catalog().deploymentProvider(entry.key.room.gameType()).orElseThrow()
+                .resources().orElseThrow(() -> new IOException("Missing resource declaration"));
+        var registered = DeploymentBlocks.registered(spec);
         var cells = new HashSet<Cell>();
         for (var c : entry.blocks()) {
+            if (!registered.contains(c.before()) || !registered.contains(c.after()))
+                throw new IOException("Unregistered block image");
             if (!entry.key.dimension.equals(c.dimension()) || c.owner().isBlank() || !cells.add(new Cell(c)))
                 throw new IOException("Invalid deployment block " + new Cell(c));
         }
