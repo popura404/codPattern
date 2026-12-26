@@ -40,17 +40,11 @@ public final class MapManagementGameTests {
         var level = helper.getLevel();
         var core = FPSMCore.getInstance();
         String name = "detail-" + UUID.randomUUID().toString().substring(0, 8);
-        var admin = new net.minecraft.server.level.ServerPlayer(level.getServer(), level,
-                new com.mojang.authlib.GameProfile(UUID.randomUUID(), "map-detail")) {
-            @Override public boolean hasPermissions(int permission) { return permission <= 2; }
-            @Override public net.minecraft.commands.CommandSourceStack createCommandSourceStack() {
-                return super.createCommandSourceStack().withPermission(2);
-            }
-        };
         for (String mode : List.of("frontline", "teamdeathmatch")) {
             var room = RoomId.of(mode, name);
             var map = core.getPreBuildGame(mode).apply(level, name, new AreaData(BlockPos.ZERO, new BlockPos(6, 6, 6)));
             var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+            var admin = MapToolGameTests.managementAdmin(helper);
             try {
                 core.registerMap(mode, map);
                 var team = map.getMapTeams().getTeamByName("kortac").orElseThrow();
@@ -73,6 +67,7 @@ public final class MapManagementGameTests {
                 helper.assertTrue(response.equals(MapAdminResponsePacket.decode(buffer)) && !buffer.isReadable(),
                         "detail counts and deletion preview must round trip unchanged");
             } finally {
+                MapToolGameTests.logout(admin);
                 buffer.release();
                 core.unregisterMap(map);
                 map.getMapTeams().retireCreatedScoreboardTeams();
@@ -303,13 +298,7 @@ public final class MapManagementGameTests {
                 new com.mojang.authlib.GameProfile(UUID.randomUUID(), "map-reader")) {
             @Override public boolean hasPermissions(int permission) { return false; }
         };
-        var administrator = new net.minecraft.server.level.ServerPlayer(server, helper.getLevel(),
-                new com.mojang.authlib.GameProfile(UUID.randomUUID(), "map-admin")) {
-            @Override public boolean hasPermissions(int permission) { return permission <= 2; }
-            @Override public net.minecraft.commands.CommandSourceStack createCommandSourceStack() {
-                return super.createCommandSourceStack().withPermission(2);
-            }
-        };
+        var administrator = MapToolGameTests.managementAdmin(helper);
         UUID session = UUID.randomUUID();
         try {
             var list = com.cdp.codpattern.network.map.MapAdminRequestPacket.list(session, 1, 0, 0).process(denied);
@@ -339,6 +328,7 @@ public final class MapManagementGameTests {
                     "duplicate delete returns original success without a second mutation: " + deleted);
             helper.succeed();
         } finally {
+            MapToolGameTests.logout(administrator);
             core.getMapByTypeWithName("frontline", target.mapName()).ifPresent(value -> {
                 core.unregisterMap(value);
                 value.getMapTeams().retireCreatedScoreboardTeams();

@@ -23,7 +23,9 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.DistExecutor;
 
 import java.util.List;
 import java.util.Optional;
@@ -38,6 +40,7 @@ public final class PracticeModule implements ModeModule, GameModeRuntimeProvider
     public PracticeModule() {
         // Never annotate the optional bridge with @EventBusSubscriber: Forge would load it on V1.
         MinecraftForge.EVENT_BUS.addListener(this::registerStorage);
+        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> PracticeTool::install);
     }
 
     @Override public ResourceLocation id() { return new ResourceLocation(DeploymentFixture.MOD_ID, "module"); }

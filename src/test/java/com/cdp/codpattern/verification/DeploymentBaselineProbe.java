@@ -1,6 +1,7 @@
 package com.cdp.codpattern.verification;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.adapter.forge.network.DeploymentChannel;
 import com.cdp.codpattern.app.match.deployment.*;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.network.map.*;
@@ -43,8 +44,8 @@ public final class DeploymentBaselineProbe {
         // A plain JavaExec does not run the Forge no-arg constructor transformer.
         new NetworkEvent(() -> null).getListenerList();
         new NetworkEvent.GatherLoginPayloadsEvent(List.of(), false).getListenerList();
-        optionalChannel();
         ModNetworkChannel.register();
+        optionalChannel();
         checkRegistry();
         legacyTools();
         var digest = MessageDigest.getInstance("SHA-256");
@@ -95,12 +96,15 @@ public final class DeploymentBaselineProbe {
         check("26".equals(old.get(ResourceLocation.fromNamespaceAndPath("codpattern", "main"))), "main protocol");
         check("1".equals(old.remove(ResourceLocation.fromNamespaceAndPath("codpattern", "deployment_v2"))),
                 "optional protocol");
+        var other = new HashMap<>(old);
+        other.put(ResourceLocation.fromNamespaceAndPath("codpattern", "deployment_v2"), "2");
         for (String name : List.of("validateClientChannels", "validateServerChannels")) {
             var validate = NetworkRegistry.class.getDeclaredMethod(name, Map.class);
             validate.setAccessible(true);
             check(Map.of().equals(validate.invoke(null, old)), name + " missing optional channel");
             check(Map.of().equals(validate.invoke(null, channels)), name + " matching optional channel");
-            System.out.println(name + " accepted absent and matching channels");
+            check(Map.of().equals(validate.invoke(null, other)), name + " incompatible optional channel");
+            System.out.println(name + " accepted absent, matching and incompatible optional channels");
         }
     }
 
@@ -165,24 +169,26 @@ public final class DeploymentBaselineProbe {
 
     private static void optionalChannel() throws Exception {
         var key = ResourceLocation.fromNamespaceAndPath("codpattern", "deployment_v2");
-        var accepts = NetworkRegistry.acceptMissingOr("1");
-        check(accepts.test(NetworkRegistry.ABSENT.version()) && accepts.test("1") && !accepts.test("2"),
-                "optional version predicate");
-        var channel = NetworkRegistry.newSimpleChannel(key, () -> "1", accepts, accepts);
         // Populate the same connection metadata as the Forge login handler, in the test JVM only.
         var append = NetworkHooks.class.getDeclaredMethod("appendConnectionData", Connection.class, Map.class, Map.class);
         append.setAccessible(true);
         for (var flow : PacketFlow.values()) {
-            for (boolean present : List.of(false, true)) {
+            for (String version : List.of("", "1", "2")) {
                 var netty = new EmbeddedChannel();
                 try {
                     var connection = new Connection(flow) {
                         @Override public Channel channel() { return netty; }
                     };
-                    check(!channel.isRemotePresent(connection), "unnegotiated remote");
-                    append.invoke(null, connection, Map.of(), present ? Map.of(key, "1") : Map.of());
-                    check(channel.isRemotePresent(connection) == present, "wrong remote presence for " + flow);
-                    System.out.printf("Forge embedded %s remote=%s%n", flow, present);
+                    check(!DeploymentChannel.present(connection), "unnegotiated remote");
+                    append.invoke(null, connection, Map.of(), version.isEmpty() ? Map.of() : Map.of(key, version));
+                    boolean present = DeploymentChannel.present(connection);
+                    check(present == "1".equals(version), "wrong remote presence for " + flow);
+                    if (!present) {
+                        var frame = DeploymentFrame.split(SESSION, OPERATION, 1, "catalog", new byte[0]).get(0);
+                        check(!DeploymentChannel.send(connection, frame) && netty.outboundMessages().isEmpty(),
+                                "sent V2 data to unavailable remote");
+                    }
+                    System.out.printf("Forge embedded %s version=%s enabled=%s%n", flow, version, present);
                 } finally {
                     netty.finishAndReleaseAll();
                 }

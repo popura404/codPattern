@@ -1,6 +1,7 @@
 package com.cdp.codpattern.network.map;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.deployment.DeploymentSessionService;
 import com.cdp.codpattern.app.match.management.MapManagementService;
 import com.cdp.codpattern.app.match.management.MapMutationService;
 import com.cdp.codpattern.app.match.model.RoomId;
@@ -125,9 +126,7 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
         context.get().enqueueWork(() -> {
             ServerPlayer player = context.get().getSender();
             if (player == null) return;
-            var result = com.cdp.codpattern.app.match.deployment.DeploymentSessionService.permits(player, operation)
-                    ? process(player) : MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.DENIED, "permission");
-            ModNetworkChannel.sendToPlayer(result, player);
+            ModNetworkChannel.sendToPlayer(process(player), player);
         });
         context.get().setPacketHandled(true);
     }
@@ -136,7 +135,9 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
     public MapAdminResponsePacket process(ServerPlayer player) {
         if (!player.server.isSameThread()) throw new IllegalStateException("Administrator request requires server thread");
         MapAdminResponsePacket response;
-        if (!player.hasPermissions(2)) {
+        // session is the client's correlation ID, never an authorization token.
+        if (!player.hasPermissions(2) || !DeploymentSessionService.permits(player, operation)
+                || room != null && !DeploymentSessionService.visible(player, room.gameType())) {
             response = MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.DENIED, "permission");
         } else if (!withinRateLimit(player.getUUID())) {
             response = MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.RATE_LIMIT, "rate_limit");
@@ -245,11 +246,12 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
 
     private MapAdminResponsePacket listPage(ServerPlayer player) {
         if (offset < 0) return MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.ERROR, "invalid_page");
-        var modeOptions = MapManagementService.modes(player.server);
+        java.util.function.Predicate<String> visible = mode -> DeploymentSessionService.visible(player, mode);
+        var modeOptions = MapManagementService.modes(player.server, visible);
         if (modeOptions.size() > MapAdminResponsePacket.MAX_MODES) {
             return MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.ERROR, "too_many_modes");
         }
-        var listed = MapManagementService.listWithErrors(player.server);
+        var listed = MapManagementService.listWithErrors(player.server, visible);
         List<MapManagementService.MapSummary> all = listed.maps();
         int fingerprint = Objects.hash(modeOptions, all, listed.errors());
         if (offset > all.size() || (offset > 0 && expectedFingerprint != fingerprint)) {

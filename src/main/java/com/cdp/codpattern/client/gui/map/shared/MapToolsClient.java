@@ -33,11 +33,28 @@ public final class MapToolsClient {
             var mc = Minecraft.getInstance();
             if (mc.level != level || mc.player != owner || !owner.isAlive() || !connection.isConnected()
                     || owner.connection.getConnection() != connection) return false;
-            return request.source().matches(owner, request.kind());
+            return bound != null ? owner.getItemInHand(request.source().hand()) == bound
+                    : request.source().matches(owner, request.kind());
         }
     }
 
     private static Context context;
+    private static net.minecraft.world.item.ItemStack bound;
+    static long next() { return ++sequence; }
+
+    /** Client hook for an addon item. The server resolves the binding and checks the actual held stack. */
+    public static boolean requestBound(net.minecraft.resources.ResourceLocation binding, net.minecraft.world.InteractionHand hand) {
+        var mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null
+                || mc.getConnection() == null || context != null || hand == null || binding == null) return false;
+        var connection = mc.getConnection().getConnection();
+        if (!com.cdp.codpattern.adapter.forge.network.DeploymentChannel.present(connection)) return false;
+        var request = new MapToolRequest(OPEN, UUID.randomUUID(), next(), ToolKind.DEPLOYMENT, ToolSource.of(hand), null);
+        bound = mc.player.getItemInHand(hand);
+        context = new Context(mc.player, mc.level, connection, request, System.nanoTime() + 10_000_000_000L, null);
+        DeploymentLink.open(connection, request, binding, hand);
+        return true;
+    }
     private static ToolGrant grant;
     private static long sequence;
     private static long binding;
@@ -69,6 +86,7 @@ public final class MapToolsClient {
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null
                 || mc.getConnection() == null || context != null || !source.matches(mc.player, kind)) return;
+        bound = null;
         var request = new MapToolRequest(OPEN, UUID.randomUUID(), ++sequence, kind, source, null);
         context = new Context(mc.player, mc.level, mc.getConnection().getConnection(), request,
                 System.nanoTime() + 10_000_000_000L, LegacyDeployment.capture(mc.player, source, clicked));
@@ -137,6 +155,8 @@ public final class MapToolsClient {
     public static void close(ToolGrant expected) {
         if (grant == null || !grant.equals(expected)) return;
         var connection = context.connection();
+        DeploymentLink.clear();
+        bound = null;
         context = null;
         grant = null;
         pending = null;
@@ -154,9 +174,15 @@ public final class MapToolsClient {
 
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || context == null) return;
+        DeploymentLink.tick();
+        if (context == null) return;
         var mc = Minecraft.getInstance();
         if (grant == null) {
-            if (mc.screen != null || !context.valid() || context.until() < System.nanoTime()) context = null;
+            if (mc.screen != null || !context.valid() || context.until() < System.nanoTime()) {
+                context = null;
+                bound = null;
+                DeploymentLink.clear();
+            }
         } else if (!context.valid() || !(mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen)) {
             close(grant);
         } else if (writing != null && writing.until() < System.nanoTime()) {
@@ -196,12 +222,14 @@ public final class MapToolsClient {
             var request = context.request();
             if (!request.token().equals(response.token()) || response.sequence() != request.sequence()) return;
             if (!context.valid() || mc.screen != null || context.until() < System.nanoTime()) {
+                bound = null;
                 context = null;
                 if (offered != null) release(connection, offered);
                 return;
             }
             if (offered == null || offered.kind() != request.kind() || offered.source() != request.source()
                     || !offered.dimension().equals(mc.level.dimension().location().toString())) {
+                bound = null;
                 context = null;
                 if (offered != null) release(connection, offered);
                 String error = response.error().isBlank() ? "expired" : response.error();
@@ -209,6 +237,7 @@ public final class MapToolsClient {
                 return;
             }
             grant = offered;
+            DeploymentLink.start(connection, offered);
             mc.setScreen(offered.kind() == ToolKind.MANAGEMENT
                     ? new MapManagementScreen(offered) : new DeploymentScreen(offered, context.legacy()));
         } else if (grant.session().equals(response.token())) {

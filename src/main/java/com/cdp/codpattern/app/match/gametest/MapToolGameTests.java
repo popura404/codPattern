@@ -1,6 +1,10 @@
 package com.cdp.codpattern.app.match.gametest;
 
 import com.cdp.codpattern.app.match.management.MapManagementService;
+import com.cdp.codpattern.app.match.deployment.DeploymentSessionService;
+import com.cdp.codpattern.app.match.deployment.ToolKind;
+import com.cdp.codpattern.app.match.deployment.ToolSource;
+import com.cdp.codpattern.network.map.MapToolRequest;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.mojang.authlib.GameProfile;
 import com.phasetranscrystal.fpsmatch.common.item.FPSMItemRegister;
@@ -262,10 +266,24 @@ public final class MapToolGameTests {
         return sent.stream().filter(packet -> packet instanceof ClientboundCustomPayloadPacket).count();
     }
 
+    static ServerPlayer managementAdmin(GameTestHelper helper) {
+        var player = player(helper, true, new ArrayList<>());
+        DeploymentSessionService.receive(player, new MapToolRequest(MapToolRequest.Action.OPEN, UUID.randomUUID(),
+                1, ToolKind.MANAGEMENT, ToolSource.KEY, null));
+        return player;
+    }
+
+    static void logout(ServerPlayer player) {
+        DeploymentSessionService.logout(new net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+    }
+
     public static ServerPlayer player(GameTestHelper helper, boolean administrator, List<Packet<?>> sent) {
         var server = helper.getLevel().getServer();
         var player = new ServerPlayer(server, helper.getLevel(), new GameProfile(UUID.randomUUID(), "map-tool-test")) {
             @Override public boolean hasPermissions(int permission) { return administrator && permission <= 2; }
+            @Override public net.minecraft.commands.CommandSourceStack createCommandSourceStack() {
+                return super.createCommandSourceStack().withPermission(administrator ? 2 : 0);
+            }
         };
         var connection = new Connection(PacketFlow.SERVERBOUND) {
             @Override public boolean isConnected() { return true; }

@@ -30,6 +30,8 @@ public final class DeploymentWorkspace {
     private final BiFunction<ToolGrant, RoomId, Long> read;
     private final LongSupplier millis;
     private DeploymentSnapshot snapshot;
+    private com.cdp.codpattern.app.match.deployment.api.DeploymentView extension;
+    public com.cdp.codpattern.app.match.deployment.api.DeploymentView extension() { return extension; }
     private long pending, started;
     private String error = "", team = "";
     private SpawnPointKind kind = SpawnPointKind.INITIAL;
@@ -235,6 +237,7 @@ public final class DeploymentWorkspace {
         pending = 0;
         pendingImport = null;
         snapshot = null;
+        extension = null;
         selected = null;
         team = "";
         kind = SpawnPointKind.INITIAL;
@@ -247,7 +250,20 @@ public final class DeploymentWorkspace {
         var target = catalog.selected();
         if (target == null) return;
         if (DeploymentSchema.find(target.gameType()).isEmpty()) {
-            error = "unsupported";
+            if (com.cdp.codpattern.app.match.ModeModules.catalog().deploymentProvider(target.gameType()).isEmpty()) {
+                error = "unsupported";
+                return;
+            }
+            started = millis.getAsLong();
+            long[] id = new long[1];
+            pending = id[0] = com.cdp.codpattern.client.gui.map.shared.DeploymentLink.select(grant, target,
+                    (view, failure) -> {
+                        if (closed || pending != id[0] || !target.equals(catalog.selected())) return;
+                        pending = 0;
+                        extension = view;
+                        error = view == null ? failure : view.blocked();
+                    });
+            if (pending <= 0) { pending = 0; error = "unsupported"; }
             return;
         }
         started = millis.getAsLong();

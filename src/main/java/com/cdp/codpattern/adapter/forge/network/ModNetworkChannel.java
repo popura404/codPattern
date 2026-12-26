@@ -47,6 +47,7 @@ public final class ModNetworkChannel {
                 .add();
         ModeRoomPacketRegistrar.registerRoomTransferPackets();
         DeploymentPacketRegistrar.register();
+        DeploymentChannel.register();
     }
 
     public static <MSG> void sendToServer(MSG message) {

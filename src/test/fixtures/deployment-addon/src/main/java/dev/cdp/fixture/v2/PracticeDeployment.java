@@ -6,12 +6,14 @@ import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentProvider;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentReader;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentSummary;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentToolBinding;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import dev.cdp.fixture.DeploymentFixture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.InteractionHand;
 
 import java.util.*;
 
@@ -19,6 +21,7 @@ enum PracticeDeployment implements DeploymentProvider, DeploymentReader {
     INSTANCE;
 
     private static final List<String> GLOBAL = List.of("global");
+    static final ResourceLocation TOOL = ResourceLocation.fromNamespaceAndPath(DeploymentFixture.MOD_ID, "practice_tool");
     private static final DeploymentDescriptor DESCRIPTOR = new DeploymentDescriptor(
             PracticeModule.MODE, new ResourceLocation(DeploymentFixture.MOD_ID, "practice"), 1, false, false,
             List.of(
@@ -40,7 +43,8 @@ enum PracticeDeployment implements DeploymentProvider, DeploymentReader {
                             new Field("label", Kind.TEXT, true, "", 1, 64, List.of(), ""),
                             new Field("optional", Kind.BOOLEAN, false, "false", 0, 1, List.of(), ""),
                             new Field("next", Kind.REFERENCES, false, "", 0, 8, List.of(), "checkpoint"))
-            ), Set.of(Access.READ), List.of());
+            ), Set.of(Access.READ), List.of(new DeploymentToolBinding(TOOL, ResourceLocation.parse("minecraft:blaze_rod"),
+                    EnumSet.allOf(InteractionHand.class), Set.of(Access.READ))));
 
     private static Layer layer(String section, String id, Scope scope, List<String> keys, Shape shape,
                                Cardinality cardinality, int max, Map<String, Pick> anchors, Field... fields) {

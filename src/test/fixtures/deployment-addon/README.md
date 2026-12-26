@@ -13,3 +13,5 @@ gradle build "-PmainJar=$candidate" "-PbaselineJar=$original"
 `mainJar` 提供当前接口。`baselineJar` 指向原始 0.11.0b，单独编译 Forge 入口，并运行 `verifyBaselineBootstrap`，用旧包和重混淆后的夹具在独立 JVM 验证降级分支。省略此参数时全部代码按 `mainJar` 编译，跳过最低版本链接验证。该验证不覆盖 Forge 发现、网络握手或实际游戏操作。
 
 只在隔离客户端与专服使用 `build/libs/deployment-fixture-1.jar`。两端各装一份主模组及其正常运行依赖。同名原包和候选包分目录存放，每个实例只保留一份主包。原包上日志应包含 `V1 host, optional practice module disabled`，不会加载可选桥。请勿将夹具放入正式分发目录。
+
+支持 V2 的客户端与专服安装同一夹具后，管理员可手持烈焰棒，潜行并右击空中或方块，打开仅能访问训练场的专用入口。主副手均可，副手使用时请保持主手为空。绑定 ID 为 `deployment_fixture:practice_tool`。同类物品换槽、改动 NBT、切换维度或失去权限会使授权失效。

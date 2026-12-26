@@ -42,6 +42,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Server-authoritative, read-only map management facade and force-end adapter. */
 public final class MapManagementService {
@@ -97,6 +98,10 @@ public final class MapManagementService {
     }
 
     public static List<ModeOption> modes(MinecraftServer server) {
+        return modes(server, ignored -> true);
+    }
+
+    public static List<ModeOption> modes(MinecraftServer server, Predicate<String> visible) {
         onServerThread(server);
         if (!FPSMCore.initialized()) return List.of();
         FPSMCore core = FPSMCore.getInstance();
@@ -105,7 +110,7 @@ public final class MapManagementService {
         for (GameModeRuntimeProvider provider : GameModeRuntimeRegistry.providers()) {
             try {
                 String id = GameModeRegistry.canonicalize(provider.gameType());
-                if (seen.add(id) && core.checkGameType(id)) {
+                if (visible.test(id) && seen.add(id) && core.checkGameType(id)) {
                     options.add(new ModeOption(id, GameModeRegistry.getOrDefault(id).displayNameKey()));
                 }
             } catch (RuntimeException | LinkageError failure) {
@@ -121,16 +126,23 @@ public final class MapManagementService {
     }
 
     public static ListResult listWithErrors(MinecraftServer server) {
+        return listWithErrors(server, ignored -> true);
+    }
+
+    /** Apply source restrictions before invoking providers or counting errors, including pending deletions. */
+    public static ListResult listWithErrors(MinecraftServer server, Predicate<String> visible) {
         onServerThread(server);
         if (!FPSMCore.initialized()) return new ListResult(List.of(), List.of());
         List<MapSummary> maps = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         FPSMCore core = FPSMCore.getInstance();
         for (GameModeRuntimeProvider provider : GameModeRuntimeRegistry.providers()) {
-            String mode = "unknown";
+            String mode = null;
+            boolean authorized = false;
             try {
                 mode = GameModeRegistry.canonicalize(provider.gameType());
-                if (!core.checkGameType(mode)) continue;
+                authorized = visible.test(mode);
+                if (!authorized || !core.checkGameType(mode)) continue;
                 Set<String> seen = new HashSet<>();
                 String currentMode = mode;
                 try (var handles = provider.listRoomHandles()) {
@@ -169,11 +181,11 @@ public final class MapManagementService {
                 }
             } catch (RuntimeException | LinkageError failure) {
                 LOGGER.warn("Cannot list maps for mode {}", mode, failure);
-                errors.add("Cannot list mode " + mode);
+                if (authorized) errors.add("Cannot list mode " + mode);
             }
         }
         for (RoomId pending : MapDeletionCoordinator.get(server).pendingRooms()) {
-            if (maps.stream().noneMatch(row -> row.roomId().equals(pending)))
+            if (visible.test(pending.gameType()) && maps.stream().noneMatch(row -> row.roomId().equals(pending)))
                 MapDeletionCoordinator.get(server).unavailableDetail(pending).ifPresent(detail -> maps.add(detail.summary()));
         }
         maps.sort(Comparator.comparing((MapSummary value) -> value.roomId().gameType())

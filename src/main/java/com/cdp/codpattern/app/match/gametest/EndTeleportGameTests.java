@@ -38,7 +38,7 @@ public final class EndTeleportGameTests {
         byte[] previous = Files.exists(defaultsFile) ? Files.readAllBytes(defaultsFile) : null;
         var maps = new ArrayList<BaseMap>();
         String prefix = "endtp-" + UUID.randomUUID().toString().substring(0, 8);
-        var admin = player(helper, true);
+        var admin = MapToolGameTests.managementAdmin(helper);
         var denied = player(helper, false);
         var first = new SpawnPointData(helper.getLevel().dimension(), new BlockPos(12, 70, -4), 45, 0);
         var second = new SpawnPointData(helper.getLevel().dimension(), new BlockPos(20, 72, -8), 90, 0);
@@ -131,6 +131,7 @@ public final class EndTeleportGameTests {
             Files.write(defaultsFile, validDefaults);
             helper.succeed();
         } finally {
+            MapToolGameTests.logout(admin);
             for (BaseMap map : maps) {
                 core.unregisterMap(map);
                 map.getMapTeams().retireCreatedScoreboardTeams();

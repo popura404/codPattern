@@ -576,6 +576,19 @@ final class DeploymentPanel {
         int x = objectsX(), w = objectsWidth;
         hud.panel(x, TOP, w, height - TOP - BOTTOM, PANEL);
         hud.panel(swapped ? x + w - 2 : x, TOP, 2, height - TOP - BOTTOM, TILE);
+        if (workspace.extension() != null) {
+            var rows = workspace.extension().elements();
+            hud.text(x + 10, 42, w - 50, t("objects", rows.size()), GOLD);
+            hud.button(x + w - 30, 38, 20, "×", false, this::toggleObjects);
+            int visible = Math.max(1, (height - BOTTOM - 66) / ROW);
+            pointOffset = Mth.clamp(pointOffset, 0, Math.max(0, rows.size() - visible));
+            for (int i = pointOffset; i < Math.min(pointOffset + visible, rows.size()); i++) {
+                var e = rows.get(i);
+                String label = e.layer() + " / " + e.scope() + "   " + pos(e.anchors().values().iterator().next());
+                hud.text(x + 10, 66 + (i - pointOffset) * ROW, w - 20, label, MUTED);
+            }
+            return;
+        }
         var points = workspace.layer();
         hud.text(x + 10, 42, w - 50, t("objects", points.size()), GOLD);
         hud.button(x + w - 30, 38, 20, "×", false, this::toggleObjects);
@@ -592,6 +605,11 @@ final class DeploymentPanel {
 
     private String status() {
         if (workspace.loading()) return admin("loading");
+        if (workspace.extension() != null) {
+            var view = workspace.extension();
+            return t("status", view.elements().size(), view.revision().substring(0, Math.min(12, view.revision().length())))
+                    + (view.blocked().isEmpty() ? "" : "   ·   " + DeploymentReview.reason(view.blocked()));
+        }
         if (!workspace.error().isEmpty()) return t(workspace.error());
         if (workspace.creation() != null || workspace.resizing()) {
             int next = workspace.resizing() ? workspace.corner() : workspace.creation().next();

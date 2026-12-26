@@ -1,6 +1,9 @@
 package com.cdp.codpattern.app.match.deployment;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.adapter.forge.network.DeploymentChannel;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentToolBinding;
 import com.cdp.codpattern.network.map.DeploymentPage;
 import com.cdp.codpattern.network.map.LegacyToolBinding;
 import com.cdp.codpattern.network.map.MapAdminRequestPacket;
@@ -10,6 +13,8 @@ import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolAccessHelper;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.TickEvent;
@@ -38,16 +43,29 @@ public final class DeploymentSessionService {
         final ServerPlayer owner;
         final ToolGrant grant;
         final ItemStack openedStack;
+        final ServerGamePacketListenerImpl connection;
+        final String boundMode;
+        final DeploymentToolBinding binding;
+        final CompoundTag openedTag;
+        final DeploymentGateway.State extension = new DeploymentGateway.State();
         long sequence;
         int touched;
         DeploymentSnapshot baseline;
         final DeploymentWrites writes = new DeploymentWrites();
 
         Session(ServerPlayer owner, ToolGrant grant) {
+            this(owner, grant, "", null);
+        }
+
+        Session(ServerPlayer owner, ToolGrant grant, String boundMode, DeploymentToolBinding binding) {
             this.owner = owner;
             this.grant = grant;
+            connection = owner.connection;
+            this.boundMode = boundMode;
+            this.binding = binding;
             var hand = grant.source().hand();
             openedStack = hand == null ? null : owner.getItemInHand(hand);
+            openedTag = binding == null || openedStack.getTag() == null ? null : openedStack.getTag().copy();
             touched = owner.server.getTickCount();
         }
     }
@@ -55,23 +73,43 @@ public final class DeploymentSessionService {
     private DeploymentSessionService() {}
 
     public static boolean authorized(ServerPlayer player, ToolKind kind, ToolSource source) {
-        if (player == null || !player.isAlive() || !ToolAccessHelper.hasAdminAccess(player)) return false;
+        if (player == null || !player.isAlive() || !ToolAccessHelper.hasAdminAccess(player)
+                || player.connection == null || !player.connection.connection.isConnected()) return false;
         return source.matches(player, kind);
+    }
+
+    static void install(Session session) {
+        var old = ACTIVE.computeIfAbsent(session.owner.server, server -> new HashMap<>())
+                .put(session.owner.getUUID(), session);
+        if (old != null && old.owner != session.owner) DeploymentChannel.cancel(old.owner);
+        DeploymentChannel.cancel(session.owner);
     }
 
     private static boolean valid(Session session) {
         var player = session.owner;
         // Identical item IDs in different slots can carry unrelated legacy selections.
-        return (session.openedStack == null || player.getItemInHand(session.grant.source().hand()) == session.openedStack)
+        return session.connection != null && player.connection == session.connection
+                && session.connection.connection.isConnected()
+                && (session.openedStack == null || player.getItemInHand(session.grant.source().hand()) == session.openedStack)
                 && player.server.getTickCount() - session.touched <= TIMEOUT
                 && session.grant.dimension().equals(player.level().dimension().location().toString())
-                && authorized(player, session.grant.kind(), session.grant.source());
+                && session.grant.world().equals(ToolWorldIdentity.get(player.server))
+                && DeploymentSources.valid(session);
     }
 
     static Session find(ServerPlayer player) {
         var session = ACTIVE.getOrDefault(player.server, Map.of()).get(player.getUUID());
-        if (session == null || session.owner != player || !valid(session)) return null;
+        if (session == null || session.owner != player) return null;
+        if (!valid(session)) {
+            ACTIVE.get(player.server).remove(player.getUUID(), session);
+            invalidate(session);
+            return null;
+        }
         return session;
+    }
+
+    public static boolean visible(ServerPlayer player, String mode) {
+        return DeploymentSources.allows(find(player), mode, Access.READ);
     }
 
     public static boolean editing(ServerPlayer player) {
@@ -82,8 +120,9 @@ public final class DeploymentSessionService {
     public static boolean permits(ServerPlayer player, MapAdminRequestPacket.Operation op) {
         var session = find(player);
         if (session == null) return false;
+        if (session.grant.kind() != ToolKind.MANAGEMENT && op != MapAdminRequestPacket.Operation.LIST) return false;
         session.touched = player.server.getTickCount();
-        return session.grant.kind() == ToolKind.MANAGEMENT || op == MapAdminRequestPacket.Operation.LIST;
+        return true;
     }
 
     static boolean limit(ServerPlayer player) {
@@ -99,8 +138,10 @@ public final class DeploymentSessionService {
         var sessions = ACTIVE.computeIfAbsent(player.server, server -> new HashMap<>());
         var session = sessions.get(player.getUUID());
         if (request.action() == CLOSE) {
-            if (session != null && session.owner == player && session.grant.session().equals(request.token()))
+            if (session != null && session.owner == player && session.grant.session().equals(request.token())) {
                 sessions.remove(player.getUUID());
+                DeploymentChannel.cancel(player);
+            }
             return;
         }
         if (!limit(player)) {
@@ -115,14 +156,19 @@ public final class DeploymentSessionService {
                 }
                 var grant = new ToolGrant(UUID.randomUUID(), request.kind(), request.source(),
                         player.level().dimension().location().toString(), ToolWorldIdentity.get(player.server));
-                sessions.put(player.getUUID(), new Session(player, grant));
+                install(new Session(player, grant));
                 ModNetworkChannel.sendToPlayer(new MapToolReply(request.token(), request.sequence(), grant, ""), player);
                 return;
             }
-            if (session == null || session.owner != player || !session.grant.session().equals(request.token())
+            if (session == null || session != find(player) || !session.grant.session().equals(request.token())
                     || session.grant.kind() != ToolKind.DEPLOYMENT || request.kind() != session.grant.kind()
-                    || request.source() != session.grant.source() || !valid(session)) {
+                    || request.source() != session.grant.source()) {
                 error(player, request, "expired");
+                return;
+            }
+            if (session.binding != null || !DeploymentSources.allows(session, request.room().gameType(), Access.READ)
+                    || DeploymentSchema.find(request.room().gameType()).isEmpty()) {
+                error(player, request, "denied");
                 return;
             }
             if (request.sequence() <= session.sequence) {
@@ -133,6 +179,9 @@ public final class DeploymentSessionService {
             session.sequence = request.sequence();
             session.writes.fragments.reset();
             session.baseline = null;
+            session.extension.base = null;
+            session.extension.upload.reset();
+            DeploymentChannel.cancelSelection(player);
             var snapshot = DeploymentSnapshot.capture(player.server, request.room());
             if (!snapshot.dimension().isEmpty() && !snapshot.dimension().equals(session.grant.dimension())) {
                 snapshot = new DeploymentSnapshot(snapshot.room(), snapshot.revision(), snapshot.dimension(),
@@ -162,7 +211,8 @@ public final class DeploymentSessionService {
                 && session.grant.session().equals(request.session()) && request.sequence() > session.sequence && limit(player)) {
             session.sequence = request.sequence();
             var base = session.baseline;
-            if (base != null && base.room().equals(request.room()) && base.revision().equals(request.revision())
+            if (base != null && DeploymentSources.allows(session, request.room().gameType(), Access.READ)
+                    && base.room().equals(request.room()) && base.revision().equals(request.revision())
                     && base.blocked().isEmpty() && base.teams().contains(request.team())
                     && DeploymentSchema.find(base.room().gameType()).filter(schema -> schema.supports(request.kind())).isPresent()) {
                 try {
@@ -195,12 +245,13 @@ public final class DeploymentSessionService {
         Session first = null;
         for (var it = sessions.values().iterator(); it.hasNext(); ) {
             var session = it.next();
-            if (!valid(session) || session.owner.connection == null || !session.owner.connection.connection.isConnected()) {
+            if (!valid(session)) {
                 it.remove();
                 invalidate(session);
                 continue;
             }
             session.writes.fragments.expire(server.getTickCount());
+            session.extension.upload.expire(server.getTickCount());
             if (session.writes.pendingOrder() < (first == null ? Long.MAX_VALUE : first.writes.pendingOrder()))
                 first = session;
         }
@@ -209,13 +260,19 @@ public final class DeploymentSessionService {
 
     private static void invalidate(Session session) {
         var owner = session.owner;
-        if (owner.connection != null && owner.connection.connection.isConnected())
+        DeploymentChannel.cancel(owner);
+        if (owner.connection != null && owner.connection == session.connection && owner.connection.connection.isConnected())
             ModNetworkChannel.sendToPlayer(new MapToolReply(session.grant.session(), 0, null, "expired"), owner);
     }
 
     private static void release(ServerPlayer player) {
+        DeploymentChannel.cancel(player);
         var sessions = ACTIVE.get(player.server);
-        if (sessions != null) sessions.remove(player.getUUID());
+        if (sessions != null) {
+            var current = sessions.get(player.getUUID());
+            if (current != null && current.owner != player) return;
+            sessions.remove(player.getUUID());
+        }
         WINDOWS.remove(player.getUUID());
     }
 

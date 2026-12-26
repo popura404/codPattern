@@ -30,7 +30,14 @@ public final class DeploymentWrites {
 
     public static void create(ServerPlayer player, CreateDeployment request) {
         submit(player, request.session(), request.operation(), request.sequence(), request.data(),
-                () -> DeploymentCreationService.create(player, request.data()));
+                () -> {
+                    var active = authorized(player, request.session());
+                    if (active == null || DeploymentSchema.find(request.data().mode()).isEmpty()
+                            || !DeploymentSources.allows(active, request.data().mode(),
+                            com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access.CREATE))
+                        return DeploymentResult.fail("denied");
+                    return DeploymentCreationService.create(player, request.data());
+                });
     }
 
     public static void receive(ServerPlayer player, DeploymentUpload frame) {
@@ -68,6 +75,9 @@ public final class DeploymentWrites {
             var base = session.baseline;
             if (base == null || !base.room().equals(changes.room()) || !base.revision().equals(changes.revision()))
                 return DeploymentResult.fail("stale");
+            if (!DeploymentSources.allows(session, base.room().gameType(),
+                    com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access.SAVE))
+                return DeploymentResult.fail("denied");
             return DeploymentCommitService.commit(player, base, changes);
         });
     }
