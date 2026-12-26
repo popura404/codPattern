@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.model.RoomViewContext;
+import com.cdp.codpattern.app.match.service.RoomTransferRecord;
 import com.cdp.codpattern.compat.fpsmatch.map.CodTdmMap;
 import com.cdp.codpattern.network.map.MapAdminData;
 import com.cdp.codpattern.network.map.MapAdminRequestPacket;
@@ -194,11 +196,34 @@ public final class MapManagementGameTests {
                     "mode-owned nested rules survive rename byte-for-byte");
             helper.assertTrue(MapMutationService.delete(server, target, revision).outcome() == MapMutationService.Outcome.STALE,
                     "old identity revision cannot mutate a replacement");
+            var termination = RoomTerminationService.get(server);
+            helper.assertTrue(!termination.hasRecordedIdentity(room), "an admin-only generation releases the old name");
+            var player = UUID.randomUUID();
+            var origin = new RoomViewContext(player, RoomId.of("frontline", blockedName), UUID.randomUUID(), UUID.randomUUID());
+            termination.saveRoomTransfer(player, new RoomTransferRecord(UUID.randomUUID(), origin, room, generation,
+                    "test", null, RoomTransferRecord.Stage.JOINING));
+            try {
+                helper.assertTrue(MapMutationService.rename(server, target, MapManagementService.revision(server, target), name)
+                                .outcome() == MapMutationService.Outcome.NAME_CONFLICT,
+                        "a retained transfer still protects the former name");
+            } finally {
+                termination.saveRoomTransfer(player, null);
+            }
+            var back = MapMutationService.rename(server, target, MapManagementService.revision(server, target), name);
+            helper.assertTrue(back.outcome() == MapMutationService.Outcome.RENAMED && !generation.equals(termination.generation(room)),
+                    "reverting an idle rename gives a fresh generation: " + back);
+            helper.assertTrue(MapMutationService.delete(server, room, revision).outcome() == MapMutationService.Outcome.STALE
+                            && Files.readString(root.resolve("rules/custom.json")).equals("{\"sentinel\":37}"),
+                    "old confirmations remain stale after reverting and nested rules are preserved");
+            var again = MapMutationService.rename(server, room, MapManagementService.revision(server, room), target.mapName());
+            helper.assertTrue(again.outcome() == MapMutationService.Outcome.RENAMED, "repeated rename: " + again);
+            var finalMap = core.getMapByTypeWithName(target.gameType(), target.mapName()).orElseThrow();
             var deleted = MapMutationService.delete(server, target, MapManagementService.revision(server, target));
             helper.assertTrue(deleted.outcome() == MapMutationService.Outcome.DELETED, "delete completes: " + deleted);
             helper.assertTrue(!Files.exists(destination) && core.getMapByTypeWithName(target.gameType(), target.mapName()).isEmpty(),
                     "delete archives files and unregisters the same identity");
-            helper.assertTrue(replacement.getMapTeams().createdScoreboardTeamNames().isEmpty(),
+            helper.assertTrue(replacement.getMapTeams().createdScoreboardTeamNames().isEmpty()
+                            && finalMap.getMapTeams().createdScoreboardTeamNames().isEmpty(),
                     "retirement releases exclusively owned teams");
             helper.succeed();
         } finally {
@@ -206,7 +231,10 @@ public final class MapManagementGameTests {
                 core.unregisterMap(value);
                 value.getMapTeams().retireCreatedScoreboardTeams();
             });
-            core.unregisterMap(map);
+            core.getMapByTypeWithName(room.gameType(), room.mapName()).ifPresent(value -> {
+                core.unregisterMap(value);
+                value.getMapTeams().retireCreatedScoreboardTeams();
+            });
             map.getMapTeams().retireCreatedScoreboardTeams();
         }
     }

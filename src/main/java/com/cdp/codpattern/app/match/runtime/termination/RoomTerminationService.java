@@ -183,8 +183,35 @@ public final class RoomTerminationService {
         thread();
         String encoded = room.encode();
         return loadFailure != null || data.rooms.keySet().stream().anyMatch(encoded::equalsIgnoreCase)
-                || data.players.values().stream().anyMatch(record -> encoded.equalsIgnoreCase(record.room))
-                || data.entities.values().stream().anyMatch(record -> encoded.equalsIgnoreCase(record.room()));
+                || hasIdentityReferences(room);
+    }
+    private boolean hasIdentityReferences(RoomId room) {
+        String encoded = room.encode();
+        return hasLease(room) || data.players.values().stream().anyMatch(record -> encoded.equalsIgnoreCase(record.room))
+                || data.entities.values().stream().anyMatch(record -> encoded.equalsIgnoreCase(record.room()))
+                || data.transfers.values().stream().anyMatch(transfer -> encoded.equalsIgnoreCase(transfer.source().room().encode())
+                        || encoded.equalsIgnoreCase(transfer.target().encode()))
+                || cancellations.entrySet().stream().anyMatch(e -> encoded.equalsIgnoreCase(e.getKey()) && !e.getValue().isEmpty())
+                || com.cdp.codpattern.app.match.management.MapDeletionCoordinator.get(server).blocks(room);
+    }
+
+    /** Reading the admin detail allocates a generation even if nobody has ever joined.
+     * Retire only that empty placeholder, after a durable rename decision. Never reuse its token. */
+    public void retireUnusedGeneration(RoomId room) {
+        thread();
+        String key = room.encode();
+        var state = data.rooms.get(key);
+        if (loadFailure != null || state == null || state.active || state.terminated || state.complete || state.executing
+                || state.stopped || state.settlementAttempted || state.settled || state.cleaned || state.resumedAfterRestart
+                || state.operationId != null || state.reason != null || state.cleanupReason != null
+                || !state.failures.isEmpty() || hasIdentityReferences(room)) return;
+        data.rooms.remove(key);
+        try {
+            checkpoint();
+        } catch (RuntimeException failure) {
+            data.rooms.put(key, state);
+            throw failure;
+        }
     }
     /** Never recover or remove a record belonging to a different room or generation. */
     public boolean readyForEviction(RoomId room, UUID generation, UUID player) {

@@ -1,5 +1,7 @@
 package com.cdp.codpattern.app.match.management;
 
+import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.config.storage.MapStorageMigration;
 import com.cdp.codpattern.config.storage.MapStoragePaths;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
@@ -261,6 +263,7 @@ public final class MapManagementJournal {
                 Files.createDirectories(retired.getParent());
                 Files.move(backup, retired);
             }
+            RoomTerminationService.get(server).retireUnusedGeneration(RoomId.of(op.mode, op.oldName));
         } else {
             Path source = Path.of(op.source);
             Path archive = Path.of(op.archiveReceipt.target());
