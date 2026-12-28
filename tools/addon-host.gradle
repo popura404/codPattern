@@ -35,4 +35,9 @@ overrides.each { key, value ->
     if (supplied.containsKey(key) && supplied[key] != value) throw new GradleException("Conflicting -P${key}")
 }
 // Never set codpattern_min_version, baselineJar or the runtime version range.
-gradle.startParameter.projectProperties = supplied + overrides
+gradle.beforeProject { project ->
+    if (project == project.rootProject) {
+        overrides.each { key, value -> project.extensions.extraProperties.set(key, value) }
+        project.logger.lifecycle("Verified CodPattern " + pins.codpattern_version + " " + pins.codpattern_sha256)
+    }
+}
