@@ -57,6 +57,12 @@ tasks.register('runMainCompatibilitySuite') {
     dependsOn(compatibilityChecks.keySet() - ['runMapStorageCompat'])
 }
 
+tasks.register('runFullCompatibilitySuite') {
+    group = 'verification'
+    description = 'Run all compatibility and migration tests. Requires symbolic link support.'
+    dependsOn 'runMainCompatibilitySuite', 'runMapStorageCompat', 'verifyDeploymentFixtureIsolation', 'verifyDeploymentSafety'
+}
+
 tasks.register('runConfigSaveBenchmark', JavaExec) {
     group = 'verification'
     description = 'Measure explicit backpack saves in an isolated 16-player configuration.'

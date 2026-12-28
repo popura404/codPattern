@@ -1,0 +1,73 @@
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import java.util.jar.JarFile
+
+// Also normalize a working tree checked out before the .gitattributes update.
+tasks.named('processResources', ProcessResources) {
+    filesMatching(['**/*.json', '**/*.txt', '**/*.toml', '**/*.mcmeta', '**/*.snbt', '**/*.properties', '**/*.vsh', '**/*.fsh']) {
+        filter(org.apache.tools.ant.filters.FixCrLfFilter, eol: org.apache.tools.ant.filters.FixCrLfFilter.CrLf.newInstance('lf'), fixlast: false)
+    }
+}
+
+// The wall clock and the checkout's filesystem order are not release inputs.
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+def epoch = providers.environmentVariable('SOURCE_DATE_EPOCH')
+if (epoch.present) {
+    def timestamp = java.time.Instant.ofEpochSecond(Long.parseLong(epoch.get())).toString()
+    tasks.named('jar', Jar) { manifest.attributes('Implementation-Timestamp': timestamp) }
+}
+
+def full = layout.buildDirectory.file("distributions/codpattern-main-${project.version}/codpattern-${project.version}.jar")
+def target = layout.buildDirectory.dir("compatibility/${project.version}")
+def protocol = { String source, String field ->
+    def file = project.file("src/main/java/com/cdp/codpattern/adapter/forge/network/${source}.java")
+    def match = file.getText('UTF-8') =~ /String\s+${field}\s*=\s*"([^"]+)"/
+    if (!match.find()) throw new GradleException("Missing ${field} in ${source}")
+    match.group(1)
+}
+def revision = {
+    if (project.hasProperty('sourceRevision')) return project.property('sourceRevision').toString()
+    if (!project.file('.git').exists()) return 'unknown'
+    providers.exec { commandLine 'git', 'rev-parse', '--verify', 'HEAD' }.standardOutput.asText.get().trim()
+}
+tasks.register('writeMainCompatibilityManifest') {
+    group = 'distribution'
+    description = 'Emit the full distribution pin and protocol metadata outside the mods directory.'
+    dependsOn 'verifyMainOnlyDistribution'
+    inputs.file(full)
+    outputs.dir(target)
+    // HEAD may change without changing any source file.
+    outputs.upToDateWhen { false }
+    doLast {
+        def artifact = full.get().asFile
+        def commit = revision()
+        if (!(commit == 'unknown' || commit ==~ /[a-f0-9]{40,64}/)) throw new GradleException('Invalid source revision')
+        def flags = [
+            deploymentV2: 'app/match/deployment/api/DeploymentAccess',
+            managedResources: 'app/match/deployment/api/DeploymentResources',
+            hudLayout: 'client/extension/HudLayout'
+        ]
+        def features = new JarFile(artifact).withCloseable { archive ->
+            flags.findAll { name, path -> archive.getEntry("com/cdp/codpattern/${path}.class") != null }.keySet().toList()
+        }
+        def sha = { algorithm ->
+            def digest = MessageDigest.getInstance(algorithm)
+            artifact.withInputStream { input -> input.eachByte(65536) { bytes, count -> digest.update(bytes, 0, count) } }
+            digest.digest().encodeHex().toString()
+        }
+        def pins = [codpattern_version: project.version.toString(), codpattern_commit: commit,
+                    codpattern_sha256: sha('SHA-256'), codpattern_sha512: sha('SHA-512')]
+        def info = [schema: 1, modId: 'codpattern', file: artifact.name, minecraft: minecraft_version,
+                    forge: forge_version, protocol: protocol('ModNetworkChannel', 'PROTOCOL_VERSION'),
+                    deploymentProtocol: protocol('DeploymentChannel', 'VERSION'), features: features, pins: pins]
+        def folder = target.get().asFile
+        folder.mkdirs()
+        new File(folder,'codpattern.json').setText(JsonOutput.prettyPrint(JsonOutput.toJson(info)) + '\n', 'UTF-8')
+        // Pass these properties for compilation only. Runtime minimum and protocol negotiation remain independent.
+        new File(folder,'codpattern.properties').setText(pins.collect { k, v -> "${k}=${v}\n" }.join(''), 'UTF-8')
+    }
+}
+tasks.named('build') { dependsOn 'writeMainCompatibilityManifest' }

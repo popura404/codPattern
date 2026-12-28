@@ -1,0 +1,38 @@
+// Optional addon init script. Use only with a trusted locally verified distribution.
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import java.util.jar.JarFile
+
+def supplied = gradle.startParameter.projectProperties
+if (!supplied.cdpBundle) throw new GradleException('Supply -PcdpBundle=<folder containing codpattern.json and the main JAR>')
+def folder = new File(supplied.cdpBundle).canonicalFile
+def info = new JsonSlurper().parse(new File(folder, 'codpattern.json'), 'UTF-8')
+def pins = info.pins
+if (info.schema != 1 || info.modId != 'codpattern' || info.protocol != '26' ||
+        info.deploymentProtocol != '1' || !info.features.contains('deploymentV2') ||
+        !(pins.codpattern_version ==~ /[0-9][a-zA-Z0-9.\-]*/) ||
+        info.file != "codpattern-${pins.codpattern_version}.jar" ||
+        !(pins.codpattern_commit ==~ /[a-f0-9]{40,64}/)) {
+    throw new GradleException("Unexpected main distribution metadata in ${folder}")
+}
+def jar = new File(folder, info.file).canonicalFile
+if (jar.parentFile != folder || !jar.isFile()) throw new GradleException("Invalid main artifact: ${jar}")
+def overrides = [codpatternJar: jar.absolutePath, codpattern_version: pins.codpattern_version,
+                 codpattern_commit: pins.codpattern_commit]
+[256, 512].each { bits ->
+    def md = MessageDigest.getInstance("SHA-${bits}")
+    jar.withInputStream { input -> input.eachByte(65536) { data, count -> md.update(data, 0, count) } }
+    def key = "codpattern_sha${bits}".toString()
+    def actual = md.digest().encodeHex().toString()
+    if (actual != pins[key]) throw new GradleException("Main artifact SHA-${bits} mismatch")
+    overrides[key] = actual
+}
+new JarFile(jar).withCloseable {
+    if (it.manifest?.mainAttributes?.getValue('Implementation-Version') != pins.codpattern_version ||
+            !it.getEntry('META-INF/jarjar/metadata.json')) throw new GradleException('Expected full main distribution')
+}
+overrides.each { key, value ->
+    if (supplied.containsKey(key) && supplied[key] != value) throw new GradleException("Conflicting -P${key}")
+}
+// Never set codpattern_min_version, baselineJar or the runtime version range.
+gradle.startParameter.projectProperties = supplied + overrides

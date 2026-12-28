@@ -288,8 +288,7 @@ tasks.named('jar', Jar).configure {
                 'Specification-Version'   : '1',
                 'Implementation-Title'    : project.name,
                 'Implementation-Version'  : project.jar.archiveVersion,
-                'Implementation-Vendor'   : mod_authors,
-                'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+                'Implementation-Vendor'   : mod_authors
         ])
     }
 
@@ -335,6 +334,7 @@ apply from: 'gradle/compatibility.gradle'
 apply from: 'gradle/distribution.gradle'
 apply from: 'gradle/deployment.gradle'
 apply from: 'gradle/snapshot.gradle'
+apply from: 'gradle/release.gradle'
 
 // ForgeGradle adds every reobfuscation task to assemble. Register this extra
 // artifact only when the production GameTest runner explicitly requests it.

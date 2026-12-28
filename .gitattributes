@@ -8,3 +8,12 @@ gradlew text eol=lf
 *.sh text eol=lf
 gradlew.bat text eol=crlf
 *.bat text eol=crlf
+# Player JAR text must be identical in Windows and Unix checkouts.
+src/main/resources/**/*.txt text eol=lf
+src/main/resources/**/*.json text eol=lf
+src/main/resources/**/*.mcmeta text eol=lf
+src/main/resources/**/*.toml text eol=lf
+src/main/resources/**/*.snbt text eol=lf
+src/main/resources/**/*.properties text eol=lf
+src/main/resources/**/*.vsh text eol=lf
+src/main/resources/**/*.fsh text eol=lf
