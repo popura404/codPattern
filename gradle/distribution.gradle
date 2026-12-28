@@ -42,6 +42,19 @@ def validateMainOnlyJar = { File artifact, String label ->
     JarFile zip = new JarFile(artifact)
     try {
         Set<String> entries = Collections.list(zip.entries())*.name.toSet()
+        // Two builds can reproduce the same damaged bytes on a non-UTF-8 workstation.
+        // Compare the actual player resources to source, including all non-ASCII characters.
+        def locales = ['zh_cn', 'zh_tw', 'en_us', 'ja_jp']
+        locales.each { locale ->
+            String path = "assets/codpattern/lang/${locale}.json"
+            def entry = zip.getEntry(path)
+            if (!entry) throw new GradleException("Missing locale ${path}")
+            String original = java.nio.file.Files.readString(project.file("src/main/resources/${path}").toPath())
+            byte[] expected = original.replace('\r\n', '\n').getBytes('UTF-8')
+            byte[] actual = zip.getInputStream(entry).withCloseable { it.readAllBytes() }
+            if (!Arrays.equals(expected, actual)) throw new GradleException("Locale encoding/content mismatch: ${path}")
+            new JsonSlurper().parse(actual, 'UTF-8')
+        }
         String testEntry = entries.find { gameTestFile(it) }
         if (testEntry != null) {
             throw new GradleException("${label} contains a GameTest file: ${testEntry}")
@@ -107,6 +120,7 @@ tasks.register('verifyMainOnlyDistribution') {
     description = 'Verify the independent main-only distribution and its main mod JAR.'
     dependsOn tasks.named('prepareMainOnlyDistribution')
     inputs.file(mainOnlyReobfJar)
+    inputs.dir('src/main/resources/assets/codpattern/lang')
     inputs.property('modernUiSha512', modernui_sha512)
     inputs.dir(mainOnlyDistributionRoot)
     doLast {

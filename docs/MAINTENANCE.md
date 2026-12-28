@@ -10,7 +10,7 @@
 .\gradlew.bat -I E:/projects/codPattern/tools/addon-host.gradle -PcdpBundle=E:/verified/cdp compileJava
 ```
 
-脚本校验两个摘要、协议和主包版本，向当前构建传入主包路径与编译用锁定属性。保留附属源码中的运行最低版本、原始包测试和能力协商。未传脚本时附属沿用原有依赖。主仓僵尸与 67 使用同一个模组 ID，应分开测试。
+脚本校验两个摘要、协议和主包版本，向当前构建传入主包路径与编译用锁定属性。保留附属源码中的运行最低版本、原始包测试和能力协商。未传脚本时附属沿用原有依赖。执行原生包专用测试（`-PtestOriginal`、`-PsndLegacyTest`、`-PbaselineGameTests`）时单独运行，省略 `-I` 和 `-PcdpBundle`，按附属原说明提供原生包与扩展包。主仓僵尸与 67 使用同一个模组 ID，应分开测试。
 
 ## 主包替换
 

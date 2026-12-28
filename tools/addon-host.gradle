@@ -5,6 +5,9 @@ import java.util.jar.JarFile
 
 def supplied = gradle.startParameter.projectProperties
 if (!supplied.cdpBundle) throw new GradleException('Supply -PcdpBundle=<folder containing codpattern.json and the main JAR>')
+if (['testOriginal', 'sndLegacyTest', 'baselineGameTests'].any { supplied.containsKey(it) }) {
+    throw new GradleException('Run original-host fixtures separately, without addon-host.gradle or -PcdpBundle.')
+}
 def folder = new File(supplied.cdpBundle).canonicalFile
 def info = new JsonSlurper().parse(new File(folder, 'codpattern.json'), 'UTF-8')
 def pins = info.pins

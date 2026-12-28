@@ -4,6 +4,7 @@ import java.util.jar.JarFile
 
 // Also normalize a working tree checked out before the .gitattributes update.
 tasks.named('processResources', ProcessResources) {
+    filteringCharset = 'UTF-8'
     filesMatching(['**/*.json', '**/*.txt', '**/*.toml', '**/*.mcmeta', '**/*.snbt', '**/*.properties', '**/*.vsh', '**/*.fsh']) {
         filter(org.apache.tools.ant.filters.FixCrLfFilter, eol: org.apache.tools.ant.filters.FixCrLfFilter.CrLf.newInstance('lf'), fixlast: false)
     }
