@@ -90,6 +90,65 @@ public final class RoomTerminationService {
     public static synchronized RoomTerminationService get(MinecraftServer server) {
         return SERVICES.computeIfAbsent(Objects.requireNonNull(server), RoomTerminationService::new);
     }
+    /** A summary of the already loaded ledger. Does not initialize services, acquire leases or allocate generations. */
+    public static synchronized Optional<Diagnostics> inspect(MinecraftServer server) {
+        var service = SERVICES.get(Objects.requireNonNull(server));
+        return service == null ? Optional.empty() : Optional.of(service.diagnostics());
+    }
+
+    public record Diagnostics(boolean loadFailed, int pendingRooms, int onlinePending, int offlinePending,
+                              int pendingEntities, int pendingTransfers, int failedPlayers, int failedRooms,
+                              Map<String, Integer> failureStages) {
+        public Diagnostics {
+            failureStages = Collections.unmodifiableMap(new TreeMap<>(failureStages));
+        }
+    }
+
+    Diagnostics diagnostics() {
+        thread();
+        int rooms = 0, online = 0, offline = 0, entities = 0, failedPlayers = 0, failedRooms = 0;
+        Map<String, Integer> failures = new TreeMap<>();
+        for (var state : data.rooms.values()) {
+            if (state.terminated && !state.complete) rooms++;
+            if (!state.failures.isEmpty()) {
+                failedRooms++;
+                countFailures(state.failures, "room.", failures);
+            }
+        }
+        for (var record : data.players.values()) {
+            if (record.recovered) continue;
+            if (record.recoveryPending) {
+                if (server.getPlayerList().getPlayer(record.player) == null) offline++;
+                else online++;
+            }
+            if (!record.failures.isEmpty()) {
+                failedPlayers++;
+                countFailures(record.failures, "player.", failures);
+            }
+        }
+        // Registered entities in a live generation are assets, not pending reclamations.
+        for (var record : data.entities.values()) {
+            var state = data.rooms.get(record.room());
+            if (state == null || state.terminated || !state.generation.equals(record.generation())
+                    || confirmedRemovals.containsKey(record.entity())) entities++;
+        }
+        return new Diagnostics(loadFailure != null, rooms, online, offline, entities, data.transfers.size(),
+                failedPlayers, failedRooms, failures);
+    }
+
+    private static void countFailures(Map<String, String> errors, String prefix, Map<String, Integer> counts) {
+        // Neither exception text nor untrusted attribute IDs, tag names and custom keys may escape.
+        for (String key : errors.keySet()) {
+            String stage = switch (key) {
+                case "mode", "control", "respawn", "inventory", "vitals", "teleport", "client", "player",
+                     "persistence", "tasks", "stop", "settlement", "cleanup", "entities", "players" -> key;
+                default -> key.startsWith("custom:") ? "custom" : key.startsWith("tag:") ? "tag"
+                        : key.startsWith("attribute:") ? "attribute" : key.startsWith("tick.") ? "tick" : "other";
+            };
+            counts.merge(prefix + stage, 1, Integer::sum);
+        }
+    }
+
     public static Optional<RoomTerminationService> current() {
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         return server == null ? Optional.empty() : Optional.of(get(server));

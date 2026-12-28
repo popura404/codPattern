@@ -108,6 +108,12 @@ public final class DeploymentSessionService {
         return session;
     }
 
+    /** The current server grant, never a client-selected catalog identifier. */
+    public static UUID authorizedSession(ServerPlayer player) {
+        var session = find(player);
+        return session == null ? null : session.grant.session();
+    }
+
     public static boolean visible(ServerPlayer player, String mode) {
         return DeploymentSources.allows(find(player), mode, Access.READ);
     }

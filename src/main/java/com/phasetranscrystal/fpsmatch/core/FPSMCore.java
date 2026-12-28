@@ -133,7 +133,7 @@ public class FPSMCore {
                 map instanceof com.cdp.codpattern.app.match.ModeRoomBackedMap backed ? backed.roomHandle() : null);
         games.computeIfAbsent(type, key -> new ArrayList<>()).add(map);
         index.rebuild(games);
-        CodTdmRoomManager.getInstance().markRoomListDirty();
+        CodTdmRoomManager.getInstance().markCatalogDirty();
     }
 
     public boolean unregisterMap(BaseMap map) {
@@ -144,7 +144,7 @@ public class FPSMCore {
         if (maps == null || !maps.removeIf(stored -> stored == map)) return false;
         rules.retired(map);
         index.rebuild(games);
-        CodTdmRoomManager.getInstance().markRoomListDirty();
+        CodTdmRoomManager.getInstance().markCatalogDirty();
         return true;
     }
 
@@ -175,7 +175,7 @@ public class FPSMCore {
         updated.rebuild(proposed);
         if (updated.find(mode, name) != replacement || updated.registered(previous))
             throw new IllegalStateException("Room exchange index mismatch");
-        CodTdmRoomManager.getInstance().markRoomListDirty();
+        CodTdmRoomManager.getInstance().markCatalogDirty();
         live.set(slot, replacement);
         index = updated;
     }

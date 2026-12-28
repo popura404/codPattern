@@ -53,6 +53,8 @@ public final class MapManagementService {
     private static final Map<MinecraftServer, UUID> SERVER_SESSIONS = new WeakHashMap<>();
     private static final Map<BaseMap, UUID> MAP_IDENTITIES = new WeakHashMap<>();
     private static final int MAX_REVISION_FILES = 256;
+    private static long summaryCalls;
+    static long summaryCalls() { return summaryCalls; }
     private static final long MAX_REVISION_BYTES = 32L * 1024L * 1024L;
 
     private MapManagementService() { }
@@ -290,6 +292,7 @@ public final class MapManagementService {
     }
 
     private static MapSummary summary(MinecraftServer server, RoomId id, BaseMap map, ModeRoomHandle handle) {
+        summaryCalls++;
         RoomTerminationService termination = RoomTerminationService.get(server);
         var progress = termination.progress(id);
         boolean players = !map.getMapTeams().getJoinedPlayersWithSpec().isEmpty();
@@ -304,7 +307,10 @@ public final class MapManagementService {
         boolean available = reason.isEmpty();
         var support = available ? MapMutationService.mutationSupport(server,id) : null;
         boolean canRename = support == MapMutationService.Support.AVAILABLE;
-        boolean canDelete = available ? canRename : MapDeletionCoordinator.get(server).canSubmit(id, map);
+        // A missing map.json also fails canSubmit. Avoid a second lookup and a full
+        // deployment-manifest path walk for this already unavailable definition.
+        boolean canDelete = available ? canRename
+                : !"source_missing".equals(reason) && MapDeletionCoordinator.get(server).canSubmit(id, map);
         if (available && !canRename) reason = support == MapMutationService.Support.ASSETS
                 ? "managed_assets" : "mutation_unsupported";
         return new MapSummary(id, GameModeRegistry.getOrDefault(id.gameType()).displayNameKey(), status,

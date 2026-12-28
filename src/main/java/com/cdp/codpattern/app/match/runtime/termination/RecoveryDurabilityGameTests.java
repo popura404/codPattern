@@ -11,6 +11,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -87,6 +90,132 @@ public final class RecoveryDurabilityGameTests {
         }
     }
 
+    @GameTest(template = "empty", batch = "recovery_durability")
+    public static void inspectionIsReadOnlyAndRedactsFailureDetails(GameTestHelper helper) throws Exception {
+        var directory = Files.createTempDirectory("cdp-recovery-summary-");
+        var file = directory.resolve("ledger.json");
+        var member = MapDeletionGameTests.player(helper);
+        var store = new RoomRecoveryStore(file);
+        var data = new RoomRecoveryStore.Data();
+        var state = new ForceEndCoordinator.State();
+        state.startCleanup("admin", "ADMIN_FORCE_END");
+        state.failures.put("tick.private-message", "private details");
+        var player = PlayerRecoveryRecord.capture(member, "frontline|private-room", state.generation);
+        player.armed = player.recoveryPending = true;
+        player.failures.put("custom:private-key", member.getStringUUID());
+        data.players.put(player.player, player);
+        data.rooms.put(player.room, state);
+        try {
+            store.write(data);
+            var service = new RoomTerminationService(member.server, store);
+            Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(1234567890000L));
+            var originalTime = Files.getLastModifiedTime(file);
+            var original = Files.readString(file);
+            var report = service.diagnostics();
+            helper.assertTrue(!report.loadFailed() && report.pendingRooms() == 1 && report.onlinePending() == 0
+                    && report.offlinePending() == 1 && report.failedRooms() == 1 && report.failedPlayers() == 1
+                    && report.pendingEntities() == 0 && report.pendingTransfers() == 0
+                    && report.failureStages().equals(java.util.Map.of("room.tick", 1, "player.custom", 1))
+                    && !report.toString().contains("private") && !report.toString().contains(member.getStringUUID()),
+                    "summary must expose only aggregate counts and fixed keys");
+            MapDeletionGameTests.online(member, true);
+            var online = service.diagnostics();
+            helper.assertTrue(online.onlinePending() == 1 && online.offlinePending() == 0
+                    && service.playerPending(player.player) && originalTime.equals(Files.getLastModifiedTime(file))
+                    && original.equals(Files.readString(file)), "inspection must not checkpoint or run recovery");
+            helper.succeed();
+        } finally {
+            MapDeletionGameTests.online(member, false);
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(directory);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "recovery_durability")
+    public static void retryOnlyCheckpointsVerifiedBatches(GameTestHelper helper) {
+        var player = MapDeletionGameTests.player(helper);
+        var record = PlayerRecoveryRecord.capture(player, "frontline|verified-batches", java.util.UUID.randomUUID());
+        record.clearInventory = true;
+        record.persistentTags.add("recovery-test");
+        player.getPersistentData().putInt("recovery-test", 1);
+        player.getInventory().setItem(0, new ItemStack(Items.STICK));
+        int[] saves = {0}, commits = {0};
+        java.util.function.Consumer<PlayerEvent.SaveToFile> observer = event -> {
+            if (event.getEntity() == player) saves[0]++;
+        };
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, PlayerEvent.SaveToFile.class, observer);
+        try {
+            var executor = new PlayerRecoveryExecutor(player.server, () -> {
+                int checkpoint = ++commits[0];
+                helper.assertTrue(saves[0] == Math.min(checkpoint, 2), "durable player writes must precede checkpoints");
+                if (checkpoint == 1) {
+                    helper.assertTrue(record.inventoryCleared(player) && record.completed.contains("inventory")
+                            && !record.completed.contains("teleport"), "verify inventory before teleport callbacks");
+                } else if (checkpoint == 2) {
+                    throw new java.io.IOException("interrupted final batch ledger write");
+                }
+            });
+            executor.recover(record, player);
+            helper.assertTrue(!record.recovered && !record.inventoryCleared(player)
+                    && record.failures.keySet().equals(java.util.Set.of("teleport", "client", "tag:recovery-test"))
+                    && record.completed.containsAll(record.failures.keySet()) && !player.getPersistentData().contains("recovery-test")
+                    && saves[0] == 2 && commits[0] == 2, "second checkpoint must remain pending after its NBT write");
+            player.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
+            player.getPersistentData().putInt("recovery-test", 2);
+            player.setPos(player.getX() + 2, player.getY(), player.getZ());
+            var beforeRetry = player.position();
+            executor.recover(record, player);
+            helper.assertTrue(record.recovered && record.failures.isEmpty() && saves[0] == 2 && commits[0] == 3
+                    && beforeRetry.equals(player.position()) && player.getInventory().getItem(0).is(Items.DIAMOND)
+                    && player.getPersistentData().getInt("recovery-test") == 2,
+                    "retry replayed verified actions or the player save event");
+            helper.succeed();
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(observer);
+        }
+    }
+
+    // Lazy, scoped to the GameTest JVM. No listener holds a reference to a player or world.
+    private static final class ActionProbe {
+        static final String KEY = "fixture:recovery-" + java.util.UUID.randomUUID();
+        static {
+            PlayerRecoveryExecutor.register(KEY, (player, ignored) -> {
+                var data = player.getPersistentData();
+                data.putInt(KEY, data.getInt(KEY) + 1);
+            });
+        }
+    }
+
+    @GameTest(template = "empty", batch = "recovery_durability")
+    public static void failedFirstCheckpointBlocksTeleportAndExternalActions(GameTestHelper helper) {
+        var player = MapDeletionGameTests.player(helper);
+        var destination = player.position();
+        var record = PlayerRecoveryRecord.capture(player, "frontline|checkpoint-failure", java.util.UUID.randomUUID());
+        record.clearInventory = true;
+        record.customActions.put(ActionProbe.KEY, "");
+        player.setPos(player.getX() + 3, player.getY(), player.getZ());
+        var departure = player.position();
+        player.getInventory().setItem(0, new ItemStack(Items.STICK));
+        int[] checkpoints = {0};
+        var executor = new PlayerRecoveryExecutor(player.server, () -> {
+            if (++checkpoints[0] == 1) throw new java.io.IOException("fixture ledger unavailable");
+        });
+        executor.recover(record, player);
+        helper.assertTrue(!record.recovered && record.completed.contains("inventory")
+                && record.failures.containsKey("inventory") && record.inventoryCleared(player)
+                && !record.completed.contains("teleport") && departure.equals(player.position())
+                && player.getPersistentData().getInt(ActionProbe.KEY) == 0 && checkpoints[0] == 1,
+                "ledger failure allowed teleport or an external action");
+        player.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
+        executor.recover(record, player);
+        executor.recover(record, player);
+        helper.assertTrue(record.recovered && record.failures.isEmpty() && !record.inventoryCleared(player)
+                && player.position().distanceToSqr(destination) < .01 && player.getInventory().getItem(0).is(Items.DIAMOND)
+                && player.getPersistentData().getInt(ActionProbe.KEY) == 1 && checkpoints[0] == 4,
+                "retry must checkpoint the receipt and complete each later batch exactly once");
+        helper.succeed();
+    }
+
     private static final class InterruptedAfterPlayerWrite extends Error {}
 
     @GameTest(template = "empty", batch = "recovery_durability")
@@ -94,6 +223,10 @@ public final class RecoveryDurabilityGameTests {
         var player = MapDeletionGameTests.player(helper);
         var record = PlayerRecoveryRecord.capture(player, "frontline|blocked", java.util.UUID.randomUUID());
         record.clearInventory = true;
+        record.customActions.put(ActionProbe.KEY, "");
+        var destination = player.position();
+        player.setPos(player.getX() + 3, player.getY(), player.getZ());
+        var departure = player.position();
         var root = player.server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
         Files.createDirectories(root);
         // This unique synthetic player has no prior file in the disposable GameTest world.
@@ -103,6 +236,8 @@ public final class RecoveryDurabilityGameTests {
         try {
             player.getInventory().setItem(0, new ItemStack(Items.STICK));
             executor.recover(record, player);
+            helper.assertTrue(departure.equals(player.position()) && player.getPersistentData().getInt(ActionProbe.KEY) == 0
+                    && record.inventoryCleared(player), "player write failure allowed teleport or external effects");
             helper.assertTrue(!record.recovered && record.completed.isEmpty() && saves[0] == 0
                     && record.failures.containsKey("inventory"), "failed player writes cannot commit progress");
         } finally {
@@ -111,6 +246,8 @@ public final class RecoveryDurabilityGameTests {
         }
         player.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
         executor.recover(record, player);
+        helper.assertTrue(player.position().distanceToSqr(destination) < .01 && player.getPersistentData().getInt(ActionProbe.KEY) == 1
+                && !record.inventoryCleared(player), "successful retry must finish teleport and external actions");
         helper.assertTrue(record.recovered && saves[0] > 0 && record.failures.isEmpty()
                 && player.getInventory().getItem(0).is(Items.DIAMOND), "save retry repeated inventory clear");
         helper.succeed();

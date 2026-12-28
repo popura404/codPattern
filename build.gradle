@@ -72,6 +72,7 @@ minecraft {
         }
 
         gameTestServer {
+            property 'codpattern.qa.catalog', providers.gradleProperty('measureCatalog').getOrElse('false')
             workingDirectory gameTestDirectory
             property 'forge.enabledGameTestNamespaces', findProperty('gameTestNamespaces') ?: (withTeamFixture ? 'team_fixture' : mod_id)
             environment 'MOD_CLASSES', "${mod_id}%%${gameTestModRoot.get().asFile.absolutePath}"

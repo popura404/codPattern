@@ -7,15 +7,14 @@ import com.cdp.codpattern.app.match.management.MapMutationService;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.termination.ForceEndCoordinator;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
+import com.cdp.codpattern.fpsmatch.room.CodTdmRoomManager;
 import com.mojang.logging.LogUtils;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 import org.slf4j.Logger;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -27,6 +26,8 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
                                     String newName, UUID generation, MapAdminData.EndPoint endPoint) {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<UUID, Window> REQUEST_WINDOWS = new HashMap<>();
+    private static final Map<net.minecraft.server.MinecraftServer, MapCatalogSnapshots> CATALOGS =
+            new java.util.WeakHashMap<>();
     private static final int REQUESTS_PER_SECOND = 40;
     private record RequestKey(UUID player, UUID session, long id) { }
     private record Cached(MapAdminRequestPacket request, MapAdminResponsePacket response, long created) { }
@@ -138,6 +139,8 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
         // session is the client's correlation ID, never an authorization token.
         if (!player.hasPermissions(2) || !DeploymentSessionService.permits(player, operation)
                 || room != null && !DeploymentSessionService.visible(player, room.gameType())) {
+            var catalog = CATALOGS.get(player.server);
+            if (catalog != null) catalog.invalidate(player.getUUID());
             response = MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.DENIED, "permission");
         } else if (!withinRateLimit(player.getUUID())) {
             response = MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.RATE_LIMIT, "rate_limit");
@@ -248,22 +251,13 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
 
     private MapAdminResponsePacket listPage(ServerPlayer player) {
         if (offset < 0) return MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.ERROR, "invalid_page");
+        UUID grant = DeploymentSessionService.authorizedSession(player);
         java.util.function.Predicate<String> visible = mode -> DeploymentSessionService.visible(player, mode);
-        var modeOptions = MapManagementService.modes(player.server, visible);
-        if (modeOptions.size() > MapAdminResponsePacket.MAX_MODES) {
-            return MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.ERROR, "too_many_modes");
-        }
-        var listed = MapManagementService.listWithErrors(player.server, visible);
-        List<MapManagementService.MapSummary> all = listed.maps();
-        int fingerprint = Objects.hash(modeOptions, all, listed.errors());
-        if (offset > all.size() || (offset > 0 && expectedFingerprint != fingerprint)) {
-            return MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.STALE, "list_changed");
-        }
-        int end = Math.min(all.size(), offset + MapAdminResponsePacket.PAGE_SIZE);
-        List<MapAdminData.MapRow> page = new ArrayList<>(end - offset);
-        for (int i = offset; i < end; i++) page.add(MapAdminData.MapRow.from(all.get(i)));
-        return MapAdminResponsePacket.list(this, modeOptions.stream().map(MapAdminData.ModeRow::from).toList(),
-                page, all.size(), fingerprint, listed.errors().size());
+        var modes = MapManagementService.modes(player.server, visible);
+        return CATALOGS.computeIfAbsent(player.server, ignored -> new MapCatalogSnapshots())
+                .page(this, player.getUUID(), grant, CodTdmRoomManager.getInstance()::catalogVersion,
+                        modes, visible, allowed -> MapManagementService.listWithErrors(player.server, allowed),
+                        System.nanoTime());
     }
 
     private MapAdminResponsePacket mutation(MapMutationService.Result result) {

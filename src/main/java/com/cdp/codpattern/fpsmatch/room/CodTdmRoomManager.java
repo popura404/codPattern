@@ -41,6 +41,7 @@ public class CodTdmRoomManager {
     private boolean hasUntrackedPorts;
     private long lastCheckAt;
     private long lastPushAt;
+    private long catalogVersion;
     private long snapshotVersion;
     private long broadcastVersion;
 
@@ -59,6 +60,14 @@ public class CodTdmRoomManager {
         }
         return instance;
     }
+
+    /** Scores, votes and countdowns refresh lobby summaries without interrupting catalog pagination. */
+    public void markCatalogDirty() {
+        catalogVersion++;
+        markRoomListDirty();
+    }
+
+    public long catalogVersion() { return catalogVersion; }
 
     public void markRoomListDirty() {
         roomListDirty = true;

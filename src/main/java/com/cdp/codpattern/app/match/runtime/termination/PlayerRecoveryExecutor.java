@@ -33,13 +33,14 @@ public final class PlayerRecoveryExecutor {
     }
     public void recover(PlayerRecoveryRecord record, ServerPlayer player) {
         if (record.recovered) return;
-        step(record, player, "mode", () -> {
+        var batch = new RecoveryBatch(record, player);
+        batch.step("mode", () -> {
             if (!player.isAlive()) throw new IllegalStateException("Player must respawn before recovery");
             GameType mode = GameType.byName(record.restoreGameMode, GameType.ADVENTURE);
             player.setGameMode(mode);
             if (player.gameMode.getGameModeForPlayer() != mode) throw new IllegalStateException("Game mode not restored");
         });
-        step(record, player, "control", () -> {
+        batch.step("control", () -> {
             WarmupMovementLockService.unlock(player);
             player.setCamera(player);
             player.noPhysics = record.noPhysics;
@@ -51,7 +52,7 @@ public final class PlayerRecoveryExecutor {
                     || player.isNoGravity() != record.noGravity || player.isInvulnerable() != record.invulnerable)
                 throw new IllegalStateException("Player control restoration not confirmed");
         });
-        for (var attribute : record.attributes.entrySet()) step(record, player, "attribute:" + attribute.getKey(), () -> {
+        for (var attribute : record.attributes.entrySet()) batch.step("attribute:" + attribute.getKey(), () -> {
             var type = BuiltInRegistries.ATTRIBUTE.getOptional(new ResourceLocation(attribute.getValue().attribute())).orElseThrow();
             var instance = player.getAttribute(type);
             if (instance != null) {
@@ -66,13 +67,13 @@ public final class PlayerRecoveryExecutor {
                 if (instance.getModifier(modifier) != null) throw new IllegalStateException("Attribute modifier remains");
             }
         });
-        step(record, player, "respawn", () -> {
+        batch.step("respawn", () -> {
             var target = record.respawnTarget;
             player.setRespawnPosition(target == null ? Level.OVERWORLD : dimension(target.dimension()),
                     target == null ? null : BlockPos.containing(target.x(), target.y(), target.z()),
                     target == null ? 0 : target.yaw(), record.respawnForced, false);
         });
-        step(record, player, "inventory", () -> {
+        batch.step("inventory", () -> {
             // A restart may load player NBT newer than the room checkpoint. Preserve items
             // obtained since the verified clear, still save and verify before confirming it.
             if (record.clearInventory) {
@@ -85,13 +86,15 @@ public final class PlayerRecoveryExecutor {
                 ThrowableInventoryService.sync(player);
             }
         });
-        if (record.offlineDeparture) step(record, player, "vitals", () -> {
+        // Persist the inventory receipt before teleporting or entering dimension callbacks.
+        if (!batch.flush()) return;
+        if (record.offlineDeparture) batch.step("vitals", () -> {
             if (!player.isAlive()) throw new IllegalStateException("Player must respawn before restoring health");
             player.setHealth(player.getMaxHealth());
             player.getFoodData().setFoodLevel(20);
             player.removeAllEffects();
         });
-        step(record, player, "teleport", () -> {
+        batch.step("teleport", () -> {
             if (!player.isAlive()) throw new IllegalStateException("Player must respawn before teleport");
             boolean teleported = (!record.leavingForTransfer && teleport(player, record.endTarget))
                     || teleport(player, record.returnTarget);
@@ -109,35 +112,75 @@ public final class PlayerRecoveryExecutor {
             }
             if (!teleported) throw new IllegalStateException("No verified end, return or spawn destination");
         });
-        step(record, player, "client", () -> {
+        batch.step("client", () -> {
             ModNetworkChannel.sendToPlayer(new CountdownPacket(0, false), player);
             ModNetworkChannel.sendToPlayer(new DeathCamPacket(null, "", 0, 0), player);
         });
-        for (String tag : record.persistentTags) step(record, player, "tag:" + tag, () -> player.getPersistentData().remove(tag));
-        for (var action : record.customActions.entrySet()) step(record, player, "custom:" + action.getKey(), () -> {
-            var executor = CUSTOM.get(action.getKey());
-            if (executor == null) throw new IllegalStateException("Recovery executor unavailable: " + action.getKey());
-            executor.accept(player, action.getValue());
-        });
+        for (String tag : record.persistentTags) batch.step("tag:" + tag, () -> player.getPersistentData().remove(tag));
+        if (!batch.flush()) return;
+        // External actions may be non-repeatable. Keep an individual checkpoint for each.
+        for (var action : record.customActions.entrySet()) {
+            batch.step("custom:" + action.getKey(), () -> {
+                var executor = CUSTOM.get(action.getKey());
+                if (executor == null) throw new IllegalStateException("Recovery executor unavailable: " + action.getKey());
+                executor.accept(player, action.getValue());
+            });
+            if (!batch.flush()) return;
+        }
         record.recovered = record.failures.isEmpty();
     }
-    private void step(PlayerRecoveryRecord record, ServerPlayer player, String key, ForceEndCoordinator.SharedCleanup action) {
-        if (record.completed.contains(key) && !record.failures.containsKey(key)) return;
-        try {
-            if (!record.completed.contains(key)) {
-                action.run();
-                // Persist player state before acknowledging durable progress in the room ledger.
-                PlayerRecoveryPersistence.save(player);
-                record.completed.add(key);
+
+    /**
+     * Coalesce adjacent built-ins for one player only. Each key keeps its own ledger status and
+     * its own retry. Never claim a failed action or publish progress before verifying player NBT.
+     */
+    private final class RecoveryBatch {
+        private final PlayerRecoveryRecord record;
+        private final ServerPlayer player;
+        private final List<String> pending = new ArrayList<>();
+        private boolean changed;
+
+        RecoveryBatch(PlayerRecoveryRecord record, ServerPlayer player) {
+            this.record = record;
+            this.player = player;
+        }
+
+        void step(String key, ForceEndCoordinator.SharedCleanup action) {
+            if (record.completed.contains(key)) {
+                // A prior NBT write succeeded but its ledger checkpoint failed.
+                if (record.failures.containsKey(key)) pending.add(key);
+                return;
             }
-            // If only the ledger write failed, retry the checkpoint, never the verified player mutation.
-            record.failures.remove(key);
-            checkpoint.save();
-            if (key.equals("inventory")) record.releaseInventoryReceipt(player);
-        } catch (Exception | LinkageError failure) {
-            record.failures.put(key, failure.toString());
+            try {
+                action.run();
+                pending.add(key);
+                changed = true;
+            } catch (Exception | LinkageError failure) {
+                record.failures.put(key, failure.toString());
+            }
+        }
+
+        boolean flush() {
+            if (pending.isEmpty()) return true;
+            try {
+                if (changed) PlayerRecoveryPersistence.save(player);
+                record.completed.addAll(pending);
+                pending.forEach(record.failures::remove);
+                checkpoint.save();
+                if (pending.contains("inventory")) record.releaseInventoryReceipt(player);
+                return true;
+            } catch (Exception | LinkageError failure) {
+                // Once NBT is durable, retain completed keys so a retry only checkpoints.
+                for (String key : pending) record.failures.put(key, failure.toString());
+                // Do not cross a dimension or run external actions past a failed persistence barrier.
+                return false;
+            } finally {
+                pending.clear();
+                changed = false;
+            }
         }
     }
+
     public static ResourceKey<Level> dimension(String id) {
         return ResourceKey.create(Registries.DIMENSION, new ResourceLocation(id));
     }

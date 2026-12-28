@@ -44,7 +44,13 @@ import static com.cdp.codpattern.app.match.gametest.MapDeletionGameTests.online;
 @GameTestHolder(TeamTestAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class RecoveryPerformanceGameTests {
-    private enum Scenario { SINGLE, MULTI, TRANSFER, FORCE, LOGIN }
+    private enum Scenario {
+        SINGLE(1), MULTI(8), TRANSFER(8), FORCE_1(1), FORCE(8), FORCE_16(16), FORCE_32(32), LOGIN(8);
+
+        final int players;
+
+        Scenario(int players) { this.players = players; }
+    }
     private static final int ROUNDS = 3;
     private static final String SOURCE = "qa-recovery-source";
     private final GameTestHelper helper;
@@ -109,7 +115,7 @@ public final class RecoveryPerformanceGameTests {
                 measuring = true;
                 switch (scenario) {
                     case SINGLE, MULTI -> source.victory();
-                    case FORCE -> {
+                    case FORCE_1, FORCE, FORCE_16, FORCE_32 -> {
                         var id = RoomTerminationService.id(source);
                         var result = service.forceEnd(server.createCommandSourceStack(), id, service.generation(id));
                         helper.assertTrue(result.outcome() == ForceEndCoordinator.Outcome.COMPLETED, "force end " + result);
@@ -159,7 +165,13 @@ public final class RecoveryPerformanceGameTests {
             }
         };
         core.registerMap(source.getGameType(), source);
-        for (int i = 0; i < (scenario == Scenario.SINGLE ? 1 : 8); i++) {
+        // Scale only the synthetic map's roster. All joins, kits and termination still use the real mode.
+        if (scenario.players > 8) {
+            var teams = source.getMapTeams().getTeams();
+            int capacity = (scenario.players + teams.size() - 1) / teams.size();
+            for (var team : teams) team.restoreSettings(Math.max(team.getPlayerLimit(), capacity), team.getSpawnProfile());
+        }
+        for (int i = 0; i < scenario.players; i++) {
             var player = MapDeletionGameTests.player(helper);
             players.add(player);
             online(player, true);

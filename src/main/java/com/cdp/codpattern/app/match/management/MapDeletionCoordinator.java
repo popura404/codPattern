@@ -175,7 +175,7 @@ public final class MapDeletionCoordinator {
         try { op.identity = identity(room); records.persist(op); }
         catch (IOException failure) { throw new IllegalStateException("Cannot save deletion intent", failure); }
         records.add(op); // gate follows durable intent, before any mode callback
-        CodTdmRoomManager.getInstance().markRoomListDirty();
+        CodTdmRoomManager.getInstance().markCatalogDirty();
         advance(op);
         return view(op);
     }
@@ -310,7 +310,7 @@ public final class MapDeletionCoordinator {
             MapManagementService.invalidateRevision(op.instance);
             MapManagementService.invalidateRevision(resolve(op.room()));
             op.instance = null;
-            CodTdmRoomManager.getInstance().markRoomListDirty();
+            CodTdmRoomManager.getInstance().markCatalogDirty();
         }
         if (stage == Stage.DELETED || stage == Stage.FAILED || stage == Stage.RECONFIRM_REQUIRED
                 || stage == Stage.DELETING && !reason.isEmpty()) {

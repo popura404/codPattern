@@ -1,5 +1,6 @@
 // Run each entry in its own JVM. In particular, mode registration freezes global registries.
 def compatibilityChecks = [
+        runMapCatalogSnapshots          : 'com.cdp.codpattern.network.map.MapCatalogSnapshotTest',
         runMapDeletionCapacity          : 'com.cdp.codpattern.app.match.management.MapDeletionCapacityTest',
         runDeploymentPayload            : 'com.cdp.codpattern.network.map.DeploymentPayloadTest',
         runDeploymentFrames             : 'com.cdp.codpattern.adapter.forge.network.DeploymentFrameTest',
