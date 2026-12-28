@@ -22,15 +22,16 @@ if (providers.gradleProperty('withDeploymentFixture').getOrElse('false').toBoole
         }
         doFirst {
             // ForgeGradle sets the JavaExec working directory inside its own action.
-            def property = run.name == 'runGameTestServer' ? 'gameTestRunDir' : 'deploymentRunDir'
-            def root = project.file(project.findProperty(property) ?: 'run').canonicalFile
-            def allowed = project.layout.buildDirectory.dir('deployment-qa').get().asFile.canonicalFile
-            if (!root.toPath().startsWith(allowed.toPath()) || root == allowed)
-                throw new GradleException("Set an isolated run directory under build/deployment-qa, got ${root}")
+            def root = run.name == 'runGameTestServer' ? project.cdpGameTestConfig.directory :
+                    project.file(project.findProperty('deploymentRunDir') ?: 'run')
+            project.checkFixtureIsolation(root.toPath(), project.layout.buildDirectory.get().asFile.toPath(),
+                    ['deployment_fixture'])
             project.copy { from fixtureJar; into new File(root,'mods') }
         }
     }
 }
+apply from: 'gradle/fixture-isolation.gradle'
+apply from: 'gradle/deployment-safety-tests.gradle'
 tasks.register('verifyDeploymentFixtureIsolation') {
     group = 'verification'
     dependsOn 'verifyMainOnlyDistribution'

@@ -1,0 +1,59 @@
+import java.nio.file.Files
+import java.nio.file.Path
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS
+
+// A renamed or stale test mod can silently change the roster even if its own
+// GameTest namespace is disabled. Check both the requested task and the actual mods.
+def fixtureNames = [
+        team_fixture: 'team-test-addon.jar',
+        direction_test: 'direction-test-addon.jar',
+        deployment_fixture: 'deployment-fixture-dev.jar'
+]
+def checks = cdpDeployment
+def config = cdpGameTestConfig
+ext.checkFixtureIsolation = { Path directory, Path build, List<String> enabled ->
+    if (enabled.size() > 1) throw new GradleException("Run fixtures separately: ${enabled}")
+    String selected = enabled ? enabled.first() : null
+    Path root = checks.checked(directory)
+    if (selected) {
+        Path allowed = checks.checked(selected == 'deployment_fixture' ? build.resolve('deployment-qa') : build)
+        if (root == allowed || !root.startsWith(allowed)) {
+            throw new GradleException("Use an isolated directory below ${allowed} for ${selected}: ${root}")
+        }
+    }
+    Path mods = checks.checked(root.resolve('mods'))
+    checks.checked(root.resolve('gameteststructures'))
+    if (Files.exists(mods, NOFOLLOW_LINKS)) {
+        for (Path path : checks.jars(mods)) {
+            def ids = checks.declaredMods(path)
+            def name = path.fileName.toString()
+            boolean reserved = fixtureNames.values().any { it.equalsIgnoreCase(name) }
+            if (!reserved && !ids.any { fixtureNames.containsKey(it) }) continue
+            if (!selected || ids != [selected] || name != fixtureNames[selected]) {
+                throw new GradleException("Unexpected fixture or occupied fixture path: ${path}. Choose a fresh run directory.")
+            }
+        }
+    }
+}
+
+// Validate before template copies and before Gradle opens a fixture JAR output.
+// A fresh path is optional for restarting the same suite with its saved test world.
+def checkGame = tasks.register('verifyGameTestIsolation') {
+    group = 'verification'
+    doLast {
+        project.checkFixtureIsolation(config.directory.toPath(), project.layout.buildDirectory.get().asFile.toPath(),
+                config.fixtures)
+    }
+}
+tasks.matching { it.name in ['syncGameTestStructures', 'teamTestAddon', 'damageDirectionTestAddon',
+                             'runGameTestServer'] }.configureEach {
+    dependsOn checkGame
+}
+
+tasks.matching { it.name in ['runClient','runServer'] }.configureEach {
+    doFirst {
+        File directory = project.file(project.findProperty('deploymentRunDir') ?: 'run')
+        project.checkFixtureIsolation(directory.toPath(), project.layout.buildDirectory.get().asFile.toPath(),
+                config.fixtures.findAll { it == 'deployment_fixture' })
+    }
+}

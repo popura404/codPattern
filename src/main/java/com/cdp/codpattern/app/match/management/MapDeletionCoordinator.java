@@ -28,8 +28,11 @@ import java.util.*;
  */
 public final class MapDeletionCoordinator {
     private static final Map<MinecraftServer, MapDeletionCoordinator> INSTANCES = new IdentityHashMap<>();
-    private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final int MAX_RECORDS = 128;
+    static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
+    public record Capacity(int active, int activeLimit, int retained, int historyLimit, boolean corrupt) {}
+    public static final class CapacityExceeded extends IllegalStateException {
+        CapacityExceeded(String reason) { super(reason); }
+    }
     public static final class Stale extends IllegalArgumentException {
         public Stale(String message) { super(message); }
     }
@@ -38,7 +41,7 @@ public final class MapDeletionCoordinator {
     public static final class Operation {
         public int version = 1;
         public UUID id, generation, actor, session;
-        public long request, created;
+        public long request, created, completedAt;
         public String mode, name, revision, definition, identity, reason = "";
         public Stage stage;
         public Map<UUID, String> failures = new LinkedHashMap<>();
@@ -54,7 +57,7 @@ public final class MapDeletionCoordinator {
     private final MinecraftServer server;
     private final ServerMapStorage storage;
     private final Path directory;
-    private final Map<UUID, Operation> operations = new LinkedHashMap<>();
+    private final MapDeletionRecords records;
     private boolean corrupt;
     private UUID finalization;
     private int ticks, cursor;
@@ -63,7 +66,17 @@ public final class MapDeletionCoordinator {
         this.server = server;
         storage = ServerMapStorage.get(server);
         directory = storage.paths().metadata().resolve("deletions");
-        load();
+        records = new MapDeletionRecords(directory);
+        try { records.load(); }
+        catch (Exception failure) {
+            corrupt = true;
+            LogUtils.getLogger().error("Cannot load deletion intents; admission disabled", failure);
+        }
+    }
+    /** Read the in-memory counters only. Never open storage or expire receipts from diagnostics. */
+    public static Optional<Capacity> capacity(MinecraftServer server) {
+        var coordinator = INSTANCES.get(server);
+        return coordinator == null ? Optional.empty() : Optional.of(coordinator.records.capacity(coordinator.corrupt));
     }
     public static MapDeletionCoordinator get(MinecraftServer server) {
         return INSTANCES.computeIfAbsent(server, MapDeletionCoordinator::new);
@@ -75,11 +88,11 @@ public final class MapDeletionCoordinator {
         if (source.getServer() != server || !source.hasPermission(2)) throw new SecurityException("Administrator required");
     }
     private Operation active(RoomId room) {
-        return operations.values().stream().filter(op -> !op.terminal() && op.room().encode().equalsIgnoreCase(room.encode()))
+        return records.active().stream().filter(op -> op.room().encode().equalsIgnoreCase(room.encode()))
                 .findFirst().orElse(null);
     }
     java.util.List<RoomId> pendingRooms() {
-        return operations.values().stream().filter(op -> !op.terminal()).map(Operation::room).toList();
+        return records.active().stream().map(Operation::room).toList();
     }
     java.util.Optional<MapManagementService.MapDetail> unavailableDetail(RoomId room) {
         Operation op = active(room);
@@ -95,7 +108,7 @@ public final class MapDeletionCoordinator {
         return corrupt || op != null && !op.id.equals(finalization);
     }
     boolean finalizing(RoomId room, UUID id) {
-        Operation op = operations.get(id);
+        Operation op = records.get(id);
         return id != null && id.equals(finalization) && op != null && op.room().equals(room) && op.stage == Stage.DELETING;
     }
     public boolean canSubmit(RoomId room, BaseMap map) {
@@ -129,7 +142,7 @@ public final class MapDeletionCoordinator {
 
     public View find(CommandSourceStack source, RoomId room, UUID id) {
         authorize(source);
-        Operation op = id == null ? active(room) : operations.get(id);
+        Operation op = id == null ? active(room) : records.get(id);
         if (op == null || !op.room().equals(room)) return null;
         return view(op);
     }
@@ -138,13 +151,8 @@ public final class MapDeletionCoordinator {
         Objects.requireNonNull(room, "room"); Objects.requireNonNull(revision, "revision");
         Objects.requireNonNull(generation, "generation"); Objects.requireNonNull(session, "session");
         UUID player = actor.getEntity() == null ? null : actor.getEntity().getUUID();
-        for (Operation previous : operations.values()) {
-            if (Objects.equals(player, previous.actor) && Objects.equals(session, previous.session) && request == previous.request) {
-                if (!previous.room().equals(room) || !previous.revision.equals(revision)
-                        || !previous.generation.equals(generation)) throw new Stale("Changed deletion request");
-                return view(previous);
-            }
-        }
+        Operation previous = records.replay(player, session, request, room, revision, generation);
+        if (previous != null) return view(previous);
         Operation existing = active(room);
         if (existing != null) return view(existing);
         if (corrupt) throw new IllegalStateException("Deletion records require repair");
@@ -158,23 +166,22 @@ public final class MapDeletionCoordinator {
         if (!"idle".equals(detail.summary().status()) && !(map instanceof ModeRoomEvictionPort))
             throw new IllegalStateException("Mode has no eviction adapter");
         if (map instanceof ModeRoomEvictionPort eviction) Set.copyOf(eviction.deletionMembers());
-        prune();
-        if (operations.size() >= MAX_RECORDS) throw new IllegalStateException("Too many deletion records");
+        records.checkCapacity(System.currentTimeMillis());
         Operation op = new Operation();
         op.id = UUID.randomUUID(); op.generation = generation; op.actor = player; op.session = session; op.request = request;
         op.created = System.currentTimeMillis(); op.mode = room.gameType(); op.name = room.mapName();
         op.revision = revision; op.definition = MapManagementService.definitionRevision(server, room, map);
         op.instance = map; op.stage = Stage.PREPARING;
-        try { op.identity = identity(room); persist(op); }
+        try { op.identity = identity(room); records.persist(op); }
         catch (IOException failure) { throw new IllegalStateException("Cannot save deletion intent", failure); }
-        operations.put(op.id, op); // gate follows durable intent, before any mode callback
+        records.add(op); // gate follows durable intent, before any mode callback
         CodTdmRoomManager.getInstance().markRoomListDirty();
         advance(op);
         return view(op);
     }
     public View control(CommandSourceStack source, RoomId room, UUID id, boolean cancel, String revision) {
         authorize(source);
-        Operation op = operations.get(id);
+        Operation op = records.get(id);
         if (op == null || !op.room().equals(room)) throw new IllegalArgumentException("Unknown deletion");
         if (op.terminal()) return view(op);
         if (op.stage == Stage.DELETING) return view(op); // file journal owns an uncertain commit
@@ -199,7 +206,7 @@ public final class MapDeletionCoordinator {
     public void tick() {
         thread();
         if (++ticks % 20 != 0 || !FPSMCore.initialized() || corrupt) return;
-        var work = operations.values().stream().filter(op -> !op.terminal()).toList();
+        var work = List.copyOf(records.active());
         for (int count = 0; count < Math.min(4, work.size()); count++) {
             Operation op = work.get(Math.floorMod(cursor++, work.size()));
             if (op.stage != Stage.FAILED && op.stage != Stage.RECONFIRM_REQUIRED && op.stage != Stage.DELETING && ticks >= op.retryAt) {
@@ -224,7 +231,7 @@ public final class MapDeletionCoordinator {
                 switch (result.outcome()) {
                     case STALE -> { change(op, Stage.RECONFIRM_REQUIRED, "stale_generation"); return; }
                     case SETTLEMENT_FAILED -> { fail(op, "settlement_failed"); return; }
-                    case PENDING, IN_PROGRESS -> { op.reason = "ending"; persist(op); return; }
+                    case PENDING, IN_PROGRESS -> { op.reason = "ending"; records.persist(op); return; }
                     default -> change(op, Stage.EVICTING, "");
                 }
             }
@@ -292,9 +299,14 @@ public final class MapDeletionCoordinator {
     private void change(Operation op, Stage stage, String reason) {
         Stage old = op.stage; String previous = op.reason;
         op.stage = stage; op.reason = reason;
-        try { persist(op); }
-        catch (IOException failure) { op.stage = old; op.reason = previous; throw new IllegalStateException("Cannot save deletion stage", failure); }
+        if (op.terminal()) op.completedAt = System.currentTimeMillis();
+        try { records.persist(op); }
+        catch (IOException failure) {
+            op.stage = old; op.reason = previous; op.completedAt = 0;
+            throw new IllegalStateException("Cannot save deletion stage", failure);
+        }
         if (op.terminal()) {
+            records.complete(op);
             MapManagementService.invalidateRevision(op.instance);
             MapManagementService.invalidateRevision(resolve(op.room()));
             op.instance = null;
@@ -334,40 +346,9 @@ public final class MapDeletionCoordinator {
                 (int)Math.min(Integer.MAX_VALUE, progress.onlinePending()), (int)Math.min(Integer.MAX_VALUE, progress.offlinePending()),
                 (int)Math.min(Integer.MAX_VALUE, progress.pendingEntities()));
     }
-    private void persist(Operation op) throws IOException {
-        Path file = directory.resolve(op.id + ".json");
-        StorageFiles.write(file, JSON.toJson(op));
-        try (var channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE)) { channel.force(true); }
-    }
-    private void load() {
-        try {
-            StorageFiles.checkPath(directory);
-            if (!Files.isDirectory(directory)) return;
-            List<Path> files;
-            try (var stream = Files.list(directory)) { files = stream.filter(p -> p.toString().endsWith(".json")).limit(MAX_RECORDS + 1).toList(); }
-            if (files.size() > MAX_RECORDS) throw new IOException("Too many deletion records");
-            for (Path file : files) {
-                StorageFiles.checkPath(file);
-                if (Files.size(file) > 1024 * 1024) throw new IOException("Deletion record too large");
-                var encoded = com.google.gson.JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-                for (String field : List.of("version", "id", "generation", "session", "mode", "name", "revision", "definition", "identity", "stage", "created", "failures"))
-                    if (!encoded.has(field) || encoded.get(field).isJsonNull()) throw new IOException("Incomplete deletion record");
-                Operation op = JSON.fromJson(encoded, Operation.class);
-                if (op.version != 1 || op.stage == null || op.reason == null || op.failures.size() > 1024
-                        || !file.equals(directory.resolve(op.id + ".json"))) throw new IOException("Invalid deletion record");
-                op.room();
-                if (!op.terminal()) {
-                    if (op.stage != Stage.DELETING) op.stage = Stage.RECONFIRM_REQUIRED;
-                    op.reason = op.stage == Stage.DELETING ? "restart_required" : "server_restarted";
-                }
-                operations.put(op.id, op);
-            }
-        } catch (Exception failure) { corrupt = true; LogUtils.getLogger().error("Cannot load deletion intents; admission disabled", failure); }
-    }
     /** Called after archive journal recovery and map loading, never from a status query. */
     public void reconcile() {
-        for (Operation op : operations.values()) {
-            if (op.terminal()) continue;
+        for (Operation op : List.copyOf(records.active())) {
             try {
                 Path path = directory.resolve("receipts").resolve(op.id + ".json");
                 StorageFiles.checkPath(path);
@@ -405,16 +386,5 @@ public final class MapDeletionCoordinator {
         Path file = storage.paths().metadata().resolve("deletions/receipts").resolve(id + ".json");
         StorageFiles.write(file, JSON.toJson(new Receipt(id, op.mode, op.oldName, committed, op.archiveReceipt.target())));
         try (var channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE)) { channel.force(true); }
-    }
-    private void prune() {
-        Iterator<Operation> iterator = operations.values().iterator();
-        while (iterator.hasNext()) {
-            Operation op = iterator.next();
-            if (!op.terminal() || System.currentTimeMillis() - op.created < 7L * 24 * 3600 * 1000) continue;
-            try {
-                Files.deleteIfExists(directory.resolve("receipts").resolve(op.id + ".json"));
-                Files.deleteIfExists(directory.resolve(op.id + ".json")); iterator.remove();
-            } catch (IOException failure) { LogUtils.getLogger().warn("Cannot expire deletion {}", op.id, failure); }
-        }
     }
 }

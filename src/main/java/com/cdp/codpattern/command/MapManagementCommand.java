@@ -1,5 +1,6 @@
 package com.cdp.codpattern.command;
 
+import com.cdp.codpattern.app.match.management.MapDeletionCoordinator;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.ModeRoomBackedMap;
 import com.cdp.codpattern.app.match.ModeRoomHandle;
@@ -117,11 +118,17 @@ public final class MapManagementCommand {
         }
 
         var room = com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.id(map);
-        var service = com.cdp.codpattern.app.match.management.MapDeletionCoordinator.get(source.getServer());
-        var view = service.submit(source, room,
-                com.cdp.codpattern.app.match.management.MapManagementService.revision(source.getServer(), room),
-                com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(source.getServer()).generation(room),
-                UUID.randomUUID(), 0);
+        var service = MapDeletionCoordinator.get(source.getServer());
+        MapDeletionCoordinator.View view;
+        try {
+            view = service.submit(source, room,
+                    com.cdp.codpattern.app.match.management.MapManagementService.revision(source.getServer(), room),
+                    com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService.get(source.getServer()).generation(room),
+                    UUID.randomUUID(), 0);
+        } catch (MapDeletionCoordinator.CapacityExceeded failure) {
+            source.sendFailure(Component.translatable("screen.codpattern.map_admin." + failure.getMessage()));
+            return 0;
+        }
         source.sendSuccess(() -> Component.translatable("screen.codpattern.map_admin.deletion_notification", mapName,
                 view.id().toString(), Component.translatable("screen.codpattern.map_admin.deletion." + view.stage().name()),
                 Component.translatable("screen.codpattern.map_admin.deletion_reason." + (view.reason().isEmpty() ? "none" : view.reason()))), false);

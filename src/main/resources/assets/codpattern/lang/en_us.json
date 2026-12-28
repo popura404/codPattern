@@ -311,6 +311,8 @@
     "screen.codpattern.deploy.reference": "Check references to missing objects.",
     "screen.codpattern.deploy.unowned": "Ownership is unverified or the block changed. Inspect the site first.",
     "screen.codpattern.deploy.invalid_target": "Invalid target. Select again.",
+    "screen.codpattern.map_admin.deletion_active_limit": "Too many pending deletions. Resolve existing requests first.",
+    "screen.codpattern.map_admin.deletion_history_limit": "Deletion history is full. Retry when older receipts expire after seven days.",
     "screen.codpattern.deploy.expired": "Deployment session expired. Reopen the tool.",
     "screen.codpattern.deploy.error": "Could not read deployment data. Check the server log.",
     "screen.codpattern.deploy.too_large": "Map data exceeds the deployment limit",

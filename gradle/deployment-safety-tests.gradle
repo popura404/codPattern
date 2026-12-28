@@ -1,0 +1,162 @@
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+// Never consult modsDir or MODS_DIR in the regression suite.
+tasks.register('verifyDeploymentSafety') {
+    group = 'verification'
+    description = 'Exercise deployment and fixture guards on temporary test JARs.'
+    doLast {
+        def tools = project.cdpDeployment
+        Path base = tools.checked(project.layout.buildDirectory.dir('deployment-qa').get().asFile.toPath())
+        Path root = Files.createTempDirectory(Files.createDirectories(base), 'safety-')
+        def makeJar = { Path path, String toml ->
+            new ZipOutputStream(Files.newOutputStream(path)).withCloseable { zip ->
+                zip.putNextEntry(new ZipEntry('META-INF/mods.toml'))
+                zip.write(toml.getBytes('UTF-8'))
+                zip.closeEntry()
+            }
+            return path
+        }
+        def snapshot = { Path directory ->
+            Files.newDirectoryStream(directory).withCloseable { entries ->
+                entries.collectEntries { path -> [(path.fileName.toString()):tools.digest(path)] }
+            }
+        }
+        int refused = 0
+        def reject = { String reason, Closure operation ->
+            try {
+                operation.call()
+            } catch (GradleException e) {
+                assert e.message.contains(reason): e.message
+                refused++
+                return
+            }
+            throw new AssertionError("Expected rejection: ${reason}")
+        }
+
+        assert tools.wantsPreview('') && tools.wantsPreview('TRUE')
+        assert !tools.wantsPreview(null) && !tools.wantsPreview('false')
+        reject('previewDeployment') { tools.wantsPreview('treu') }
+        String main = '[[mods]]\nmodId="codpattern"\n'
+        String addon = '[[mods]]\nmodId="codpattern_snd"\n'
+        Path incoming = makeJar(root.resolve('codpattern-1.jar'), main + 'version="1"')
+        Path mods = Files.createDirectory(root.resolve('mods'))
+        def deploy = { tools.install(mods, incoming, false) }
+        def old = makeJar(mods.resolve('renamed.JAR'), main + 'version="0"')
+        makeJar(mods.resolve('codpattern-snd.jar'), addon + '[[dependencies.codpattern_snd]]\nmodId="codpattern"')
+        makeJar(mods.resolve('codpattern-hardpoint.jar'), '[[mods]]\nmodId="codpattern_hardpoint"')
+        makeJar(mods.resolve('cdp-Infected.jar'), '[[mods]]\nmodId="cdp_infected"')
+        makeJar(mods.resolve('renamed-addon.jar'), addon +
+                "description='''text\n[[mods]]\nmodId=\"codpattern\"\n'''")
+        Files.writeString(mods.resolve('codpattern-notes.txt'), 'preserve')
+        def zombies = makeJar(mods.resolve('codpattern-zombies-0.3.0b.jar'), '[[mods]]\nmodId="codpattern_zombies"')
+        def before = snapshot(mods)
+        def preview = tools.install(mods, incoming, true)
+        assert preview.old == old && preview.action == 'preview'
+        assert !Files.exists(root.resolve('.codpattern-backups')) && before == snapshot(mods)
+
+        // Fail during copying, after staging, after backup and after installation.
+        ['copy', 'staged', 'publish', 'verify'].each { step ->
+            reject('Deployment failed') {
+                tools.install(mods, incoming, false) { phase, file ->
+                    if (phase != step) return
+                    if (step == 'copy') Files.createDirectory(file)
+                    else if (step == 'staged') Files.writeString(file, 'corrupt')
+                    else throw new IOException("Failure at ${step}")
+                }
+            }
+            assert snapshot(mods) == before
+        }
+
+        def result = deploy()
+        assert result.action == 'installed'
+        assert !result.backup.startsWith(mods) && tools.digest(result.backup) == before.remove('renamed.JAR')
+        before[incoming.fileName.toString()] = tools.digest(incoming)
+        assert snapshot(mods) == before && deploy().action == 'unchanged'
+        Files.move(zombies, mods.resolve('codpattern-zombies-0.3.1b.jar'))
+        makeJar(result.target, main + 'version="0.99"')
+        before = snapshot(mods)
+        reject('Deployment failed') {
+            tools.install(mods, incoming, false) { phase, file ->
+                if (phase == 'verify') throw new IOException('Same-name rollback')
+            }
+        }
+        assert snapshot(mods) == before
+        def upgraded = deploy()
+        assert tools.digest(upgraded.backup) == before.put(incoming.fileName.toString(), tools.digest(incoming))
+        assert snapshot(mods) == before && deploy().action == 'unchanged'
+
+        def cases = [
+            [main, 'Multiple or mixed'],
+            [addon + main, 'Multiple or mixed'],
+            [main + main, 'Multiple or mixed'],
+            ['[[mods]]\nmodId="codpattern"\nmodId="another"', 'Cannot safely identify'],
+            [null, 'Cannot safely identify']
+        ]
+        cases.eachWithIndex { data, i ->
+            Path dir = Files.createDirectory(root.resolve("bad-${i}"))
+            makeJar(dir.resolve('old.jar'), main)
+            Path another = dir.resolve('codpattern-unrelated.jar')
+            if (data[0] == null) Files.writeString(another, 'broken')
+            else makeJar(another, data[0])
+            def saved = snapshot(dir)
+            reject(data[1]) { tools.install(dir, incoming, false) }
+            assert snapshot(dir) == saved
+        }
+        Path busy = Files.createDirectory(root.resolve('busy'))
+        makeJar(busy.resolve('old.jar'), main)
+        makeJar(busy.resolve(incoming.fileName), addon)
+        def saved = snapshot(busy)
+        reject('Destination occupied') { tools.install(busy, incoming, false) }
+        assert snapshot(busy) == saved
+
+        ['previous.jar', 'codpattern-1.jar'].each { previous ->
+            Path dir = Files.createDirectory(root.resolve('interference-' + previous))
+            Path original = makeJar(dir.resolve(previous), main)
+            String originalDigest = tools.digest(original)
+            Path transaction
+            reject('Rollback blocked') {
+                tools.install(dir, incoming, false) { phase, file ->
+                    if (phase == 'staged') transaction = file.parent
+                    if (phase == 'verify') Files.writeString(file, 'external edit')
+                }
+            }
+            assert Files.readString(dir.resolve(incoming.fileName)) == 'external edit'
+            Path recovery = previous == 'previous.jar' ? original : transaction.resolve(previous)
+            assert tools.digest(recovery) == originalDigest
+        }
+
+        Path fixture = root.resolve('teams-regression-game')
+        Path fixtureMods = Files.createDirectories(fixture.resolve('mods'))
+        def check = { Path dir, List flags -> project.checkFixtureIsolation(dir, root, flags) }
+        check(fixture, [])
+        check(fixture, ['team_fixture'])
+        reject('separately') { check(fixture, ['team_fixture','direction_test']) }
+        reject('isolated') { check(root.parent, ['team_fixture']) }
+        reject('isolated') { check(root, ['direction_test']) }
+        reject('isolated') { check(fixture, ['deployment_fixture']) }
+        check(root.resolve('deployment-qa/client'), ['deployment_fixture'])
+        def team = makeJar(fixtureMods.resolve('team-test-addon.jar'), '[[mods]]\nmodId="team_fixture"')
+        check(fixture, ['team_fixture'])
+        reject('Unexpected fixture') { check(fixture, []) }
+        reject('Unexpected fixture') { check(fixture, ['direction_test']) }
+        Files.move(team, fixtureMods.resolve('renamed.jar'))
+        reject('Unexpected fixture') { check(fixture, []) }
+        reject('Unexpected fixture') { check(fixture, ['team_fixture']) }
+        Path link = root.resolve('linked')
+        try {
+            Files.createSymbolicLink(link, mods)
+        } catch (UnsupportedOperationException | java.nio.file.FileSystemException e) {
+            logger.lifecycle("Symbolic link test unavailable: ${e.message}")
+        }
+        if (Files.isSymbolicLink(link)) {
+            reject('Link or special') { tools.install(link, incoming, false) }
+            reject('Link or special') { check(link, ['team_fixture']) }
+        }
+        logger.lifecycle("Deployment safety passed, ${refused} refusals / rollbacks verified at ${root}")
+    }
+}
+
+tasks.named('check') { dependsOn 'verifyDeploymentSafety' }

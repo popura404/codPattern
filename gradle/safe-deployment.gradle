@@ -1,0 +1,196 @@
+// Use the TOML parser already shipped with the Gradle wrapper. Never put it on a mod classpath.
+buildscript {
+    dependencies {
+        classpath fileTree(new File(gradle.gradleHomeDir, 'lib')) {
+            include 'tomlj-*.jar', 'antlr4-runtime-*.jar'
+        }
+    }
+}
+
+import org.tomlj.Toml
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS
+import static java.nio.file.StandardOpenOption.*
+
+class CdpDeployment {
+    static boolean wantsPreview(String flag) {
+        if (flag == null) return false
+        String value = flag.trim().toLowerCase(Locale.ROOT)
+        if (value in ['', 'true']) return true
+        if (value == 'false') return false
+        throw new GradleException('previewDeployment must be true, false, or a bare flag')
+    }
+
+    // Never canonicalize a user-supplied path before examining its components. A Windows
+    // junction, like a symbolic link, may point outside the directory selected by the user.
+    static Path checked(Path input) {
+        Path path = input.toAbsolutePath().normalize()
+        Path current = path.root
+        for (Path part : path) {
+            current = current.resolve(part)
+            if (Files.notExists(current, NOFOLLOW_LINKS)) break
+            def attrs = Files.readAttributes(current, BasicFileAttributes, NOFOLLOW_LINKS)
+            if (attrs.isSymbolicLink() || attrs.isOther()) {
+                throw new GradleException("Link or special path refused: ${current}")
+            }
+        }
+        return path
+    }
+
+    // Only top-level mod definitions identify an artifact. Dependencies, comments and
+    // bracketed examples inside a multiline description must never select a file.
+    static List<String> declaredMods(Path path) {
+        try {
+            return new ZipFile(path.toFile()).withCloseable { zip ->
+                def entries = zip.entries().findAll { it.name.equalsIgnoreCase('META-INF/mods.toml') }
+                if (entries.isEmpty()) return []
+                if (entries.size() != 1 || entries[0].name != 'META-INF/mods.toml') {
+                    throw new GradleException('Ambiguous mods.toml entries')
+                }
+                int limit = 1024 * 1024
+                byte[] data = zip.getInputStream(entries[0]).withCloseable { it.readNBytes(limit + 1) }
+                if (data.length > limit) throw new GradleException('Oversized mods.toml')
+                def doc = Toml.parse(new ByteArrayInputStream(data))
+                if (doc.hasErrors()) throw new GradleException("Invalid TOML: ${doc.errors().first()}")
+                def mods = doc.getArray('mods')
+                if (mods == null || mods.size() == 0) throw new GradleException('Missing [[mods]]')
+                return (0..<mods.size()).collect { i ->
+                    String id = mods.getTable(i).getString('modId')
+                    if (!id?.trim()) throw new GradleException('Missing modId')
+                    id
+                }
+            }
+        } catch (Exception e) {
+            throw new GradleException("Cannot safely identify ${path}: ${e.message}", e)
+        }
+    }
+
+    static String digest(Path path) {
+        def sha = MessageDigest.getInstance('SHA-256')
+        Files.newInputStream(checked(path), READ, NOFOLLOW_LINKS).withCloseable { input ->
+            byte[] buffer = new byte[65536]
+            int n
+            while ((n = input.read(buffer)) != -1) sha.update(buffer, 0, n)
+        }
+        return sha.digest().encodeHex().toString()
+    }
+
+    static List<Path> jars(Path root) {
+        Files.newDirectoryStream(checked(root)).withCloseable { entries ->
+            def jars = []
+            for (Path file : entries) {
+                if (!file.fileName.toString().toLowerCase(Locale.ROOT).endsWith('.jar')) continue
+                if (!Files.isRegularFile(checked(file), NOFOLLOW_LINKS)) {
+                    throw new GradleException("Expected a regular JAR: ${file}")
+                }
+                jars.add(file)
+            }
+            return jars
+        }
+    }
+
+    static Map plan(Path root, Path source) {
+        root = checked(root)
+        if (!Files.isDirectory(root, NOFOLLOW_LINKS) || root.parent == null ||
+                checked(source).startsWith(root)) {
+            throw new GradleException("Expected a separate existing mods directory: ${root}")
+        }
+        if (declaredMods(source) != ['codpattern']) {
+            throw new GradleException("Not a single CodPattern distribution: ${source}")
+        }
+        Path target = root.resolve(source.fileName)
+        Path old = null
+        for (Path file : jars(root)) {
+            def ids = declaredMods(file)
+            if (!ids.contains('codpattern')) continue
+            if (ids.size() != 1 || old != null) {
+                throw new GradleException("Multiple or mixed CodPattern declarations: ${file}, ${old}")
+            }
+            old = file
+        }
+        if (target != old && Files.exists(target, NOFOLLOW_LINKS)) {
+            throw new GradleException("Destination occupied by another file: ${target}")
+        }
+        return [target:target, old:old, before:old == null ? null : digest(old), after:digest(source)]
+    }
+
+    // Never request REPLACE_EXISTING. A newly occupied name must fail without overwriting it.
+    private static void move(Path source, Path target) {
+        Files.move(checked(source), checked(target))
+    }
+
+    static Map install(Path root, Path source, boolean preview, Closure checkpoint = { phase, file -> }) {
+        def p = plan(root, source)
+        if (preview || (p.old == p.target && p.before == p.after)) {
+            return p + [action:preview ? 'preview' : 'unchanged']
+        }
+        Path mods = p.target.parent
+        Path backups = checked(mods.resolveSibling('.codpattern-backups'))
+        Files.createDirectories(backups)
+        if (Files.getFileStore(backups) != Files.getFileStore(mods)) {
+            throw new GradleException('Deployment requires same-volume staging next to mods')
+        }
+        Path lock = checked(backups.resolve('deployment.lock'))
+        FileChannel.open(lock, CREATE, WRITE, NOFOLLOW_LINKS).withCloseable { channel ->
+            if (channel.tryLock() == null) throw new GradleException('Another deployment is in progress')
+            Path transaction = Files.createTempDirectory(backups, 'main-')
+            Path staged = transaction.resolve('incoming.jar.tmp')
+            Path saved = p.old == null ? null : transaction.resolve(p.old.fileName)
+            boolean backedUp = false
+            boolean installed = false
+            try {
+                checkpoint('copy', staged)
+                Files.copy(source, staged, NOFOLLOW_LINKS)
+                FileChannel.open(checked(staged), WRITE, NOFOLLOW_LINKS).withCloseable { it.force(true) }
+                checkpoint('staged', staged)
+                if (digest(staged) != p.after || plan(mods, source) != p) {
+                    throw new GradleException('Staged digest or installed mod set changed')
+                }
+                if (saved != null) {
+                    move(p.old, saved)
+                    backedUp = true
+                    if (digest(saved) != p.before) throw new GradleException('Old JAR changed during backup')
+                }
+                checkpoint('publish', staged)
+                move(staged, p.target)
+                installed = true
+                checkpoint('verify', p.target)
+                def actual = plan(mods, source)
+                if (actual.old != p.target || actual.before != p.after) {
+                    throw new GradleException('Unexpected main mod after deployment')
+                }
+                return p + [action:'installed', backup:saved]
+            } catch (Exception failure) {
+                List<String> blockers = []
+                try {
+                    if (installed && !Files.notExists(p.target, NOFOLLOW_LINKS)) {
+                        if (digest(p.target) == p.after) move(p.target, staged)
+                        else blockers.add("Destination externally changed: ${p.target}")
+                    }
+                } catch (Exception recovery) {
+                    failure.addSuppressed(recovery)
+                    blockers.add(recovery.message)
+                }
+                // Restore an independently named original even when a third party has
+                // claimed the new name. An occupied original must stay untouched.
+                try {
+                    if (backedUp) move(saved, p.old)
+                } catch (Exception recovery) {
+                    failure.addSuppressed(recovery)
+                    blockers.add(recovery.message)
+                }
+                if (blockers) {
+                    throw new GradleException("Rollback blocked. Preserve ${transaction}: ${blockers}", failure)
+                }
+                throw new GradleException("Deployment failed, no replacement retained (${transaction}): ${failure.message}", failure)
+            }
+        }
+    }
+}
+
+ext.cdpDeployment = new CdpDeployment()

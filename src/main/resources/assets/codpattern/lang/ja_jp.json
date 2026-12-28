@@ -314,6 +314,8 @@
     "screen.codpattern.deploy.reference": "参照先のオブジェクトを確認してください。",
     "screen.codpattern.deploy.unowned": "所有権が不明か、ブロックが変更されています。現地を確認してください。",
     "screen.codpattern.deploy.invalid_target": "対象が無効です。選択し直してください。",
+    "screen.codpattern.map_admin.deletion_active_limit": "保留中の削除が多すぎます。既存の処理を先に完了してください。",
+    "screen.codpattern.map_admin.deletion_history_limit": "削除履歴が上限に達しました。古い記録の保存期間（7 日間）が過ぎてから再試行してください。",
     "screen.codpattern.deploy.expired": "セッションが終了しました。ツールを開き直してください。",
     "screen.codpattern.deploy.error": "配置データを読み込めません。サーバーログを確認してください。",
     "screen.codpattern.deploy.too_large": "マップデータが配置ツールの上限を超えています",

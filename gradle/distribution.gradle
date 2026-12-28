@@ -2,6 +2,8 @@ import java.util.jar.JarFile
 import java.security.MessageDigest
 import groovy.json.JsonSlurper
 
+apply from: 'gradle/safe-deployment.gradle'
+
 // Keep Forge GameTest available in the development classpath, outside player JARs.
 def gameTestFile = { String path ->
     path.startsWith('gameteststructures/') ||
@@ -65,16 +67,7 @@ def validateMainOnlyJar = { File artifact, String label ->
         }) {
             throw new GradleException("${label} embeds Zombies addon implementation classes: ${artifact}")
         }
-        String modsToml = new String(zip.getInputStream(zip.getEntry('META-INF/mods.toml')).readAllBytes(), 'UTF-8')
-        // Dependency modIds describe other installed mods, not mods embedded in this JAR.
-        // Keep each declaration in the list so a duplicate [[mods]] also fails validation.
-        List<String> declaredModIds = []
-        def modDeclarations = modsToml =~ /(?ms)^\h*\[\[\h*mods\h*\]\]\h*(?:#[^\r\n]*)?\r?\n(.*?)(?=^\h*\[|\z)/
-        modDeclarations.each { declaration ->
-            def modId = declaration[1] =~ /(?m)^\h*modId\h*=\h*['"]([^'"]+)['"]\h*(?:#.*)?$/
-            declaredModIds.add(modId.find() ? modId.group(1) : null)
-        }
-        if (declaredModIds != ['codpattern']) {
+        if (cdpDeployment.declaredMods(artifact.toPath()) != ['codpattern']) {
             throw new GradleException("${label} does not contain only the codpattern mod metadata: ${artifact}")
         }
         def metadata = zip.getEntry('META-INF/jarjar/metadata.json')
@@ -128,34 +121,26 @@ tasks.register('verifyMainOnlyDistribution') {
     }
 }
 
-def mainOnlyDeploymentCandidates = { File modsDir ->
-    (modsDir.listFiles() ?: [] as File[]).findAll { File candidate ->
-        candidate.isFile() && (
-                candidate.name ==~ /codpattern-(?!zombies-).+\.jar/ ||
-                        candidate.name ==~ /codpattern-zombies-.+\.jar/)
-    }
-}
-
-tasks.register('deploySplitMainOnly') {
-    group = 'distribution'
-    description = 'Replace scoped codPattern artifacts with the verified main-only JAR.'
-    dependsOn tasks.named('verifyMainOnlyDistribution')
-    doLast {
-        Object rawModsDir = findProperty('modsDir') ?: System.getenv('MODS_DIR')
-        if (rawModsDir == null || rawModsDir.toString().trim().isEmpty()) {
-            throw new GradleException('modsDir not set. Supply -PmodsDir=<existing Minecraft mods directory>.')
+['previewSplitMainOnly', 'deploySplitMainOnly'].each { taskName ->
+    tasks.register(taskName) {
+        group = 'distribution'
+        description = taskName == 'previewSplitMainOnly' ?
+                'Preview main mod replacement without writing to the selected mods directory.' :
+                'Back up and replace only a verified CodPattern main JAR.'
+        dependsOn tasks.named('verifyMainOnlyDistribution')
+        doLast {
+            def raw = findProperty('modsDir') ?: System.getenv('MODS_DIR')
+            if (!raw?.toString()?.trim()) {
+                throw new GradleException('Supply -PmodsDir=<existing Minecraft mods directory>.')
+            }
+            def root = project.file(normalizeMainOnlyModsDir(raw)).toPath()
+            def source = mainOnlyDistributionRoot.get().file(mainOnlyArtifactName).asFile.toPath()
+            boolean preview = cdpDeployment.wantsPreview(providers.gradleProperty('previewDeployment').orNull) ||
+                    taskName == 'previewSplitMainOnly'
+            def result = cdpDeployment.install(root, source, preview)
+            println "CodPattern ${result.action}: ${result.old ?: '(new install)'} -> ${result.target}"
+            println "SHA-256: ${result.before ?: '-'} -> ${result.after}"
+            if (result.backup) println "Previous main JAR: ${result.backup}"
         }
-        String normalizedModsDir = normalizeMainOnlyModsDir(rawModsDir)?.toString()
-        File modsDir = file(normalizedModsDir).canonicalFile
-        if (!modsDir.isDirectory()) {
-            throw new GradleException("modsDir does not exist or is not a directory: ${modsDir}")
-        }
-        List<File> stale = mainOnlyDeploymentCandidates(modsDir)
-        delete(stale)
-        copy {
-            from new File(mainOnlyDistributionRoot.get().asFile, mainOnlyArtifactName)
-            into modsDir
-        }
-        println "Deployed main-only artifact to ${modsDir}; replaced ${stale*.name.sort()}"
     }
 }

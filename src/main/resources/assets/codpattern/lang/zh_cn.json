@@ -311,6 +311,8 @@
     "screen.codpattern.deploy.reference": "引用无效，请检查关联对象",
     "screen.codpattern.deploy.unowned": "无法确认设施归属或原方块已变动，请先检查现场",
     "screen.codpattern.deploy.invalid_target": "目标无效，请重新选择",
+    "screen.codpattern.map_admin.deletion_active_limit": "未决删除过多，请先处理已有任务。",
+    "screen.codpattern.map_admin.deletion_history_limit": "删除回执已满，请等待七天保留期内的旧回执到期。",
     "screen.codpattern.deploy.expired": "部署会话已失效，请重新打开工具",
     "screen.codpattern.deploy.error": "读取部署数据失败，请查看服务端日志",
     "screen.codpattern.deploy.too_large": "地图数据超出部署工具限制",

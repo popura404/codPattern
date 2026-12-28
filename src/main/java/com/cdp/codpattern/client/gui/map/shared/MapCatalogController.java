@@ -253,6 +253,10 @@ public final class MapCatalogController {
             case MISSING -> "missing";
             case STALE -> "stale";
             case RATE_LIMIT -> "rate_limited";
+            case ERROR -> switch (response.result()) {
+                case "deletion_active_limit", "deletion_history_limit" -> response.result();
+                default -> "error";
+            };
             default -> "error";
         };
     }

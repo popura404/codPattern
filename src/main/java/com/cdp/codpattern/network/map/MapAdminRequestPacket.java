@@ -147,6 +147,8 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
             } catch (com.cdp.codpattern.config.storage.MapDefaultsStore.Unavailable failure) {
                 LOGGER.warn("Map defaults unavailable for administrator request {}", operation, failure);
                 response = MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.ERROR, "defaults_unavailable");
+            } catch (com.cdp.codpattern.app.match.management.MapDeletionCoordinator.CapacityExceeded failure) {
+                response = MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.ERROR, failure.getMessage());
             } catch (com.cdp.codpattern.app.match.management.MapDeletionCoordinator.Stale failure) {
                 response = MapAdminResponsePacket.status(this, MapAdminResponsePacket.Code.STALE, "stale_request");
             } catch (SecurityException failure) {

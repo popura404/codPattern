@@ -25,6 +25,12 @@ def withDirectionFixture = providers.gradleProperty('withDamageDirectionFixture'
 def withTeamFixture = providers.gradleProperty('withTeamFixture').map { it.toBoolean() }.getOrElse(false)
 def defaultGameTestDirectory = withTeamFixture ? 'build/team-qa/game' : withDirectionFixture ? 'build/direction-qa/game' : 'run'
 def gameTestDirectory = project.file(findProperty('gameTestRunDir') ?: defaultGameTestDirectory)
+ext.cdpGameTestConfig = [
+        directory: gameTestDirectory,
+        fixtures: [team_fixture: withTeamFixture, direction_test: withDirectionFixture,
+                   deployment_fixture: providers.gradleProperty('withDeploymentFixture').map { it.toBoolean() }.getOrElse(false)]
+                .findAll { name, enabled -> enabled }.keySet().toList()
+]
 def gameTestModRoot = layout.buildDirectory.dir(withTeamFixture ? 'team-qa/gametestMod/codpattern' : 'gametestMod/codpattern')
 
 base {
@@ -157,6 +163,11 @@ def dedicatedServerRunRequested = requestedTaskNames.any { it.contains('server')
 def headlessGameTest = requestedTaskNames.any { it.contains('rungametest') }
 def withLrTactical = (findProperty('withLrTactical') ?: 'false').toString().toBoolean()
 def withTaczAddon = (findProperty('withTaczAddon') ?: (!dedicatedServerRunRequested).toString()).toString().toBoolean()
+
+// Compile client-facing tests without adding the UI libraries to the headless runtime.
+if (headlessGameTest) {
+    configurations.testCompileOnly.extendsFrom(configurations.compileOnly)
+}
 
 dependencies {
     jarJar("icyllis.modernui:ModernUI-Forge:${modernUiRevision}") {
