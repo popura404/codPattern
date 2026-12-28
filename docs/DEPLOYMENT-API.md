@@ -1,6 +1,6 @@
 # 主模组地图部署 API
 
-适用环境为 Minecraft 1.20.1、Forge 47.4.0、Java 17。客户端与专服使用同一份主包。版本号 0.11.0b 有两类构建，只有导出 `ModeModule.deploymentProviders()` 的构建提供本章扩展。发布或排查问题时同时列出 Git 提交和分发包摘要。
+适用环境为 Minecraft 1.20.1、Forge 47.4.0、Java 17。客户端与专服使用同一份主包。`0.11.1b` 包含本章介绍的部署扩展。旧 `0.11.0b` 有原始包和扩展开发包两类构建，兼容旧包时先检查 `ModeModule.deploymentProviders()` 和所用方法。发布或排查问题时同时列出 Git 提交和分发包摘要。
 
 - [独立示例及构建](../src/test/fixtures/deployment-addon/README.md) · [协议与最低版本](DEPLOYMENT-PROTOCOL.md) · [事务和恢复手册](DEPLOYMENT-RECOVERY.md) · [验证命令](DEPLOYMENT-CHECKS.md)
 - [公开数据契约](../src/main/java/com/cdp/codpattern/app/match/deployment/api/) · [公开客户端扩展](../src/main/java/com/cdp/codpattern/client/gui/map/deploy/DeploymentComponents.java) · [示例实现](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/v2/)

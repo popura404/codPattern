@@ -2,7 +2,7 @@
 
 [中文文档](docs/README.md) | [English README](docs/README.en.md) | [详细 Guide](docs/GUIDE.md) | [Q&A](docs/QANDA.md) | [更新日志](docs/CHANGES.md)
 
-> 当前源码包含 [尚未发布的地图工具更新](docs/CHANGES.md#未发布)。联机协议为 `26`，请使用同一构建的客户端和服务端。[查看 0.11.0b 更新](docs/CHANGES.md#v0110b)
+> 当前主包版本为 [0.11.1b](docs/CHANGES.md#v0111b)，包含地图部署 API 扩展。联机协议为 `26`，客户端和服务端请使用同一构建。
 
 COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组，提供 COD 风格的背包预设、局内改枪、房间与对局流程，以及对应的服务端存储和客户端 HUD。
 
@@ -16,6 +16,12 @@ COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 - 必需依赖：TaCZ `1.1.6+`。FPSM 兼容核心已内置，无需额外安装 `fpsmatch.jar`。
 - 主模组发行 JAR 内置 Forge 版 Modern UI `3.12.0.1`。客户端和服务端的 `mods/` 均安装同版 COD Pattern 和 TaCZ。构建发行 JAR 的命令见 [Guide 的本地构建说明](docs/GUIDE.md#10-本地构建与验证)。
 - 地图目录：`<世界>/serverconfig/codpattern/maps/`。旧存储通过 `/cdp map migrate check`、`/cdp map migrate confirm` 手动迁移，完成后重启服务端或重新进入单人世界。
+
+## 0.11.1b 更新亮点
+
+- 附属模组可通过[部署 API](docs/DEPLOYMENT-API.md)接入统一的三维部署界面，按模式开放点位、区域和设施编辑。
+- 管理工具支持地图改名、归档和恢复。已登记的设施可随地图改名，归档时会校验归属。
+- 修正 Modern UI 字体许可资源路径，预加载 Arc3D 编译器类，减少客户端启动时的类扫描错误。
 
 ## 0.11.0b 更新亮点
 

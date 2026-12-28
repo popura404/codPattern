@@ -2,7 +2,7 @@
 
 [Repository README](../README.md) | [中文文档](README.md) | [Detailed Guide (Chinese)](GUIDE.md) | [Q&A (Chinese)](QANDA.md) | [Changelog](CHANGES.md)
 
-> This document includes unreleased map tools. Network protocol `26` requires matching client and server builds. Back up the world save and the game directory's `fpsmatch/` folder before upgrading. See [GUIDE.md](GUIDE.md) for migration steps.
+> This document covers COD Pattern `0.11.1b`, including the map management and deployment tools. Network protocol `26` requires matching client and server builds. Back up the world save and the game directory's `fpsmatch/` folder before upgrading. See [GUIDE.md](GUIDE.md) for migration steps.
 
 ## Overview
 

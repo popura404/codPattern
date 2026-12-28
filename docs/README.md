@@ -2,7 +2,7 @@
 
 [仓库入口](../README.md) | [English README](README.en.md) | [详细 Guide](GUIDE.md) | [Q&A](QANDA.md) | [更新日志](CHANGES.md) | [地图工具验收](MAP-TOOLS-VALIDATION.md)
 
-> 本文包含尚未发布的地图工具更新。联机协议为 `26`，客户端和服务端请使用同一构建。旧世界升级前请备份世界存档和游戏目录下的 `fpsmatch/`，迁移步骤见 [GUIDE.md](GUIDE.md)。
+> 本文适用于主模组 `0.11.1b`，包含地图管理和部署功能。联机协议为 `26`，客户端和服务端请使用同一构建。旧世界升级前请备份世界存档和游戏目录下的 `fpsmatch/`，迁移步骤见 [GUIDE.md](GUIDE.md)。
 
 ## 项目概览
 
