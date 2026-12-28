@@ -118,7 +118,9 @@ public final class DeploymentWrites {
             var state = session.writes;
             var previous = state.receipts.get(op);
             if (previous != null) {
-                var result = previous.payload().equals(payload) ? previous.result() : DeploymentResult.fail("replay");
+                boolean same = previous.payload().equals(payload);
+                if (!same) DeploymentDiagnostics.rejected(player.server);
+                var result = same ? previous.result() : DeploymentResult.fail("replay");
                 if (reply == null) ModNetworkChannel.sendToPlayer(new DeploymentReceipt(token, op, result), player);
                 return result;
             }
@@ -133,6 +135,7 @@ public final class DeploymentWrites {
                 return DeploymentResult.fail("queued");
             }
         }
+        DeploymentDiagnostics.rejected(player.server);
         if (reply == null) ModNetworkChannel.sendToPlayer(new DeploymentReceipt(token, op, DeploymentResult.fail(error)), player);
         return DeploymentResult.fail(error);
     }

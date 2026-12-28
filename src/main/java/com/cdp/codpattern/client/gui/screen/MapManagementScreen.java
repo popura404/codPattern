@@ -62,7 +62,7 @@ public final class MapManagementScreen extends Screen implements MuiScreen {
     public void tick() {
         if (!minecraft.isWindowActive()) escapeHeld = false;
         if (active()) presenter.tick();
-        else finish();
+        else if (!MapToolsClient.expireInvalid(grant)) finish();
     }
 
     private void finish() {

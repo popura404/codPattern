@@ -79,7 +79,7 @@ final class DoctorCommand {
                         r.pendingTransfers(), r.failedPlayers(), r.failedRooms(), r.loadFailed(), r.failureStages().toString()))
                 .orElseGet(() -> line("unloaded", "recovery")));
         var stats = DeploymentDiagnostics.inspect(server);
-        lines.add(line("deployment", stats.failedWrites(), stats.lastFailure(), stats.failureTick(),
+        lines.add(line("deployment", stats.rejected(), stats.oldHandleSessions(), stats.failedWrites(), stats.lastFailure(), stats.failureTick(),
                 new TreeMap<>(stats.expired()).toString()));
         return List.copyOf(lines);
     }

@@ -661,6 +661,15 @@ final class ElementDraft {
             return new Edit(e.action(),e.key(),e.value(),e.relative(),e.expected(),e.hits(),expired);
         }
 
+        Snapshot forRecovery() {
+            return new Snapshot(preview, edits.stream().map(Snapshot::withoutTokens).toList(), history,
+                    step, layer, scope, id, List.copyOf(pending), range, operation, digest);
+        }
+
+        Saved metadata(List<String> pages, String image) {
+            return new Saved(2,layer,scope,id,pages,image,history,step,pending,range,operation,digest);
+        }
+
         Saved encode() {
             var pages = new ArrayList<String>();
             var encoder = Base64.getEncoder();
@@ -677,7 +686,7 @@ final class ElementDraft {
             String image;
             try { image = encoder.encodeToString(com.cdp.codpattern.network.map.DeploymentPayload.encode(preview)); }
             catch (IndexOutOfBoundsException oversized) { image = ""; }
-            return new Saved(2,layer,scope,id,pages,image,history,step,pending,range,operation,digest);
+            return metadata(pages, image);
         }
     }
 
@@ -694,12 +703,14 @@ final class ElementDraft {
 
     private static String shortKey(String key) { return key.substring(0,Math.min(8,key.length())); }
 
-    private void showConflict(Saved saved, DeploymentDelta delta) {
+    private void showConflict(Saved saved, DeploymentDelta delta, DeploymentView desired) {
         boolean schema = view.fingerprint().equals(delta.fingerprint());
         conflict = schema ? shortKey(delta.revision()) + " → " + shortKey(view.revision())
                 : shortKey(delta.fingerprint()) + " → " + shortKey(view.fingerprint());
-        if (saved.preview.isEmpty()) return;
-        var desired = com.cdp.codpattern.network.map.DeploymentPayload.decode(Base64.getDecoder().decode(saved.preview));
+        if (desired == null) {
+            if (saved.preview.isEmpty()) return;
+            desired = com.cdp.codpattern.network.map.DeploymentPayload.decode(Base64.getDecoder().decode(saved.preview));
+        }
         if (!desired.room().equals(view.room()) || !desired.dimension().equals(view.dimension())) throw new IllegalArgumentException();
         conflict += "   " + desired.elements().size() + " / " + view.elements().size();
         if (schema) {
@@ -711,22 +722,28 @@ final class ElementDraft {
     }
 
     private void restore() {
-        var saved = slot.read(Saved.class,24 << 20,v -> v.format==2 && !v.pages.isEmpty() && v.pages.size()<=683
+        final int limit = 24 << 20;
+        var memory = slot.unencoded(Snapshot.class, limit);
+        var saved = memory != null ? memory.metadata(List.of(), "") : slot.read(Saved.class,limit,v -> v.format==2 && !v.pages.isEmpty() && v.pages.size()<=683
                 && v.pending.size()<=32 && v.history.size()<=257 && v.step>=0 && v.step<v.history.size());
         if (saved == null) return;
         try {
             var decoder = Base64.getDecoder();
-            var first = DeploymentDeltaWire.decode(decoder.decode(saved.pages.get(0)));
+            var first = memory == null ? DeploymentDeltaWire.decode(decoder.decode(saved.pages.get(0)))
+                    : new DeploymentDelta(memory.preview.room(), memory.preview.revision(),
+                            memory.preview.fingerprint(), null, memory.edits);
+            if (memory != null && !view.dimension().equals(memory.preview.dimension())) throw new IllegalArgumentException();
             if (!view.room().equals(first.room()) || saved.operation != null && !saved.digest.matches("[a-f0-9]{64}"))
                 throw new IllegalArgumentException();
             operation = saved.operation;
             digest = saved.digest;
             uncertain = operation != null;
             if (!view.revision().equals(first.revision()) || !view.fingerprint().equals(first.fingerprint())) {
-                showConflict(saved,first);
+                showConflict(saved, first, memory == null ? null : memory.preview);
                 return;
             }
             var all = new ArrayList<Edit>();
+            if (memory != null) all.addAll(first.edits());
             for (var page : saved.pages) {
                 var batch = DeploymentDeltaWire.decode(decoder.decode(page));
                 if (!first.room().equals(batch.room()) || !first.revision().equals(batch.revision())
@@ -784,7 +801,9 @@ final class ElementDraft {
             slot.save(snapshot == null ? null : snapshot.encode());
             encodingFailed = false;
         } catch (RuntimeException malformed) {
-            // Keep the active timeline and previous file intact. Never close on a failed local snapshot.
+            // Forced closure may bypass the normal navigation guard. Store immutable data only,
+            // never the editor, world, session, or reusable feet proofs. Keep the disk file intact.
+            if (snapshot != null) slot.retainUnencoded(snapshot.forRecovery());
             encodingFailed = true;
         }
     }

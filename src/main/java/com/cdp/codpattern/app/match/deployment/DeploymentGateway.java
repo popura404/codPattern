@@ -61,7 +61,7 @@ public final class DeploymentGateway {
         if (!player.server.isSameThread()) throw new IllegalStateException("Off server thread");
         var s = DeploymentSessionService.find(player);
         if (s == null || !handle(s).equals(token)) {
-            if (s != null) DeploymentDiagnostics.record(player.server, DeploymentDiagnostics.Reason.OLD_HANDLE);
+            if (s != null) DeploymentDiagnostics.oldHandle(s);
             throw new SecurityException("expired");
         }
         return s;

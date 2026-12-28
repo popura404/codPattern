@@ -259,7 +259,7 @@ public final class ElementDraftTest {
                 "native identity must survive");
     }
 
-    private static void large(Path root) {
+    private static void large(Path root) throws java.io.IOException {
         var draft = open(root,"r",1);
         draft.layer("box","a");
         place(draft,1);
@@ -285,12 +285,40 @@ public final class ElementDraftTest {
         restored.redo();
         check(!restored.canRedo() && restored.selected().fields().get("fees").get(0).endsWith("134"),
                 "restored future branch");
+        Path file;
+        try (var files = Files.list(root)) { file = files.findFirst().orElseThrow(); }
+        var disk = Files.readAllBytes(file);
         var snapshot = restored.elements();
         var enormous = Collections.nCopies(64, "x".repeat(500));
         check(restored.edit(Map.of("owner",List.of(box.id()),"cost",List.of("1"),"fees",enormous)).isEmpty()
                 && !restored.stashForNavigation() && restored.memoryOnly(),"failed encoding blocks navigation");
-        check(!restored.elements().equals(snapshot) && open(root,"r",1).canRedo(),"live draft and prior file preserved");
-        restored.undo();
-        check(restored.elements().equals(snapshot),"unsaved timeline still available");
+        check(!restored.elements().equals(snapshot), "live draft still available");
+        var first = open(root,"r",1);
+        check(first.memoryOnly() && first.elements().equals(restored.elements()) && !first.canRedo(),
+                "encoding failure must reopen the latest edit, not the old disk version");
+        first.layer("feet","a");
+        var proof = UUID.randomUUID();
+        check(first.place(null, new DeploymentAccess.Feet(proof, new BlockPos(23,4,1)), 0).isEmpty(),
+                "add a session-bound point");
+        first.flush();
+        var latest = open(root,"r",1);
+        check(latest.memoryOnly() && latest.elements().equals(first.elements())
+                && latest.history().equals(first.history()), "latest failed snapshot survives forced close");
+        check("feet_again".equals(latest.issue()) && latest.delta().edits().stream().noneMatch(e -> e.feet().containsValue(proof)),
+                "never revive a session-bound proof");
+        check(open(root,"changed",1).conflict() && open(root,"r",2).conflict(),
+                "unencoded drafts respect revision and schema conflicts");
+        var foreign = new DraftStore(root, UUID.randomUUID(), "test", WORLD, DIMENSION, NOW::get);
+        check(!new ElementDraft(descriptor(1), latest.base(), foreign).dirty(), "account isolation");
+        check(Arrays.equals(disk, Files.readAllBytes(file)), "prior disk file remains byte-identical");
+        latest.undo();
+        latest.undo();
+        check(latest.elements().equals(snapshot), "unsaved timeline still available");
+        latest.layer("ordered", "a");
+        place(latest, 42);
+        latest.flush();
+        var repaired = open(root,"r",1);
+        check(!repaired.memoryOnly() && repaired.elements().equals(latest.elements()),
+                "a smaller branch replaces the memory snapshot through normal disk checks");
     }
 }

@@ -100,7 +100,7 @@ public final class DeploymentScreen extends Screen {
 
     @Override public void tick() {
         if (!active() || workspace.finish()) {
-            if (!closed && minecraft.screen == this) minecraft.setScreen(null);
+            if (!closed && minecraft.screen == this && !MapToolsClient.expireInvalid(grant)) minecraft.setScreen(null);
             return;
         }
         if (!minecraft.isWindowActive()) {

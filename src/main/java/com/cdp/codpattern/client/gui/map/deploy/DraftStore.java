@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -35,6 +36,14 @@ public final class DraftStore {
     private record Recovery(Object value, String expected, boolean blocked) {}
     // Only unsuccessful writes survive closing a screen in memory.
     private static final Map<Path, Recovery> RECOVERY = new ConcurrentHashMap<>();
+    // An unencodable element history is larger than a normal failed write. Retain only
+    // the four most recent targets, independent of ordinary drafts and their disk files.
+    private static final Map<Path, Recovery> UNENCODED = java.util.Collections.synchronizedMap(
+            new LinkedHashMap<>(4, .75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<Path, Recovery> entry) {
+                    return size() > 4;
+                }
+            });
     // Two screens may still have background writes in flight for the same account and room.
     // Stripe by path to make the compare-and-replace indivisible without retaining closed drafts.
     private static final Object[] LOCKS = java.util.stream.IntStream.range(0,32)
@@ -109,7 +118,23 @@ public final class DraftStore {
             this.key = key;
         }
 
-        boolean memoryOnly() { return blocked || RECOVERY.containsKey(path); }
+        boolean memoryOnly() { return blocked || RECOVERY.containsKey(path) || UNENCODED.containsKey(path); }
+
+        void retainUnencoded(Object snapshot) {
+            synchronized (LOCKS[path.hashCode() & (LOCKS.length - 1)]) {
+                UNENCODED.put(path, new Recovery(snapshot, expected, blocked));
+            }
+        }
+
+        <T> T unencoded(Class<T> type, int limit) {
+            var recovery = UNENCODED.get(path);
+            if (recovery == null) return null;
+            // A later retry must still compare against the original disk revision.
+            maxBytes = limit;
+            expected = recovery.expected;
+            blocked = recovery.blocked;
+            return type.cast(recovery.value);
+        }
 
         void reject() { blocked = true; }
 
@@ -149,7 +174,10 @@ public final class DraftStore {
         /** Null removes only this target. Never replace a newer file opened by another instance. */
         boolean save(Object value) {
             synchronized (LOCKS[path.hashCode() & (LOCKS.length - 1)]) {
-                return saveLocked(value);
+                boolean saved = saveLocked(value);
+                // An encoded successor now lives on disk or in RECOVERY, or was discarded.
+                UNENCODED.remove(path);
+                return saved;
             }
         }
 

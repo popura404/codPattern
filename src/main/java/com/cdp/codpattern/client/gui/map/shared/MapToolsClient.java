@@ -199,9 +199,7 @@ public final class MapToolsClient {
         } else if (!(mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen)) {
             close(grant);
         } else if (!context.valid()) {
-            String reason = context.level() != mc.level ? "expired_dimension"
-                    : context.owner() != mc.player || !context.owner().isAlive() ? "expired_death" : "expired_item";
-            expire(mc, reason);
+            expireInvalid(grant);
         } else if (writing != null && writing.until() < System.nanoTime()) {
             var previous = writing;
             writing = new Write(previous.id(), previous.send(), previous.callback(), System.nanoTime() + 10_000_000_000L, true);
@@ -218,6 +216,16 @@ public final class MapToolsClient {
         } else if (pending != null && pending.until < System.nanoTime()) {
             finish(null, "error");
         }
+    }
+
+    /** Screen.tick can run before the global END handler. Never close a replacement grant. */
+    public static boolean expireInvalid(ToolGrant expected) {
+        if (grant == null || !grant.equals(expected) || context == null || context.valid()) return false;
+        var mc = Minecraft.getInstance();
+        String reason = context.level() != mc.level ? "expired_dimension"
+                : context.owner() != mc.player || !context.owner().isAlive() ? "expired_death" : "expired_item";
+        expire(mc, reason);
+        return true;
     }
 
     private static void expire(Minecraft mc, String error) {

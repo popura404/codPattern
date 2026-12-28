@@ -138,23 +138,60 @@ public final class DeploymentSourceGameTests {
             open(actor, ToolSource.KEY);
             var current = DeploymentSessionService.find(actor);
             helper.assertTrue(!DeploymentAccess.isCurrent(actor, handle), "old handle revived after replacement");
-            try {
+            long prior = DeploymentDiagnostics.inspect(actor.server).oldHandleSessions();
+            for (int i = 0; i < 2; i++) try {
                 DeploymentAccess.catalog(actor, handle);
                 helper.fail("old handle still reads catalog");
             } catch (SecurityException expected) {
                 helper.assertTrue("expired".equals(expected.getMessage()), "old API must preserve its exception contract");
             }
+            helper.assertTrue(DeploymentDiagnostics.inspect(actor.server).oldHandleSessions() == prior + 1,
+                    "duplicate rejected handles must be counted once per active grant");
             current.touched -= 36001;
             var now = new DeploymentAccess.Handle(current.grant.session(), current.grant.world(), current.grant.dimension());
             helper.assertTrue(!DeploymentAccess.isCurrent(actor, now), "timed-out handle revived");
             var stats = DeploymentDiagnostics.inspect(actor.server);
-            for (var reason : java.util.List.of(DeploymentDiagnostics.Reason.TIMEOUT, DeploymentDiagnostics.Reason.REPLACED,
-                    DeploymentDiagnostics.Reason.OLD_HANDLE))
+            for (var reason : java.util.List.of(DeploymentDiagnostics.Reason.TIMEOUT, DeploymentDiagnostics.Reason.REPLACED))
                 helper.assertTrue(stats.expired().getOrDefault(reason, 0L) > 0L, "missing invalidation category " + reason);
             DeploymentDiagnostics.failed(actor.server, "not-a-public-code-" + now.session());
             helper.assertTrue("other".equals(DeploymentDiagnostics.inspect(actor.server).lastFailure()), "provider data leaked");
         } finally {
             logout(actor);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "deployment_sources", timeoutTicks = 100)
+    public static void lostAuthorityAndLifecycleInvalidateOnlyOnce(GameTestHelper helper) {
+        var allowed = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var sent = new ArrayList<net.minecraft.network.protocol.Packet<?>>();
+        var player = MapToolGameTests.player(helper, allowed::get, sent);
+        try {
+            for (var reason : java.util.List.of(DeploymentDiagnostics.Reason.PERMISSION,
+                    DeploymentDiagnostics.Reason.DIMENSION, DeploymentDiagnostics.Reason.DISCONNECTED)) {
+                open(player, ToolSource.KEY);
+                var session = DeploymentSessionService.find(player);
+                var grant = session.grant;
+                var token = new DeploymentAccess.Handle(grant.session(), grant.world(), grant.dimension());
+                long before = DeploymentDiagnostics.inspect(player.server).expired().getOrDefault(reason, 0L);
+                sent.clear();
+                switch (reason) {
+                    case PERMISSION -> allowed.set(false);
+                    case DIMENSION -> DeploymentSessionService.dimension(new PlayerEvent.PlayerChangedDimensionEvent(
+                            player, player.level().dimension(), net.minecraft.world.level.Level.NETHER));
+                    case DISCONNECTED -> logout(player);
+                    default -> throw new AssertionError(reason);
+                }
+                helper.assertTrue(!DeploymentAccess.isCurrent(player, token), "authority survived " + reason);
+                allowed.set(true);
+                helper.assertTrue(!DeploymentAccess.isCurrent(player, token), "authority revived " + reason);
+                helper.assertTrue(DeploymentDiagnostics.inspect(player.server).expired().getOrDefault(reason, 0L) == before + 1,
+                        "duplicate invalidation " + reason);
+                helper.assertTrue(sent.isEmpty() == (reason == DeploymentDiagnostics.Reason.DISCONNECTED),
+                        "notify only online owners " + reason);
+            }
+        } finally {
+            logout(player);
         }
         helper.succeed();
     }

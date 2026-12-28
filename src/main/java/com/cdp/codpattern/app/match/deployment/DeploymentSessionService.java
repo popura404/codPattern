@@ -49,6 +49,7 @@ public final class DeploymentSessionService {
         final DeploymentToolBinding binding;
         final CompoundTag openedTag;
         final DeploymentGateway.State extension = new DeploymentGateway.State();
+        boolean oldHandleSeen;
         long sequence;
         int touched;
         DeploymentSnapshot baseline;
@@ -82,9 +83,8 @@ public final class DeploymentSessionService {
     static void install(Session session) {
         var old = ACTIVE.computeIfAbsent(session.owner.server, server -> new HashMap<>())
                 .put(session.owner.getUUID(), session);
-        if (old != null) DeploymentDiagnostics.record(session.owner.server, Reason.REPLACED);
-        if (old != null && old.owner != session.owner) DeploymentChannel.cancel(old.owner);
-        DeploymentChannel.cancel(session.owner);
+        if (old != null) invalidate(old, Reason.REPLACED);
+        if (old == null || old.owner != session.owner) DeploymentChannel.cancel(session.owner);
     }
 
     private static Reason invalidReason(Session session) {
@@ -288,7 +288,10 @@ public final class DeploymentSessionService {
         if (sessions != null) {
             var current = sessions.get(player.getUUID());
             if (current != null && current.owner != player) return;
-            if (sessions.remove(player.getUUID()) != null) DeploymentDiagnostics.record(player.server, reason);
+            if (sessions.remove(player.getUUID()) != null) {
+                if (reason == Reason.DISCONNECTED) DeploymentDiagnostics.record(player.server, reason);
+                else invalidate(current, reason);
+            }
         }
         WINDOWS.remove(player.getUUID());
     }

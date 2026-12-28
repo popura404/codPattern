@@ -278,11 +278,15 @@ public final class MapToolGameTests {
     }
 
     public static ServerPlayer player(GameTestHelper helper, boolean administrator, List<Packet<?>> sent) {
+        return player(helper, () -> administrator, sent);
+    }
+
+    public static ServerPlayer player(GameTestHelper helper, java.util.function.BooleanSupplier admin, List<Packet<?>> sent) {
         var server = helper.getLevel().getServer();
         var player = new ServerPlayer(server, helper.getLevel(), new GameProfile(UUID.randomUUID(), "map-tool-test")) {
-            @Override public boolean hasPermissions(int permission) { return administrator && permission <= 2; }
+            @Override public boolean hasPermissions(int permission) { return admin.getAsBoolean() && permission <= 2; }
             @Override public net.minecraft.commands.CommandSourceStack createCommandSourceStack() {
-                return super.createCommandSourceStack().withPermission(administrator ? 2 : 0);
+                return super.createCommandSourceStack().withPermission(admin.getAsBoolean() ? 2 : 0);
             }
         };
         var connection = new Connection(PacketFlow.SERVERBOUND) {
