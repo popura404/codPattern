@@ -96,6 +96,24 @@ public final class RoomTerminationService {
         return service == null ? Optional.empty() : Optional.of(service.diagnostics());
     }
 
+    /** Inspect only already loaded records. In particular, state(room) would create a generation. */
+    public static synchronized String inspectRoom(MinecraftServer server, RoomId room) {
+        var service = SERVICES.get(server);
+        if (service == null) return "unloaded";
+        service.thread();
+        var state = service.data.rooms.get(room.encode());
+        var progress = service.progress(room);
+        var reasons = new java.util.ArrayList<String>();
+        if (service.loadFailure != null) reasons.add("ledger_error");
+        if (service.hasLease(room)) reasons.add("lease");
+        if (state != null && state.executing) reasons.add("ending");
+        if (state != null && state.terminated && !state.complete) reasons.add("pending_cleanup");
+        if (progress.onlinePending() > 0) reasons.add("online=" + progress.onlinePending());
+        if (progress.offlinePending() > 0) reasons.add("offline=" + progress.offlinePending());
+        if (progress.pendingEntities() > 0) reasons.add("registered_entities=" + progress.pendingEntities());
+        return reasons.isEmpty() ? "-" : String.join(", ", reasons);
+    }
+
     public record Diagnostics(boolean loadFailed, int pendingRooms, int onlinePending, int offlinePending,
                               int pendingEntities, int pendingTransfers, int failedPlayers, int failedRooms,
                               Map<String, Integer> failureStages) {

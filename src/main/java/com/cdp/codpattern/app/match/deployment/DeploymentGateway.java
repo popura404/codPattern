@@ -50,10 +50,20 @@ public final class DeploymentGateway {
         return new Handle(s.grant.session(), s.grant.world(), s.grant.dimension());
     }
 
+    /** Does not renew or grant access. A subsequent action still checks the current session. */
+    public static boolean isCurrent(ServerPlayer player, Handle token) {
+        if (player == null || token == null || !player.server.isSameThread()) return false;
+        var current = DeploymentSessionService.find(player);
+        return current != null && handle(current).equals(token);
+    }
+
     private static Session require(ServerPlayer player, Handle token) {
         if (!player.server.isSameThread()) throw new IllegalStateException("Off server thread");
         var s = DeploymentSessionService.find(player);
-        if (s == null || !handle(s).equals(token)) throw new SecurityException("expired");
+        if (s == null || !handle(s).equals(token)) {
+            if (s != null) DeploymentDiagnostics.record(player.server, DeploymentDiagnostics.Reason.OLD_HANDLE);
+            throw new SecurityException("expired");
+        }
         return s;
     }
 

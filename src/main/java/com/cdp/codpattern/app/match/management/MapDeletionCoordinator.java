@@ -74,6 +74,15 @@ public final class MapDeletionCoordinator {
         }
     }
     /** Read the in-memory counters only. Never open storage or expire receipts from diagnostics. */
+    public static String inspectStage(MinecraftServer server, RoomId room) {
+        if (!server.isSameThread()) throw new IllegalStateException("Deletion diagnostics off server thread");
+        var coordinator = INSTANCES.get(server);
+        if (coordinator == null) return "unloaded";
+        if (coordinator.corrupt) return "repair_required";
+        var operation = coordinator.active(room);
+        return operation == null ? "-" : operation.stage.name();
+    }
+
     public static Optional<Capacity> capacity(MinecraftServer server) {
         var coordinator = INSTANCES.get(server);
         return coordinator == null ? Optional.empty() : Optional.of(coordinator.records.capacity(coordinator.corrupt));

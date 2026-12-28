@@ -566,6 +566,11 @@ public final class DeploymentWorkspace {
         }
     }
 
+    boolean memoryOnly() {
+        return (creation != null && creation.memoryOnly()) || (draft != null && draft.memoryOnly())
+                || (elements != null && elements.memoryOnly());
+    }
+
     public void close() {
         if (!closed && creation != null) creation.flush();
         if (!closed && draft != null) draft.flush();

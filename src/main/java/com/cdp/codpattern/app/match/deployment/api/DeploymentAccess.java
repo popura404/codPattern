@@ -20,6 +20,10 @@ public final class DeploymentAccess {
     public static Optional<Handle> open(ServerPlayer player, ResourceLocation binding, InteractionHand hand) {
         return DeploymentGateway.open(player, binding, hand);
     }
+    /** Optional server-thread probe. Does not extend the lifetime or replace write-time validation. */
+    public static boolean isCurrent(ServerPlayer player, Handle handle) {
+        return DeploymentGateway.isCurrent(player, handle);
+    }
     public static List<Capability> catalog(ServerPlayer player, Handle handle) {
         return DeploymentGateway.catalog(player, handle);
     }

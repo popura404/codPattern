@@ -107,6 +107,7 @@ public final class DeploymentSourceGameTests {
             DeploymentSessionService.receive(admin, new MapToolRequest(MapToolRequest.Action.READ, handle.session(), 2,
                     ToolKind.DEPLOYMENT, ToolSource.of(hand), RoomId.of("frontline", "probe")));
             helper.assertTrue(s.baseline == null && s.sequence == 0, "V1 read accepted a dedicated grant");
+            helper.assertTrue(DeploymentAccess.isCurrent(admin, handle), "live binding probe");
             stack.getOrCreateTag().putString("Owner", "different");
             helper.assertTrue(DeploymentSessionService.find(admin) == null, "changed NBT retained grant");
             stack.getOrCreateTag().putString("Owner", "original");
@@ -115,10 +116,47 @@ public final class DeploymentSourceGameTests {
             helper.assertTrue(!replacement.session().equals(handle.session()), "reused grant");
             admin.setItemInHand(hand, stack.copy());
             helper.assertTrue(!DeploymentSessionService.editing(admin), "different stack with same item and NBT");
+            var counts = DeploymentDiagnostics.inspect(admin.server).expired();
+            helper.assertTrue(counts.containsKey(DeploymentDiagnostics.Reason.TAG)
+                    && counts.containsKey(DeploymentDiagnostics.Reason.ITEM), "binding invalidation diagnostics");
         } finally {
             logout(admin);
             logout(denied);
         }
+    }
+
+    @GameTest(template = "empty", batch = "deployment_sources", timeoutTicks = 100)
+    public static void reasonAndCurrentHandleNeverRenewAGrant(GameTestHelper helper) {
+        var actor = MapToolGameTests.player(helper, true, new ArrayList<>());
+        try {
+            open(actor, ToolSource.KEY);
+            var first = DeploymentSessionService.find(actor);
+            var handle = new DeploymentAccess.Handle(first.grant.session(), first.grant.world(), first.grant.dimension());
+            int tick = --first.touched;
+            helper.assertTrue(DeploymentAccess.isCurrent(actor, handle) && first.touched == tick,
+                    "probe renewed or rejected an active grant");
+            open(actor, ToolSource.KEY);
+            var current = DeploymentSessionService.find(actor);
+            helper.assertTrue(!DeploymentAccess.isCurrent(actor, handle), "old handle revived after replacement");
+            try {
+                DeploymentAccess.catalog(actor, handle);
+                helper.fail("old handle still reads catalog");
+            } catch (SecurityException expected) {
+                helper.assertTrue("expired".equals(expected.getMessage()), "old API must preserve its exception contract");
+            }
+            current.touched -= 36001;
+            var now = new DeploymentAccess.Handle(current.grant.session(), current.grant.world(), current.grant.dimension());
+            helper.assertTrue(!DeploymentAccess.isCurrent(actor, now), "timed-out handle revived");
+            var stats = DeploymentDiagnostics.inspect(actor.server);
+            for (var reason : java.util.List.of(DeploymentDiagnostics.Reason.TIMEOUT, DeploymentDiagnostics.Reason.REPLACED,
+                    DeploymentDiagnostics.Reason.OLD_HANDLE))
+                helper.assertTrue(stats.expired().getOrDefault(reason, 0L) > 0L, "missing invalidation category " + reason);
+            DeploymentDiagnostics.failed(actor.server, "not-a-public-code-" + now.session());
+            helper.assertTrue("other".equals(DeploymentDiagnostics.inspect(actor.server).lastFailure()), "provider data leaked");
+        } finally {
+            logout(actor);
+        }
+        helper.succeed();
     }
 
     private static void open(ServerPlayer admin, ToolSource source) {

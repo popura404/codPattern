@@ -155,6 +155,7 @@ public final class DeploymentWrites {
             }
             return applied;
         });
+        if (!result.success()) DeploymentDiagnostics.failed(player.server, result.error());
         if (request.reply() == null)
             ModNetworkChannel.sendToPlayer(new DeploymentReceipt(session.grant.session(), request.operation(), result), player);
         else request.reply().accept(result);

@@ -1,6 +1,7 @@
 package com.cdp.codpattern.app.match.deployment;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.deployment.DeploymentDiagnostics.Reason;
 import com.cdp.codpattern.adapter.forge.network.DeploymentChannel;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentToolBinding;
@@ -81,28 +82,35 @@ public final class DeploymentSessionService {
     static void install(Session session) {
         var old = ACTIVE.computeIfAbsent(session.owner.server, server -> new HashMap<>())
                 .put(session.owner.getUUID(), session);
+        if (old != null) DeploymentDiagnostics.record(session.owner.server, Reason.REPLACED);
         if (old != null && old.owner != session.owner) DeploymentChannel.cancel(old.owner);
         DeploymentChannel.cancel(session.owner);
     }
 
-    private static boolean valid(Session session) {
+    private static Reason invalidReason(Session session) {
         var player = session.owner;
+        if (session.connection == null || player.connection != session.connection
+                || !session.connection.connection.isConnected()) return Reason.DISCONNECTED;
+        if (!player.isAlive()) return Reason.DEATH;
         // Identical item IDs in different slots can carry unrelated legacy selections.
-        return session.connection != null && player.connection == session.connection
-                && session.connection.connection.isConnected()
-                && (session.openedStack == null || player.getItemInHand(session.grant.source().hand()) == session.openedStack)
-                && player.server.getTickCount() - session.touched <= TIMEOUT
-                && session.grant.dimension().equals(player.level().dimension().location().toString())
-                && session.grant.world().equals(ToolWorldIdentity.get(player.server))
-                && DeploymentSources.valid(session);
+        if (session.openedStack != null && player.getItemInHand(session.grant.source().hand()) != session.openedStack)
+            return Reason.ITEM;
+        if (player.server.getTickCount() - session.touched > TIMEOUT) return Reason.TIMEOUT;
+        if (!session.grant.dimension().equals(player.level().dimension().location().toString())) return Reason.DIMENSION;
+        if (!session.grant.world().equals(ToolWorldIdentity.get(player.server))) return Reason.WORLD;
+        if (DeploymentSources.valid(session)) return null;
+        if (!ToolAccessHelper.hasAdminAccess(player)) return Reason.PERMISSION;
+        return session.binding != null && !java.util.Objects.equals(session.openedTag, session.openedStack.getTag())
+                ? Reason.TAG : Reason.SOURCE;
     }
 
     static Session find(ServerPlayer player) {
         var session = ACTIVE.getOrDefault(player.server, Map.of()).get(player.getUUID());
         if (session == null || session.owner != player) return null;
-        if (!valid(session)) {
+        var reason = invalidReason(session);
+        if (reason != null) {
             ACTIVE.get(player.server).remove(player.getUUID(), session);
-            invalidate(session);
+            invalidate(session, reason);
             return null;
         }
         return session;
@@ -252,9 +260,10 @@ public final class DeploymentSessionService {
         Session first = null;
         for (var it = sessions.values().iterator(); it.hasNext(); ) {
             var session = it.next();
-            if (!valid(session)) {
+            var reason = invalidReason(session);
+            if (reason != null) {
                 it.remove();
-                invalidate(session);
+                invalidate(session, reason);
                 continue;
             }
             session.writes.fragments.expire(server.getTickCount());
@@ -265,34 +274,36 @@ public final class DeploymentSessionService {
         if (first != null) first.writes.flush(first);
     }
 
-    private static void invalidate(Session session) {
+    private static void invalidate(Session session, Reason reason) {
+        DeploymentDiagnostics.record(session.owner.server, reason);
         var owner = session.owner;
         DeploymentChannel.cancel(owner);
         if (owner.connection != null && owner.connection == session.connection && owner.connection.connection.isConnected())
-            ModNetworkChannel.sendToPlayer(new MapToolReply(session.grant.session(), 0, null, "expired"), owner);
+            ModNetworkChannel.sendToPlayer(new MapToolReply(session.grant.session(), 0, null, reason.key()), owner);
     }
 
-    private static void release(ServerPlayer player) {
+    private static void release(ServerPlayer player, Reason reason) {
         DeploymentChannel.cancel(player);
         var sessions = ACTIVE.get(player.server);
         if (sessions != null) {
             var current = sessions.get(player.getUUID());
             if (current != null && current.owner != player) return;
-            sessions.remove(player.getUUID());
+            if (sessions.remove(player.getUUID()) != null) DeploymentDiagnostics.record(player.server, reason);
         }
         WINDOWS.remove(player.getUUID());
     }
 
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) release(player);
+        if (event.getEntity() instanceof ServerPlayer player) release(player, Reason.DISCONNECTED);
     }
     @SubscribeEvent public static void death(LivingDeathEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) release(player);
+        if (event.getEntity() instanceof ServerPlayer player) release(player, Reason.DEATH);
     }
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) release(player);
+        if (event.getEntity() instanceof ServerPlayer player) release(player, Reason.DIMENSION);
     }
     @SubscribeEvent public static void stop(ServerStoppingEvent event) {
+        DeploymentDiagnostics.clear(event.getServer());
         ACTIVE.remove(event.getServer());
         WINDOWS.clear();
     }

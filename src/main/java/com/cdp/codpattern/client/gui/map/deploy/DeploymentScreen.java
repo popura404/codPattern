@@ -45,6 +45,14 @@ public final class DeploymentScreen extends Screen {
     }
 
     public ToolGrant grant() { return grant; }
+
+    /** Invoked after removed() has flushed drafts against the original grant and world. */
+    public Component expiryNotice(Component reason) {
+        if (workspace.memoryOnly()) return Component.translatable("screen.codpattern.deploy.reopen_memory", reason);
+        if (workspace.dirty() || workspace.creation() != null)
+            return Component.translatable("screen.codpattern.deploy.reopen_draft", reason);
+        return reason;
+    }
     public void bindingResult(String code) {
         if (!active()) return;
         workspace.bindingResult(code);

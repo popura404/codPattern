@@ -196,8 +196,12 @@ public final class MapToolsClient {
                 bound = null;
                 DeploymentLink.clear();
             }
-        } else if (!context.valid() || !(mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen)) {
+        } else if (!(mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen)) {
             close(grant);
+        } else if (!context.valid()) {
+            String reason = context.level() != mc.level ? "expired_dimension"
+                    : context.owner() != mc.player || !context.owner().isAlive() ? "expired_death" : "expired_item";
+            expire(mc, reason);
         } else if (writing != null && writing.until() < System.nanoTime()) {
             var previous = writing;
             writing = new Write(previous.id(), previous.send(), previous.callback(), System.nanoTime() + 10_000_000_000L, true);
@@ -214,6 +218,20 @@ public final class MapToolsClient {
         } else if (pending != null && pending.until < System.nanoTime()) {
             finish(null, "error");
         }
+    }
+
+    private static void expire(Minecraft mc, String error) {
+        var screen = mc.screen;
+        var previous = context;
+        close(grant);
+        if (screen instanceof MapManagementScreen || screen instanceof DeploymentScreen) mc.setScreen(null);
+        if (mc.player == null || mc.player != previous.owner() || !previous.connection().isConnected()) return;
+        // Only select a local translation key. Unknown codes from another build use the V1 fallback.
+        String code = java.util.Arrays.stream(DeploymentDiagnostics.Reason.values())
+                .map(DeploymentDiagnostics.Reason::key).filter(error::equals).findFirst().orElse("expired");
+        var reason = Component.translatable("screen.codpattern.deploy." + code);
+        mc.player.displayClientMessage(screen instanceof DeploymentScreen editor
+                ? editor.expiryNotice(reason) : reason, true);
     }
 
     public static void reply(Connection connection, MapToolReply response) {
@@ -255,9 +273,7 @@ public final class MapToolsClient {
                     ? new MapManagementScreen(offered) : new DeploymentScreen(offered, context.legacy()));
         } else if (grant.session().equals(response.token())) {
             if (response.sequence() == 0 || response.error().equals("expired")) {
-                close(grant);
-                if (mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen) mc.setScreen(null);
-                if (mc.player != null) mc.player.displayClientMessage(Component.translatable("screen.codpattern.deploy.expired"), true);
+                expire(mc, response.error());
             } else if (binding == response.sequence() && mc.screen instanceof DeploymentScreen host) {
                 binding = 0;
                 host.bindingResult(response.error());

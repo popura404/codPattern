@@ -19,6 +19,9 @@
     "refit.RefitRefreshPacketMixin"
   ],
   "client": [
+    "accessor.ChatLayoutAccessor",
+    "accessor.ToastLayoutAccessor",
+    "accessor.ToastEntryAccessor",
     "accessor.EntityAccessor",
     "accessor.AbstractContainerScreenAccessor",
     "client.MouseHandlerMixin",

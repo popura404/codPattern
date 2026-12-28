@@ -9,6 +9,7 @@ import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.ClientModeRuntimeState;
 import com.cdp.codpattern.client.ClientTdmState;
 import com.cdp.codpattern.client.TdmCombatMarkerTracker;
+import com.cdp.codpattern.client.extension.HudLayout;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.minimap.MinimapClient;
 import com.cdp.codpattern.client.state.KillFeedEntry;
@@ -56,6 +57,7 @@ public class TdmHudOverlay implements IGuiOverlay {
     private static final int KILL_FEED_FALLBACK_BASE_HEIGHT = 9;
     private static final int KILL_FEED_MIN_ROW_HEIGHT = 14;
     private static final int HUD_MARGIN = 8;
+    private static final ResourceLocation SCORES = ResourceLocation.fromNamespaceAndPath("codpattern", "team_scores");
     private static final int SCORE_ROW_HEIGHT = 19;
     private static final int SCORE_FOOTER_HEIGHT = 20;
     private static final int SCORE_TRACK_WIDTH = 68;
@@ -367,7 +369,10 @@ public class TdmHudOverlay implements IGuiOverlay {
         scoreTracks.keySet().retainAll(standings.scores().keySet());
         int limit = ClientModeRuntimeState.snapshot(ClientTdmState.roomContextName())
                 .map(TdmScoreGoal::limit).orElse(TdmScoreGoal.DEFAULT_LIMIT);
-        int y = MinimapClient.visibleBounds(screenHeight).map(bounds -> bounds.bottom() + 4).orElse(HUD_MARGIN);
+        var layout = HudLayout.current().orElse(null);
+        int y = layout == null
+                ? MinimapClient.visibleBounds(screenHeight).map(bounds -> bounds.bottom() + 4).orElse(HUD_MARGIN)
+                : layout.minimap().map(bounds -> bounds.bottom() + 4).orElse(HUD_MARGIN);
         // Use one transform for the scores, feed and icons so small windows still fit all three rows.
         float scale = Math.min(GuiTextHelper.referenceScale(), Math.min(screenWidth / 640f, screenHeight / 360f));
         if (scale <= 0) return;
@@ -381,6 +386,10 @@ public class TdmHudOverlay implements IGuiOverlay {
         int page = Math.floorMod((Util.getMillis() - scorePageStart) / 4000L, pages);
         int first = page * pageSize;
         int panelHeight = SCORE_FOOTER_HEIGHT + Math.min(teamCount, pageSize) * SCORE_ROW_HEIGHT;
+        if (layout != null) {
+            layout.reserve(SCORES, new HudLayout.Bounds(HUD_MARGIN, y,
+                    HUD_MARGIN + (int) Math.ceil(135 * scale), y + (int) Math.ceil(panelHeight * scale)));
+        }
         graphics.pose().pushPose();
         graphics.pose().translate(HUD_MARGIN, y, 0);
         graphics.pose().scale(scale, scale, 1);

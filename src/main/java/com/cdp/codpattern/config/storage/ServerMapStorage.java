@@ -45,6 +45,27 @@ public final class ServerMapStorage {
     public static synchronized ServerMapStorage get(MinecraftServer server) {
         return INSTANCES.computeIfAbsent(Objects.requireNonNull(server), ServerMapStorage::new);
     }
+    /** Inspect already loaded state without starting migration, detection or repair. */
+    public static String inspectLocks(MinecraftServer server, String mode) {
+        if (!server.isSameThread()) throw new IllegalStateException("Storage diagnostics off server thread");
+        ServerMapStorage storage;
+        synchronized (ServerMapStorage.class) { storage = INSTANCES.get(server); }
+        if (storage == null) return "unloaded";
+        synchronized (storage) {
+            var locks = new java.util.ArrayList<String>();
+            if (storage.closing) locks.add("closing");
+            if (storage.commandBusy.get()) locks.add("migration_busy");
+            if (storage.managementBlockedAll) locks.add("management_recovery_all");
+            if (storage.managementRecovery.contains(mode)) locks.add("management_recovery");
+            if (storage.deploymentPending(mode)) locks.add("deployment_recovery=" + storage.deploymentRecovery.get(mode).size());
+            if (storage.managementReserved(mode)) locks.add("management_busy");
+            if (storage.locked.contains(mode)) locks.add("migration");
+            if (("frontline".equals(mode) || "teamdeathmatch".equals(mode))
+                    && storage.migration.commonRulesPending()) locks.add("common_rules");
+            return locks.isEmpty() ? "-" : String.join(", ", locks);
+        }
+    }
+
     public static ServerMapStorage current() { return get(ServerLifecycleHooks.getCurrentServer()); }
     public MapStorageMigration migration() { return migration; }
     public MapDefaultsStore defaults() { return defaults; }
