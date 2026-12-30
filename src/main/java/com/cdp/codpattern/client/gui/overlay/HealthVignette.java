@@ -6,6 +6,7 @@ import com.cdp.codpattern.client.PlayerHealthBar;
 final class HealthVignette {
     static final float LOW_HEALTH = .35f;
     private static final float IMPACT_TICKS = 11f;
+    private static final float MAX_DIM_ALPHA = .10f;
     private int entityId;
     private double lastTime = Double.NaN;
     private double hitTime;
@@ -14,10 +15,11 @@ final class HealthVignette {
     private float peak;
     private float low;
     private double phase;
+    private float wave;
 
     void reset() {
         lastTime = Double.NaN;
-        low = peak = 0;
+        low = peak = wave = 0;
         phase = 0;
     }
 
@@ -44,6 +46,7 @@ final class HealthVignette {
         low += (target - low) * (float) -Math.expm1(-elapsed / (target > low ? 2.5 : 3.5));
         if (target == 0 && low < .005f) low = 0;
         phase = low == 0 ? 0 : (phase + elapsed / (27 - 12 * low)) % 1;
+        wave = low == 0 ? 0 : .5f - .5f * (float) Math.cos(phase * 2 * Math.PI);
     }
 
     private float impactAt(double time) {
@@ -57,8 +60,11 @@ final class HealthVignette {
     }
 
     float breathing() {
-        if (low == 0) return 0;
-        float wave = .5f - .5f * (float) Math.cos(phase * 2 * Math.PI);
         return low * (.55f + .45f * wave);
+    }
+
+    float dimming() {
+        // Let the center brighten between breaths while the red rim remains visible.
+        return MAX_DIM_ALPHA * low * (.2f + .8f * wave);
     }
 }
