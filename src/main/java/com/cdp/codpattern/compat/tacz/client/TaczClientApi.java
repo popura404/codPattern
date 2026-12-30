@@ -30,6 +30,10 @@ import java.util.Optional;
 
 @OnlyIn(Dist.CLIENT)
 public final class TaczClientApi {
+    private static final ResourceLocation AUTO_ICON = ResourceLocation.fromNamespaceAndPath("tacz", "textures/hud/fire_mode_auto.png");
+    private static final ResourceLocation BURST_ICON = ResourceLocation.fromNamespaceAndPath("tacz", "textures/hud/fire_mode_burst.png");
+    private static final ResourceLocation SEMI_ICON = ResourceLocation.fromNamespaceAndPath("tacz", "textures/hud/fire_mode_semi.png");
+
     private TaczClientApi() {
     }
 
@@ -45,8 +49,8 @@ public final class TaczClientApi {
         return TaczGatewayProvider.gateway().resolveMaxReserveAmmo(stack);
     }
 
-    public record WeaponCard(ResourceLocation gunId, ResourceLocation texture, int rounds,
-                             String reserve, boolean warning) {}
+    public record WeaponCard(ResourceLocation gunId, ResourceLocation texture, ResourceLocation fireModeIcon,
+                             int rounds, String reserve, boolean warning) {}
 
     public static boolean supportsWeaponCard(ItemStack stack) {
         return weaponCardData(stack).isPresent();
@@ -72,7 +76,13 @@ public final class TaczClientApi {
             String reserve = !IGunOperator.fromLivingEntity(player).needCheckAmmo() || data.getReloadData().isInfinite() ? "∞"
                     : gun.useDummyAmmo(stack) ? Integer.toString(resolveReserveAmmo(stack))
                     : inventoryReserve(player.getInventory(), stack);
-            return new WeaponCard(gun.getGunId(stack), getGunHudTexture(stack), rounds, reserve, warning);
+            // Match TaCZ's HUD fallback and re-read the selector even when the gun and ammo are unchanged.
+            ResourceLocation fireModeIcon = switch (gun.getFireMode(stack)) {
+                case AUTO -> AUTO_ICON;
+                case BURST -> BURST_ICON;
+                case SEMI, UNKNOWN -> SEMI_ICON;
+            };
+            return new WeaponCard(gun.getGunId(stack), getGunHudTexture(stack), fireModeIcon, rounds, reserve, warning);
         });
     }
 

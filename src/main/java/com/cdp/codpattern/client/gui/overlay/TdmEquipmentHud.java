@@ -29,6 +29,9 @@ final class TdmEquipmentHud {
     private static final int CARD_HEIGHT = 112;
     private static final int GUN_WIDTH = 261;
     private static final int GUN_HEIGHT = GUN_WIDTH / 3;
+    private static final int AMMO_DIVIDER_X = 277;
+    private static final int FIRE_MODE_SIZE = 32;
+    private static final int FIRE_MODE_GAP = 4;
 
     private int playerId;
     private long previousFrame;
@@ -113,7 +116,7 @@ final class TdmEquipmentHud {
         drawGunImage(graphics, stack, card.texture());
         String name = GuiTextHelper.ellipsize(font, stack.getHoverName(), GUN_WIDTH / 2);
         text(graphics, font, name, GUN_WIDTH - font.width(name) * 2, 92, 2, IVORY);
-        UiCanvas.of(graphics).fill(277, 0, 277 + hairline, CARD_HEIGHT, 0x91F3F4E6);
+        UiCanvas.of(graphics).fill(AMMO_DIVIDER_X, 0, AMMO_DIVIDER_X + hairline, CARD_HEIGHT, 0x91F3F4E6);
 
         int color = card.warning() ? WARNING : IVORY;
         float flash = 1 - Mth.clamp((now - reloadTime) / 260f, 0f, 1f);
@@ -125,14 +128,12 @@ final class TdmEquipmentHud {
                 72 - (font.lineHeight - 2) * size, size, color);
 
         int reserveWidth = Math.max(1, font.width(card.reserve()) - 1);
-        float reserveScale = Math.min(2.55f, 67f / reserveWidth);
+        int available = CARD_WIDTH - AMMO_DIVIDER_X - FIRE_MODE_SIZE - 2 * FIRE_MODE_GAP;
+        float reserveScale = Math.min(2.55f, (float) available / reserveWidth);
         int reserveX = CARD_WIDTH - Math.round(reserveWidth * reserveScale);
         text(graphics, font, card.reserve(), reserveX, 106 - (font.lineHeight - 2) * reserveScale, reserveScale, IVORY);
-        for (int i = 0; i < 3; i++) {
-            int x = reserveX - 24 + i * 6;
-            UiCanvas.of(graphics).fill(x + 1, 92, x + 3, 95, IVORY);
-            UiCanvas.of(graphics).fill(x, 95, x + 4, 104, IVORY);
-        }
+        UiCanvas.of(graphics).blitTinted(card.fireModeIcon(), reserveX - FIRE_MODE_SIZE - FIRE_MODE_GAP,
+                97 - FIRE_MODE_SIZE / 2, FIRE_MODE_SIZE, FIRE_MODE_SIZE, IVORY);
     }
 
     private static void drawGunImage(GuiGraphics graphics, ItemStack stack, ResourceLocation texture) {
