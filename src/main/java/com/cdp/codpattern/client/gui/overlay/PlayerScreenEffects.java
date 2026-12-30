@@ -13,12 +13,13 @@ import net.minecraft.client.player.LocalPlayer;
 public final class PlayerScreenEffects {
     private static final HealthVignette animation = new HealthVignette();
     private static final float CORNER = (float) Math.sqrt(2);
+    private static final float[] RIM_STOPS = {0f, .625f, .685f, .745f, .86f, 1f};
     private static final RadialGradient IMPACT = new RadialGradient(0, 0, CORNER,
             new int[]{0x00C51A16, 0x00C51A16, 0x19C31512, 0x81B30E10, 0xB486080D, 0xD03D0307},
-            new float[]{0f, .55f, .645f, .725f, .83f, 1f}, Shader.TileMode.CLAMP, null);
+            RIM_STOPS, Shader.TileMode.CLAMP, null);
     private static final RadialGradient BREATH = new RadialGradient(0, 0, CORNER,
             new int[]{0x00900D13, 0x00900D13, 0x239C0B12, 0x80860810, 0xB050050B, 0xDE1D0308},
-            new float[]{0f, .48f, .61f, .72f, .85f, 1f}, Shader.TileMode.CLAMP, null);
+            RIM_STOPS, Shader.TileMode.CLAMP, null);
 
     private PlayerScreenEffects() {}
 
@@ -46,12 +47,12 @@ public final class PlayerScreenEffects {
                 canvas.drawRect(-1, -1, 1, 1, paint);
             }
             if (impact > 0) {
-                // Let the rim recede toward the edges as the hit fades.
-                float spread = 1.065f - .08f * impact;
+                // Start at the breathing rim's radius on a full hit, then recede as it fades.
+                float spread = 1f + .065f * (1f - impact);
                 canvas.scale(spread, spread);
                 paint.setShader(IMPACT);
                 paint.setAlphaF(impact);
-                canvas.drawRect(-1.02f, -1.02f, 1.02f, 1.02f, paint);
+                canvas.drawRect(-1, -1, 1, 1, paint);
             }
         } finally {
             canvas.restore();
