@@ -1,5 +1,8 @@
 package com.phasetranscrystal.fpsmatch.common.client.screen;
 
+import com.cdp.codpattern.client.gui.modern.CanvasButton;
+import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.phasetranscrystal.fpsmatch.FPSMatch;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
 import com.phasetranscrystal.fpsmatch.common.item.TdmToolText;
@@ -59,10 +62,9 @@ public class MapCreatorToolScreen extends Screen {
         int left = 18;
         int top = Math.max(18, (this.height - PANEL_HEIGHT) / 2);
 
-        this.typeButton = this.addRenderableWidget(new Button.Builder(Component.empty(), button -> cycleType())
-                .pos(left + 110, top + 20)
-                .size(172, 20)
-                .build());
+        this.typeButton = this.addRenderableWidget(CanvasButton.create(
+                Component.empty(), button -> cycleType(),
+                left + 110, top + 20, 172, 20));
 
         this.mapNameField = addTextField(left + 110, top + 52, 172, 18, 64, value -> true);
         this.pos1XField = addIntField(left + 110, top + 90);
@@ -72,14 +74,12 @@ public class MapCreatorToolScreen extends Screen {
         this.pos2YField = addIntField(left + 166, top + 120);
         this.pos2ZField = addIntField(left + 222, top + 120);
 
-        this.createButton = this.addRenderableWidget(new Button.Builder(Component.translatable("gui.fpsm.map_creator.create"), button -> createMap())
-                .pos(left + 18, top + 154)
-                .size(122, 20)
-                .build());
-        this.addRenderableWidget(new Button.Builder(Component.translatable("gui.fpsm.close"), button -> onClose())
-                .pos(left + 160, top + 154)
-                .size(122, 20)
-                .build());
+        this.createButton = this.addRenderableWidget(CanvasButton.create(
+                Component.translatable("gui.fpsm.map_creator.create"), button -> createMap(),
+                left + 18, top + 154, 122, 20));
+        this.addRenderableWidget(CanvasButton.create(
+                Component.translatable("gui.fpsm.close"), button -> onClose(),
+                left + 160, top + 154, 122, 20));
         updateTypeButton();
         loadFromHeldTool();
     }
@@ -110,23 +110,24 @@ public class MapCreatorToolScreen extends Screen {
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+        var ui = UiCanvas.of(guiGraphics);
         int left = 18;
         int top = Math.max(18, (this.height - PANEL_HEIGHT) / 2);
-        guiGraphics.fill(0, 0, this.width, this.height, SCREEN_OVERLAY);
-        guiGraphics.fill(left, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BACKGROUND);
-        guiGraphics.fill(left, top, left + PANEL_WIDTH, top + 1, PANEL_BORDER);
-        guiGraphics.fill(left, top + PANEL_HEIGHT - 1, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BORDER);
-        guiGraphics.fill(left, top, left + 1, top + PANEL_HEIGHT, PANEL_BORDER);
-        guiGraphics.fill(left + PANEL_WIDTH - 1, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BORDER);
+        ui.fill(0, 0, this.width, this.height, SCREEN_OVERLAY);
+        ui.fill(left, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BACKGROUND);
+        ui.fill(left, top, left + PANEL_WIDTH, top + 1, PANEL_BORDER);
+        ui.fill(left, top + PANEL_HEIGHT - 1, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BORDER);
+        ui.fill(left, top, left + 1, top + PANEL_HEIGHT, PANEL_BORDER);
+        ui.fill(left + PANEL_WIDTH - 1, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BORDER);
 
-        guiGraphics.drawString(this.font, this.title, left + 10, top + 8, 0xFFFFFF, false);
-        guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.map_creator.type"), left + 10, top + 26, 0xD0E3EA, false);
-        guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.map_creator.name"), left + 10, top + 58, 0xD0E3EA, false);
-        guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.map_creator.pos1"), left + 10, top + 96, 0xD0E3EA, false);
-        guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.map_creator.pos2"), left + 10, top + 126, 0xD0E3EA, false);
-        guiGraphics.drawString(this.font, Component.literal("X"), left + 112, top + 80, 0x8FA7B3, false);
-        guiGraphics.drawString(this.font, Component.literal("Y"), left + 168, top + 80, 0x8FA7B3, false);
-        guiGraphics.drawString(this.font, Component.literal("Z"), left + 224, top + 80, 0x8FA7B3, false);
+        ui.drawString(this.font, this.title, left + 10, top + 8, 0xFFFFFFFF, false);
+        ui.drawString(this.font, Component.translatable("gui.fpsm.map_creator.type"), left + 10, top + 26, 0xFFD0E3EA, false);
+        ui.drawString(this.font, Component.translatable("gui.fpsm.map_creator.name"), left + 10, top + 58, 0xFFD0E3EA, false);
+        ui.drawString(this.font, Component.translatable("gui.fpsm.map_creator.pos1"), left + 10, top + 96, 0xFFD0E3EA, false);
+        ui.drawString(this.font, Component.translatable("gui.fpsm.map_creator.pos2"), left + 10, top + 126, 0xFFD0E3EA, false);
+        ui.drawString(this.font, Component.literal("X"), left + 112, top + 80, 0xFF8FA7B3, false);
+        ui.drawString(this.font, Component.literal("Y"), left + 168, top + 80, 0xFF8FA7B3, false);
+        ui.drawString(this.font, Component.literal("Z"), left + 224, top + 80, 0xFF8FA7B3, false);
 
         super.render(guiGraphics, mouseX, mouseY, partialTick);
     }
@@ -199,7 +200,7 @@ public class MapCreatorToolScreen extends Screen {
     }
 
     private EditBox addTextField(int x, int y, int width, int height, int maxLength, Predicate<String> filter) {
-        EditBox editBox = new EditBox(this.font, x, y, width, height, Component.empty());
+        EditBox editBox = new CanvasEditBox(this.font, x, y, width, height, Component.empty());
         editBox.setMaxLength(maxLength);
         editBox.setFilter(filter);
         this.addRenderableWidget(editBox);

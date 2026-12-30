@@ -3,17 +3,15 @@ package com.cdp.codpattern.client.gui.screen.backpack;
 import com.cdp.codpattern.app.tdm.model.TdmClientModePresentations;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.KeycapRenderer;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutPlate.Tone;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.math.Axis;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
@@ -62,17 +60,12 @@ public final class BackpackUi {
     }
 
     public static void background(GuiGraphics g, int width, int height) {
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        // Neutralise the green in the original wash without letting the game HUD bleed through.
-        RenderSystem.setShaderColor(.94f, .75f, .78f, 1f);
-        g.blit(STUDIO_WASH, 0, 0, width, height, 0f, 0f, 192, 108, 192, 108);
-        RenderSystem.setShaderColor(.9f, .82f, 1f, .50f);
+        var ui = UiCanvas.of(g);
+        ui.blitTinted(STUDIO_WASH, 0, 0, width, height, 0xfff0bfc7);
         // Anchor the contour sheet to the preview side at its printed aspect ratio.
         int printWidth = Math.min(width, Math.round(height * 1.6f));
         int printHeight = Math.round(printWidth / 1.6f);
-        g.blit(CONTOURS, width - printWidth, 0, printWidth, printHeight, 0f, 0f, 960, 600, 960, 600);
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        ui.blitTinted(CONTOURS, width - printWidth, 0, printWidth, printHeight, 0x80e6d1ff);
     }
 
     public static void dialogPanel(GuiGraphics g, int x, int y, int w, int h) {
@@ -114,11 +107,20 @@ public final class BackpackUi {
 
     private static void blitInlay(GuiGraphics g, ResourceLocation texture, int x, int y, int w, int h,
                                   int u, int v, int sampleW, int sampleH, int textureW, int textureH, float opacity) {
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, opacity);
-        g.blit(texture, x, y, w, h, (float) u, (float) v, sampleW, sampleH, textureW, textureH);
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        var pose = g.pose();
+        pose.pushPose();
+        try {
+            if (sampleW < 0) {
+                // Mirror the destination, keeping the sampled atlas rectangle in ascending order.
+                pose.translate(2f * x + w, 0, 0);
+                pose.last().pose().scale(-1f, 1f, 1f);
+                u += sampleW;
+                sampleW = -sampleW;
+            }
+            UiCanvas.of(g).blit(texture, x, y, w, h, (float) u, (float) v, sampleW, sampleH, textureW, textureH, opacity);
+        } finally {
+            pose.popPose();
+        }
     }
 
     private static void slotInlay(GuiGraphics g, int x, int y, int w, int h, BackpackSlot slot, int variation,
@@ -138,25 +140,14 @@ public final class BackpackUi {
     }
 
     public static void horizontalGradient(GuiGraphics g, int x, int y, int w, int h, int left, int right) {
-        var pose = g.pose();
-        pose.pushPose();
-        pose.translate(x, y, 0);
-        pose.mulPose(Axis.ZN.rotationDegrees(90));
-        g.fillGradient(-h, 0, 0, w, left, right);
-        pose.popPose();
+        LoadoutPlate.horizontalGradient(g, x, y, w, h, left, right);
     }
 
     /** A printed plate with a raked leading or trailing edge. All four corners stay inside the widget. */
     public static void cutPlate(GuiGraphics g, int x, int y, int w, int h,
                                 int topLeftInset, int bottomRightInset, int color) {
         if (w <= 0 || h <= 0) return;
-        var pose = g.pose().last().pose();
-        var vertices = g.bufferSource().getBuffer(RenderType.gui());
-        vertices.vertex(pose, x + Mth.clamp(topLeftInset, 0, w), y, 0).color(color).endVertex();
-        vertices.vertex(pose, x, y + h, 0).color(color).endVertex();
-        vertices.vertex(pose, x + w - Mth.clamp(bottomRightInset, 0, w), y + h, 0).color(color).endVertex();
-        vertices.vertex(pose, x + w, y, 0).color(color).endVertex();
-        g.flush();
+        LoadoutPlate.cutPlate(g, x, y, w, h, topLeftInset, bottomRightInset, color);
     }
 
     public static void equipmentFace(GuiGraphics g, Button button, BackpackSlot slot, int variation,
@@ -322,7 +313,7 @@ public final class BackpackUi {
             int checkY = y + lineHeight(1f) / 2;
             for (int i = 0; i < 6; i++) {
                 int dy = i < 2 ? i : 4 - i;
-                g.fill(x + i, checkY + dy, x + i + 1, checkY + dy + 2, AMBER);
+                UiCanvas.of(g).fill(x + i, checkY + dy, x + i + 1, checkY + dy + 2, AMBER);
             }
             x += 9;
             width -= 9;
@@ -376,7 +367,7 @@ public final class BackpackUi {
         int end = leftAligned ? x + nameWidth : right - categoryWidth;
         if (end - start >= 12) {
             int seam = y + lineHeight(1f) / 2;
-            g.fill(start, seam, end, seam + 1, 0x80839CB5);
+            UiCanvas.of(g).fill(start, seam, end, seam + 1, 0x80839CB5);
             cutPlate(g, leftAligned ? end - 10 : start, seam - 1, 10, 3, 0, 2, MINT);
         }
         caption.category.render(g, x, y, w, INFO, leftAligned);

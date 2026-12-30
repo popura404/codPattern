@@ -1,5 +1,6 @@
 package com.cdp.codpattern.compat.tacz.client;
 
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.tacz.guns.api.GunProperties;
@@ -292,14 +293,14 @@ final class RefitStatsPanel {
                 if (top >= bottom) break;
             }
         } finally {
-            g.disableScissor();
+            UiCanvas.of(g).disableScissor();
         }
         if (max > 0) {
             int thumb = Math.min(height, Math.max(8, (int) ((double) height * height / (height + max))));
             int thumbY = y + (int) Math.round((height - thumb) * (double) offset / max);
             int right = x + width;
-            g.fill(right - 1, y, right, bottom, 0x663A4856);
-            g.fill(right - 1, thumbY, right, thumbY + thumb, BackpackUi.INFO);
+            UiCanvas.of(g).fill(right - 1, y, right, bottom, 0x663A4856);
+            UiCanvas.of(g).fill(right - 1, thumbY, right, thumbY + thumb, BackpackUi.INFO);
         }
     }
 
@@ -339,8 +340,8 @@ final class RefitStatsPanel {
         double base = Mth.clamp(row.baseBar(), 0, 1);
         int baseline = left + (int) Math.round((right - left) * base);
         int current = left + (int) Math.round((right - left) * Mth.clamp(row.baseBar() + row.changeBar(), 0, 1));
-        g.fill(left, y, right, y + 2, 0xFF3A4856);
+        UiCanvas.of(g).fill(left, y, right, y + 2, 0xFF3A4856);
         if (baseline > left) BackpackUi.horizontalGradient(g, left, y, baseline - left, 2, 0xFF6B98D8, 0xFF9BD9FF);
-        if (current != baseline) g.fill(Math.min(current, baseline), y, Math.max(current, baseline), y + 2, row.changeColor());
+        if (current != baseline) UiCanvas.of(g).fill(Math.min(current, baseline), y, Math.max(current, baseline), y + 2, row.changeColor());
     }
 }

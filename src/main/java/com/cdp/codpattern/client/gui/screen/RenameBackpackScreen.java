@@ -1,13 +1,14 @@
 package com.cdp.codpattern.client.gui.screen;
 
+import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.refit.BackpackActionButton;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.network.RenameBackpackPacket;
-import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
@@ -20,7 +21,7 @@ public class RenameBackpackScreen extends Screen {
     private final int backpackId;
     private final String currentName;
     private final Component header;
-    private EditBox nameBox;
+    private CanvasEditBox nameBox;
     private BackpackActionButton confirmButton;
 
     public RenameBackpackScreen(BackpackMenuScreen parent, int backpackId, String currentName) {
@@ -37,7 +38,7 @@ public class RenameBackpackScreen extends Screen {
         int centerY = this.height / 2;
         int left = centerX - BOX_WIDTH / 2;
 
-        nameBox = new EditBox(this.font, left, centerY - 20, BOX_WIDTH, 20,
+        nameBox = new CanvasEditBox(this.font, left, centerY - 20, BOX_WIDTH, 20,
                 Component.translatable("screen.codpattern.rename_backpack.name_label"));
         nameBox.setMaxLength(32);
         nameBox.setTextColor(BackpackUi.INK);
@@ -95,8 +96,7 @@ public class RenameBackpackScreen extends Screen {
         drawLine(graphics, header, centerY - 50, BackpackUi.INK);
         drawLine(graphics, PROMPT, centerY - 35, BackpackUi.MUTED);
         super.render(graphics, mouseX, mouseY, partialTick);
-        // Repaint the native border without changing EditBox text insets, selection or cursor placement.
-        graphics.renderOutline(nameBox.getX() - 1, nameBox.getY() - 1, nameBox.getWidth() + 2, nameBox.getHeight() + 2,
+        UiCanvas.of(graphics).renderOutline(nameBox.getX() - 1, nameBox.getY() - 1, nameBox.getWidth() + 2, nameBox.getHeight() + 2,
                 nameBox.isFocused() ? BackpackUi.MINT : 0xFF53677D);
     }
 

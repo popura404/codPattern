@@ -4,16 +4,14 @@ import com.cdp.codpattern.app.match.BuiltInGameModes;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.RoomId;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
+import icyllis.modernui.graphics.Canvas;
+import icyllis.modernui.graphics.Paint;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
-import org.joml.Matrix4f;
 
 /** Receives victim-only bearings on the client thread and draws a short-lived arc around the crosshair. */
 public final class DamageDirectionClient {
@@ -24,6 +22,7 @@ public final class DamageDirectionClient {
     private static final float[] UNIT_X = new float[SEGMENTS + 1];
     private static final float[] UNIT_Y = new float[SEGMENTS + 1];
     private static final float[] TAPER = new float[SEGMENTS + 1];
+    private static final PulseMesh MESH = new PulseMesh();
     private static String roomKey = "";
     private static boolean builtInMode;
     private static ClientLevel level;
@@ -93,34 +92,42 @@ public final class DamageDirectionClient {
         Minecraft mc = Minecraft.getInstance();
         if (STATE.pulses().isEmpty() || mc.options.hideGui || !canDisplay(mc)) return;
         float cameraYaw = mc.gameRenderer.getMainCamera().getYRot();
-        PoseStack poses = graphics.pose();
-        VertexConsumer vertices = graphics.bufferSource().getBuffer(RenderType.gui());
-        for (DamageDirectionState.Pulse pulse : STATE.pulses()) {
-            int alpha = Math.round(255 * pulse.opacity(owner.tickCount, partialTick));
-            if (alpha <= 0) continue;
-            drawPulse(vertices, poses, width, height, pulse.worldYaw(), cameraYaw, alpha);
+        Canvas canvas = UiCanvas.of(graphics).canvas();
+        Paint paint = Paint.obtain();
+        try {
+            for (DamageDirectionState.Pulse pulse : STATE.pulses()) {
+                int alpha = Math.round(255 * pulse.opacity(owner.tickCount, partialTick));
+                if (alpha <= 0) continue;
+                MESH.update(width, height, pulse.worldYaw(), cameraYaw, alpha);
+                paint.setColor(MESH.color);
+                canvas.drawVertices(Canvas.VertexMode.TRIANGLE_STRIP, MESH.points.length, MESH.points, 0,
+                        null, 0, null, 0, null, 0, 0, null, paint);
+            }
+        } finally {
+            paint.recycle();
         }
-        graphics.flush();
     }
 
-    static void drawPulse(VertexConsumer vertices, PoseStack poses, int width, int height,
-            float worldYaw, float cameraYaw, int alpha) {
-        poses.pushPose();
-        poses.translate(width * 0.5F, height * 0.5F, 0);
-        poses.mulPose(Axis.ZP.rotationDegrees(worldYaw - cameraYaw));
-        Matrix4f pose = poses.last().pose();
-        float radius = Math.min(width, height) * RADIUS_FRACTION;
-        float thickness = Math.max(2F, radius * 0.12F);
-        int color = (alpha << 24) | 0x991F22;
-        for (int i = 0; i < SEGMENTS; i++) {
-            int next = i + 1;
-            float innerLeft = radius - thickness * TAPER[i];
-            float innerRight = radius - thickness * TAPER[next];
-            vertices.vertex(pose, UNIT_X[i] * radius, UNIT_Y[i] * radius, 0F).color(color).endVertex();
-            vertices.vertex(pose, UNIT_X[i] * innerLeft, UNIT_Y[i] * innerLeft, 0F).color(color).endVertex();
-            vertices.vertex(pose, UNIT_X[next] * innerRight, UNIT_Y[next] * innerRight, 0F).color(color).endVertex();
-            vertices.vertex(pose, UNIT_X[next] * radius, UNIT_Y[next] * radius, 0F).color(color).endVertex();
+    /** One outer and inner vertex at each angle. Modern UI copies the strip when recording a draw. */
+    static final class PulseMesh {
+        final float[] points = new float[4 * (SEGMENTS + 1)];
+        int color;
+
+        void update(int width, int height, float worldYaw, float cameraYaw, int alpha) {
+            float radius = Math.min(width, height) * RADIUS_FRACTION;
+            float thickness = Math.max(2F, radius * 0.12F);
+            double angle = Math.toRadians(worldYaw - cameraYaw);
+            float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
+            color = (alpha << 24) | 0x991F22;
+            for (int i = 0; i <= SEGMENTS; i++) {
+                float x = cos * UNIT_X[i] - sin * UNIT_Y[i];
+                float y = sin * UNIT_X[i] + cos * UNIT_Y[i];
+                float inner = radius - thickness * TAPER[i];
+                points[i * 4] = width * .5F + x * radius;
+                points[i * 4 + 1] = height * .5F + y * radius;
+                points[i * 4 + 2] = width * .5F + x * inner;
+                points[i * 4 + 3] = height * .5F + y * inner;
+            }
         }
-        poses.popPose();
     }
 }

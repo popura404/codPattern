@@ -9,6 +9,7 @@ import com.cdp.codpattern.app.match.model.TeamDescriptor;
 import com.cdp.codpattern.client.ClientRoomViews;
 import com.cdp.codpattern.client.extension.StartVotePresentationRule;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.refit.ModeRoomActionButton;
 import com.cdp.codpattern.client.gui.screen.match.LobbyBackButton;
 import com.cdp.codpattern.client.gui.screen.match.LobbyCanvas;
@@ -32,11 +33,13 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FastColor;
+import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.glfw.GLFW;
 
@@ -67,6 +70,8 @@ public class ModeRoomScreen extends Screen {
     private ModeLobbyCaption emptyCaption;
     private Component header;
     private Component roomCount = Component.empty();
+    private List<FormattedCharSequence> tooltipLines;
+    private ClientTooltipPositioner tooltipPositioner;
     private int headerY;
     private boolean compact;
     private boolean detailsOpen;
@@ -210,7 +215,7 @@ public class ModeRoomScreen extends Screen {
             @Override
             public void renderWidget(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
                 if (isFocused() && minecraft.getLastInputType().isKeyboard()) {
-                    graphics.renderOutline(getX() - 1, getY() - 1, getWidth() + 2, getHeight() + 2, 0xBBFFFFFF);
+                    UiCanvas.of(graphics).renderOutline(getX() - 1, getY() - 1, getWidth() + 2, getHeight() + 2, 0xBBFFFFFF);
                 }
             }
         });
@@ -430,6 +435,21 @@ public class ModeRoomScreen extends Screen {
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);
+        if (tooltipLines != null) {
+            UiCanvas.of(graphics).renderTooltip(font, tooltipLines, tooltipPositioner, mouseX, mouseY);
+            tooltipLines = null;
+            tooltipPositioner = null;
+        }
+    }
+
+    // Keep widget hover delays and keyboard positioning, then draw after all buttons.
+    @Override
+    public void setTooltipForNextRenderPass(List<FormattedCharSequence> lines, ClientTooltipPositioner positioner,
+                                            boolean override) {
+        if (tooltipLines == null || override) {
+            tooltipLines = lines;
+            tooltipPositioner = positioner;
+        }
     }
 
     @Override
@@ -656,7 +676,7 @@ public class ModeRoomScreen extends Screen {
         }
         ModePreviewPanel.renderFullscreenModeLayer(graphics, width, height, mode, 1f);
         ModePreviewPanel.renderLobbyShade(graphics, width, height);
-        graphics.fill(0, 0, width, height, BACKGROUND_SCRIM);
+        UiCanvas.of(graphics).fill(0, 0, width, height, BACKGROUND_SCRIM);
     }
 
     /**

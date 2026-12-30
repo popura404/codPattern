@@ -33,7 +33,7 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
-import net.minecraft.client.gui.screens.ConfirmScreen;
+import com.cdp.codpattern.client.gui.screen.VoteDialogScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
@@ -97,8 +97,8 @@ public class ClientPacketHandler {
                 : Component.translatable("screen.codpattern.vote_dialog.message_end", initiatorName, roomName,
                         requiredVotes, totalVoters);
 
-        final ConfirmScreen[] voteDialogHolder = new ConfirmScreen[1];
-        ConfirmScreen voteDialog = new ConfirmScreen(accepted -> {
+        final VoteDialogScreen[] voteDialogHolder = new VoteDialogScreen[1];
+        VoteDialogScreen voteDialog = new VoteDialogScreen(accepted -> {
             if (activeVoteDialogScreen != voteDialogHolder[0] || !java.util.Objects.equals(voteContext, ClientRoomViews.current())) return;
             clearActiveVoteDialog(voteDialogHolder[0]);
             minecraft.setScreen(TaczRefitScreenBlocker.shouldBlock(previous) ? null : previous);

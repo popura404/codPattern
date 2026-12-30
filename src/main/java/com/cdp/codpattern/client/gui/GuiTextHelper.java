@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -167,7 +168,7 @@ public final class GuiTextHelper {
             int maxWidth,
             int color,
             boolean shadow) {
-        graphics.drawString(font, ellipsize(font, text, maxWidth), x, y, color, shadow);
+        UiCanvas.of(graphics).drawString(font, ellipsize(font, text, maxWidth), x, y, color, shadow);
     }
 
     public static void drawEllipsizedString(
@@ -179,7 +180,7 @@ public final class GuiTextHelper {
             int maxWidth,
             int color,
             boolean shadow) {
-        graphics.drawString(font, ellipsizeFormatted(font, text, maxWidth), x, y, color, shadow);
+        UiCanvas.of(graphics).drawString(font, ellipsizeFormatted(font, text, maxWidth), x, y, color, shadow);
     }
 
     public static void drawCenteredEllipsizedString(
@@ -192,7 +193,7 @@ public final class GuiTextHelper {
             int color,
             boolean shadow) {
         String fitted = ellipsize(font, text, maxWidth);
-        graphics.drawString(font, fitted, centerX - font.width(fitted) / 2, y, color, shadow);
+        UiCanvas.of(graphics).drawString(font, fitted, centerX - font.width(fitted) / 2, y, color, shadow);
     }
 
     public static void drawCenteredEllipsizedString(
@@ -205,7 +206,7 @@ public final class GuiTextHelper {
             int color,
             boolean shadow) {
         FormattedCharSequence fitted = ellipsizeFormatted(font, text, maxWidth);
-        graphics.drawString(font, fitted, centerX - font.width(fitted) / 2, y, color, shadow);
+        UiCanvas.of(graphics).drawString(font, fitted, centerX - font.width(fitted) / 2, y, color, shadow);
     }
 
     public static void drawRightAlignedEllipsizedString(
@@ -218,7 +219,7 @@ public final class GuiTextHelper {
             int color,
             boolean shadow) {
         String fitted = ellipsize(font, text, maxWidth);
-        graphics.drawString(font, fitted, rightX - font.width(fitted), y, color, shadow);
+        UiCanvas.of(graphics).drawString(font, fitted, rightX - font.width(fitted), y, color, shadow);
     }
 
     public static void drawReferenceString(
@@ -236,7 +237,7 @@ public final class GuiTextHelper {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0.0f);
         graphics.pose().scale(scale, scale, 1.0f);
-        graphics.drawString(font, text, 0, 0, color, shadow);
+        UiCanvas.of(graphics).drawString(font, text, 0, 0, color, shadow);
         graphics.pose().popPose();
     }
 
@@ -446,7 +447,7 @@ public final class GuiTextHelper {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0.0f);
         graphics.pose().scale(scale, scale, 1.0f);
-        graphics.drawString(font, text, 0, 0, color, shadow);
+        UiCanvas.of(graphics).drawString(font, text, 0, 0, color, shadow);
         graphics.pose().popPose();
     }
 
@@ -471,7 +472,7 @@ public final class GuiTextHelper {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0.0f);
         graphics.pose().scale(scale, scale, 1.0f);
-        graphics.drawString(font, text, 0, 0, color, shadow);
+        UiCanvas.of(graphics).drawString(font, text, 0, 0, color, shadow);
         graphics.pose().popPose();
     }
 

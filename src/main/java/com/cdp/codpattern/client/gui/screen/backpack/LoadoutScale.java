@@ -1,8 +1,8 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.util.Mth;
 
 /** One centered foreground transform for loadouts, the weapon picker and attachment controls. */
 public final class LoadoutScale {
@@ -40,10 +40,7 @@ public final class LoadoutScale {
         matrix.scale(FACTOR, FACTOR, 1f);
     }
 
-    /** 1.20.1 GuiGraphics scissors take untransformed window GUI coordinates. */
     public static void scissor(GuiGraphics graphics, int left, int top, int right, int bottom) {
-        int width = graphics.guiWidth(), height = graphics.guiHeight();
-        graphics.enableScissor(Mth.floor(toWindow(left, width)), Mth.floor(toWindow(top, height)),
-                Mth.ceil(toWindow(right, width)), Mth.ceil(toWindow(bottom, height)));
+        UiCanvas.of(graphics).clipLocal(left, top, right, bottom);
     }
 }

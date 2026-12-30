@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.overlay;
 import com.cdp.codpattern.app.match.runtime.MatchOpeningTiming;
 import com.cdp.codpattern.client.ClientTdmState;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -35,13 +36,13 @@ final class TdmPhaseHud {
         float base = h * .92f;
         float labelY = base - number - 1.4f * small;
 
-        g.fillGradient(0, Math.round(h * .61f), w, h, 0x001c2927, 0x7a1c2927);
+        UiCanvas.of(g).fillGradient(0, Math.round(h * .61f), w, h, 0x001c2927, 0x7a1c2927);
         text(g, font, map, w * .97f, h * .05f, context, w * .48f, 1, INK);
         text(g, font, mode, w * .97f, h * .05f + context * 1.4f, small, w * .48f, 1, SUBTLE);
         if (!team.isBlank()) {
             int y = Math.round(labelY + small * .4f);
             int dash = Math.max(8, Math.round(basis * .014f));
-            g.fill(Math.round(left), y, Math.round(left) + dash, y + Math.max(1, Math.round(basis * .002f)), MINT);
+            UiCanvas.of(g).fill(Math.round(left), y, Math.round(left) + dash, y + Math.max(1, Math.round(basis * .002f)), MINT);
             text(g, font, team, left + dash + small * .6f, labelY, small, width * .72f, 0, INK);
         }
         text(g, font, I18n.get(KEY + "deploy"), left, base - title, title, width * .59f, 0, INK);
@@ -64,12 +65,12 @@ final class TdmPhaseHud {
         int y = Math.round(top + number + name + gap * 2.5f);
         int bottom = y + Math.max(1, Math.round(basis * .0022f));
         float fraction = Mth.clamp(ClientTdmState.remainingTimeTicks() / (float) MatchOpeningTiming.afterTeleportTicks(), 0, 1);
-        g.fill(x, y, x + width, bottom, 0xff454b43);
-        g.fill(x, y, x + Math.round(width * fraction), bottom, 0xffefc987);
+        UiCanvas.of(g).fill(x, y, x + width, bottom, 0xff454b43);
+        UiCanvas.of(g).fill(x, y, x + Math.round(width * fraction), bottom, 0xffefc987);
     }
 
     static void death(GuiGraphics g, Font font, int w, int h, String killer, String team) {
-        g.fillGradient(0, Math.round(h * .64f), w, h, 0x00271f1d, 0x2e271f1d);
+        UiCanvas.of(g).fillGradient(0, Math.round(h * .64f), w, h, 0x00271f1d, 0x2e271f1d);
         String label = I18n.get(KEY + "death.attacker") + (team.isBlank() ? "" : " · " + team);
         cameraPanel(g, font, w, h, label, killer, "");
     }
@@ -100,10 +101,10 @@ final class TdmPhaseHud {
         g.pose().pushPose();
         g.pose().translate(x, y + height, 0);
         g.pose().mulPose(Axis.ZN.rotationDegrees(90));
-        g.fillGradient(0, 0, height, split, 0xbf1d2827, 0xa1262f2e);
-        g.fillGradient(0, split, height, width, 0xa1262f2e, 0x3d242d2c);
+        UiCanvas.of(g).fillGradient(0, 0, height, split, 0xbf1d2827, 0xa1262f2e);
+        UiCanvas.of(g).fillGradient(0, split, height, width, 0xa1262f2e, 0x3d242d2c);
         g.pose().popPose();
-        g.fill(x, y, x + Math.max(1, Math.round(basis * .003f)), y + height, observing ? MINT : CLAY);
+        UiCanvas.of(g).fill(x, y, x + Math.max(1, Math.round(basis * .003f)), y + height, observing ? MINT : CLAY);
 
         float left = x + pad * 1.65f, right = x + width - pad * 1.65f;
         float rightWidth = (right - left) * (observing ? .45f : .33f);

@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.screen;
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.backpack.service.BackpackNamespaceFilter;
 import com.cdp.codpattern.client.gui.BackNavigation;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.refit.AttachmentConfigButton;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackCanvasScreen;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackContextMenuCoordinator;
@@ -565,11 +566,11 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         int gap = REFIT_GAP - (refitSlotWidth - w) / 4;
         int iconX = x + gap, midY = y + h / 2;
         // Two adjustment sliders on the canvas pixel grid.
-        g.fill(iconX, midY - 3, iconX + REFIT_ICON_WIDTH, midY - 2, iconInk);
+        UiCanvas.of(g).fill(iconX, midY - 3, iconX + REFIT_ICON_WIDTH, midY - 2, iconInk);
         int slide = Math.round(4 * light);
-        g.fill(iconX + 3 + slide, midY - 5, iconX + 5 + slide, midY, iconInk);
-        g.fill(iconX, midY + 3, iconX + REFIT_ICON_WIDTH, midY + 4, iconInk);
-        g.fill(iconX + 8 - slide, midY + 1, iconX + 10 - slide, midY + 6, iconInk);
+        UiCanvas.of(g).fill(iconX + 3 + slide, midY - 5, iconX + 5 + slide, midY, iconInk);
+        UiCanvas.of(g).fill(iconX, midY + 3, iconX + REFIT_ICON_WIDTH, midY + 4, iconInk);
+        UiCanvas.of(g).fill(iconX + 8 - slide, midY + 1, iconX + 10 - slide, midY + 6, iconInk);
 
         int keyW = refitKeyWidth(), keyH = lineHeight(1f) + 6;
         int keyX = x + w - gap - keyW;

@@ -1,22 +1,16 @@
 package com.cdp.codpattern.client.gui.minimap;
 
 import com.cdp.codpattern.CodPatternConstants;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.mojang.math.Axis;
+import icyllis.modernui.graphics.Paint;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
-import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -69,9 +63,9 @@ public final class MinimapOverlay {
         int originX = Mth.floor(position.x), originZ = Mth.floor(position.z);
         float pixelsPerBlock = MinimapClient.pixelsPerBlock();
         var projection = new MinimapProjection(position.x, position.z, centerX, centerY, rotation, pixelsPerBlock);
-        graphics.enableScissor(bounds.x() + 1, bounds.y() + 1, bounds.x() + side - 1, bounds.bottom() - 1);
+        UiCanvas.of(graphics).enableScissor(bounds.x() + 1, bounds.y() + 1, bounds.x() + side - 1, bounds.bottom() - 1);
         try {
-            graphics.fill(bounds.x(), bounds.y(), bounds.x() + side, bounds.bottom(), MinimapTerrain.BELOW);
+            UiCanvas.of(graphics).fill(bounds.x(), bounds.y(), bounds.x() + side, bounds.bottom(), MinimapTerrain.BELOW);
             var pose = graphics.pose();
             pose.pushPose();
             try {
@@ -85,8 +79,8 @@ public final class MinimapOverlay {
             } finally {
                 pose.popPose();
             }
-            drawMarkers(graphics, arena, projection, rotation, client.level.getGameTime(), partialTick);
-            drawOutside(graphics, bounds, arena, projection, originX, originZ);
+            drawMarkers(graphics, bounds, arena, projection, rotation, client.level.getGameTime(), partialTick);
+            drawOutside(graphics, bounds, arena, projection, originX, originZ, rotation, pixelsPerBlock);
             if (player.isAlive() && !player.isSpectator()) {
                 pose.pushPose();
                 try {
@@ -97,9 +91,9 @@ public final class MinimapOverlay {
                 }
             }
         } finally {
-            graphics.disableScissor();
+            UiCanvas.of(graphics).disableScissor();
         }
-        graphics.renderOutline(bounds.x(), bounds.y(), side, side, FRAME);
+        UiCanvas.of(graphics).renderOutline(bounds.x(), bounds.y(), side, side, FRAME);
     }
 
     private static void drawScanLines(GuiGraphics graphics, MinimapData.Arena arena, int originX, int originZ,
@@ -110,7 +104,7 @@ public final class MinimapOverlay {
             float progress = layer.scan() == null ? -1 : layer.scan().progress(tick, partialTick);
             if (progress < 0) continue;
             int z = arena.minZ() - originZ + Math.round(progress * (arena.maxZ() - arena.minZ() - 1));
-            if (z >= -side && z < side) graphics.fill(left, z, right, z + 1, 0x8E61998C);
+            if (z >= -side && z < side) UiCanvas.of(graphics).fill(left, z, right, z + 1, 0x8E61998C);
         }
     }
 
@@ -141,8 +135,8 @@ public final class MinimapOverlay {
         return contacts;
     }
 
-    private static void drawMarkers(GuiGraphics graphics, MinimapData.Arena arena, MinimapProjection projection,
-                                    float rotation, long tick, float partialTick) {
+    private static void drawMarkers(GuiGraphics graphics, MinimapClient.Bounds bounds, MinimapData.Arena arena,
+                                    MinimapProjection projection, float rotation, long tick, float partialTick) {
         for (var contact : contacts(arena, MinimapClient.layers(), tick, partialTick)) {
             var marker = contact.marker();
             var style = marker.style();
@@ -157,8 +151,18 @@ public final class MinimapOverlay {
                 pose.translate(frame.guiX(), frame.guiY(), 0);
                 pose.mulPose(Axis.ZP.rotationDegrees(angle));
                 pose.scale(style.scale(), style.scale(), 1);
-                if (renderer == null) drawDefaultMarker(graphics, marker, contact.color());
-                else renderer.draw(graphics, marker, frame);
+                if (renderer == null) {
+                    drawDefaultMarker(graphics, marker, contact.color());
+                } else {
+                    // Existing add-ons receive a GuiGraphics with its own clip, independent of the Modern UI clip.
+                    UiCanvas.flush();
+                    graphics.enableScissor(bounds.x() + 1, bounds.y() + 1, bounds.right() - 1, bounds.bottom() - 1);
+                    try {
+                        renderer.draw(graphics, marker, frame);
+                    } finally {
+                        graphics.disableScissor();
+                    }
+                }
             } finally {
                 pose.popPose();
             }
@@ -169,99 +173,88 @@ public final class MinimapOverlay {
         var type = marker.type();
         if (type.equals(MinimapData.OBJECTIVE)) {
             int halfWidth = Math.max(4, Minecraft.getInstance().font.width(marker.label()) / 2 + 1);
-            graphics.fill(-halfWidth, -5, halfWidth + 1, 5, 0xD1192327);
+            UiCanvas.of(graphics).fill(-halfWidth, -5, halfWidth + 1, 5, 0xD1192327);
         } else if (type.equals(MinimapData.ALLY)) {
             arrow(graphics, color);
         } else if (type.equals(MinimapData.ENEMY) || type.equals(MinimapData.TRACKED)) {
-            if (type.equals(MinimapData.TRACKED)) graphics.renderOutline(-4, -4, 9, 9, color);
+            if (type.equals(MinimapData.TRACKED)) UiCanvas.of(graphics).renderOutline(-4, -4, 9, 9, color);
             var pose = graphics.pose();
             pose.pushPose();
             pose.mulPose(Axis.ZP.rotationDegrees(45));
-            graphics.fill(-2, -2, 2, 2, color);
+            UiCanvas.of(graphics).fill(-2, -2, 2, 2, color);
             pose.popPose();
         } else {
-            graphics.fill(-2, -2, 3, 3, color);
+            UiCanvas.of(graphics).fill(-2, -2, 3, 3, color);
         }
         if (!marker.label().getString().isEmpty()) {
-            graphics.drawCenteredString(Minecraft.getInstance().font, marker.label(), 0,
+            UiCanvas.of(graphics).drawCenteredString(Minecraft.getInstance().font, marker.label(), 0,
                     type.equals(MinimapData.OBJECTIVE) ? -4 : 4, color);
         }
     }
 
     private static void arrow(GuiGraphics graphics, int color) {
-        graphics.fill(-1, -4, 1, 3, color);
-        graphics.fill(-2, -1, 2, 2, color);
-        graphics.fill(-3, 1, 3, 3, color);
+        UiCanvas.of(graphics).fill(-1, -4, 1, 3, color);
+        UiCanvas.of(graphics).fill(-2, -1, 2, 2, color);
+        UiCanvas.of(graphics).fill(-3, 1, 3, 3, color);
     }
 
     /** Cover all pixels outside the rotated arena, including glyphs that straddle an edge.
      * Texture coordinates come from the projected viewport, so the stripes never rotate or scroll. */
     private static void drawOutside(GuiGraphics graphics, MinimapClient.Bounds bounds, MinimapData.Arena arena,
-                                    MinimapProjection projection, int originX, int originZ) {
+                                    MinimapProjection projection, int originX, int originZ,
+                                    float rotation, float pixelsPerBlock) {
         int side = bounds.side();
         int x0 = originX - side, z0 = originZ - side, x1 = originX + side, z1 = originZ + side;
         int left = Mth.clamp(arena.minX(), x0, x1), right = Mth.clamp(arena.maxX(), x0, x1);
         int top = Mth.clamp(arena.minZ(), z0, z1), bottom = Mth.clamp(arena.maxZ(), z0, z1);
         if (left == x0 && right == x1 && top == z0 && bottom == z1) return;
 
-        graphics.flush();
-        RenderSystem.setShader(GameRenderer::getPositionTexShader);
-        RenderSystem.setShaderTexture(0, OUTSIDE);
-        var buffer = Tesselator.getInstance().getBuilder();
-        buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-        var matrix = graphics.pose().last().pose();
-        outsideQuad(buffer, matrix, bounds, projection, x0, z0, left, z1);
-        outsideQuad(buffer, matrix, bounds, projection, right, z0, x1, z1);
-        outsideQuad(buffer, matrix, bounds, projection, left, z0, right, top);
-        outsideQuad(buffer, matrix, bounds, projection, left, bottom, right, z1);
-        // Even custom item/label renderers may have used a positive HUD depth.
-        RenderSystem.disableDepthTest();
+        var canvas = UiCanvas.of(graphics).canvas();
+        var stripes = UiCanvas.image(OUTSIDE);
+        if (stripes == null) return;
+        Paint paint = Paint.obtain();
+        int save = canvas.save();
         try {
-            BufferUploader.drawWithShader(buffer.end());
+            if (right > left && bottom > top) {
+                float x = (float) projection.x(left, top), y = (float) projection.y(left, top);
+                canvas.rotate(rotation, x, y);
+                canvas.clipOutRect(x, y, x + (right - left) * pixelsPerBlock, y + (bottom - top) * pixelsPerBlock);
+                canvas.rotate(-rotation, x, y);
+            }
+            paint.setFilter(false);
+            float fraction = side / (float) PATTERN_SIZE;
+            canvas.drawImage(stripes, 0, 0, stripes.getWidth() * fraction, stripes.getHeight() * fraction,
+                    bounds.x(), bounds.y(), bounds.right(), bounds.bottom(), paint);
         } finally {
-            RenderSystem.enableDepthTest();
+            canvas.restoreToCount(save);
+            paint.recycle();
         }
-    }
-
-    private static void outsideQuad(BufferBuilder buffer, Matrix4f matrix, MinimapClient.Bounds bounds,
-                                    MinimapProjection projection, int left, int top, int right, int bottom) {
-        if (left >= right || top >= bottom) return;
-        outsideVertex(buffer, matrix, bounds, projection, left, top);
-        outsideVertex(buffer, matrix, bounds, projection, left, bottom);
-        outsideVertex(buffer, matrix, bounds, projection, right, bottom);
-        outsideVertex(buffer, matrix, bounds, projection, right, top);
-    }
-
-    private static void outsideVertex(BufferBuilder buffer, Matrix4f matrix, MinimapClient.Bounds bounds,
-                                      MinimapProjection projection, int x, int z) {
-        float px = (float) projection.x(x, z), py = (float) projection.y(x, z);
-        buffer.vertex(matrix, px, py, 2).uv((px - bounds.x()) / PATTERN_SIZE, (py - bounds.y()) / PATTERN_SIZE).endVertex();
     }
 
     private static void interference(Minecraft client, GuiGraphics graphics, MinimapClient.Bounds bounds) {
         int x = bounds.x(), y = bounds.y(), side = bounds.side();
         long now = Util.getMillis();
         int frame = (int) (now / 85 % 8), band = (int) (now / 28 % 6);
-        graphics.fill(x, y, x + side, y + side, 0xFF1C2227);
-        graphics.enableScissor(x + 1, y + 1, x + side - 1, y + side - 1);
+        UiCanvas.of(graphics).fill(x, y, x + side, y + side, 0xFF1C2227);
+        UiCanvas.of(graphics).enableScissor(x + 1, y + 1, x + side - 1, y + side - 1);
         try {
             for (int part = 0; part < 6; part++) {
                 int start = part * 64 / 6, end = (part + 1) * 64 / 6;
                 int top = y + part * side / 6, bottom = y + (part + 1) * side / 6;
                 int dx = part == band ? (frame % 2 == 0 ? -3 : 3) : (frame + part) % 3 - 1;
-                graphics.blit(STATIC, x - 3 + dx, top, side + 6, bottom - top, 0, frame * 64 + start,
+                UiCanvas.of(graphics).blit(STATIC, x - 3 + dx, top, side + 6, bottom - top, 0, frame * 64 + start,
                         64, end - start, 64, 512);
             }
             int stripe = y + (int) (now / 33 % side);
-            graphics.fill(x + 1, stripe, x + side - 1, stripe + 2, 0x267F8790);
+            UiCanvas.of(graphics).fill(x + 1, stripe, x + side - 1, stripe + 2, 0x267F8790);
             Component warning = Component.translatable("hud.codpattern.minimap.jammed");
             int pill = Math.min(side - 4, client.font.width(warning) + 9);
             int center = x + side / 2, baseline = y + side / 2;
-            graphics.fill(center - pill / 2, baseline - 7, center + (pill + 1) / 2, baseline + 7, 0xE5191D21);
-            graphics.drawCenteredString(client.font, warning, center, baseline - 4, 0xFFE8D7CE);
+            UiCanvas.of(graphics).fill(center - pill / 2, baseline - 7, center + (pill + 1) / 2, baseline + 7, 0xE5191D21);
+            UiCanvas.of(graphics).drawCenteredString(client.font, warning, center, baseline - 4, 0xFFE8D7CE);
         } finally {
-            graphics.disableScissor();
+            UiCanvas.of(graphics).disableScissor();
         }
-        graphics.renderOutline(x, y, side, side, 0xCC8A7770);
+        UiCanvas.of(graphics).renderOutline(x, y, side, side, 0xCC8A7770);
     }
 }

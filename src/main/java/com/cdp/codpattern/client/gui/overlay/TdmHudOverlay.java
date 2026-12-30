@@ -180,7 +180,6 @@ public class TdmHudOverlay implements IGuiOverlay {
         }
         boolean combatant = isLocalCombatant(minecraft.player);
         PlayerScreenEffects.render(graphics, partialTick, screenWidth, screenHeight, combatant);
-        UiCanvas.flush();
         if (combatant) {
             String teamName = resolveLocalTeamName(minecraft.player);
             renderLeftScorePanel(graphics, font, screenWidth, screenHeight, teamName);
@@ -228,7 +227,7 @@ public class TdmHudOverlay implements IGuiOverlay {
 
         int blackoutAlpha = clamp((int) (ClientTdmState.getBlackoutAlpha() * 255.0f), 0, 255);
         if (blackoutAlpha > 0) {
-            graphics.fill(0, 0, screenWidth, screenHeight, blackoutAlpha << 24);
+            UiCanvas.of(graphics).fill(0, 0, screenWidth, screenHeight, blackoutAlpha << 24);
         }
 
         // External modes also invoke this method. Only the two built-in team modes opt into the new opening.
@@ -264,13 +263,13 @@ public class TdmHudOverlay implements IGuiOverlay {
         int messageWidth = font.width(message);
         int centerX = screenWidth / 2;
         int y = screenHeight - COUNTDOWN_ACTION_BAR_Y_OFFSET;
-        graphics.fill(
+        UiCanvas.of(graphics).fill(
                 centerX - messageWidth / 2 - 4,
                 y - 4,
                 centerX + messageWidth / 2 + 4,
                 y + font.lineHeight + 4,
                 0x55000000);
-        graphics.drawString(font, message, centerX - messageWidth / 2, y, 0xFFFFFFFF, true);
+        UiCanvas.of(graphics).drawString(font, message, centerX - messageWidth / 2, y, 0xFFFFFFFF, true);
     }
 
     private void renderWarmupCountdown(GuiGraphics graphics, Font font, int screenWidth, int screenHeight) {
@@ -282,7 +281,7 @@ public class TdmHudOverlay implements IGuiOverlay {
         graphics.pose().pushPose();
         graphics.pose().translate(screenWidth / 2.0f, y, 0.0f);
         graphics.pose().scale(scale, scale, 1.0f);
-        graphics.drawString(font, text, -font.width(text) / 2, 0, 0xFFFFE28A, true);
+        UiCanvas.of(graphics).drawString(font, text, -font.width(text) / 2, 0, 0xFFFFE28A, true);
         graphics.pose().popPose();
     }
 
@@ -301,7 +300,7 @@ public class TdmHudOverlay implements IGuiOverlay {
                 mapY - WARMUP_MAP_INFO_LINE_GAP, withAlpha(0xFFFFFFFF, infoAlpha));
         renderWarmupScaledMapInfoLine(graphics, font, displayInfo.mapName(), screenWidth, mapY,
                 withAlpha(0xFFFFFFFF, infoAlpha));
-        graphics.drawString(font, worldTime, WARMUP_MAP_MARGIN_LEFT, mapY + WARMUP_MAP_INFO_LINE_GAP,
+        UiCanvas.of(graphics).drawString(font, worldTime, WARMUP_MAP_MARGIN_LEFT, mapY + WARMUP_MAP_INFO_LINE_GAP,
                 withAlpha(0xFFEAEAEA, infoAlpha), true);
     }
 
@@ -319,7 +318,7 @@ public class TdmHudOverlay implements IGuiOverlay {
         graphics.pose().pushPose();
         graphics.pose().translate(WARMUP_MAP_MARGIN_LEFT, y, 0.0f);
         graphics.pose().scale(WARMUP_MAP_NAME_SCALE, WARMUP_MAP_NAME_SCALE, 1.0f);
-        graphics.drawString(font, fittedText, 0, 0, color, true);
+        UiCanvas.of(graphics).drawString(font, fittedText, 0, 0, color, true);
         graphics.pose().popPose();
     }
 
@@ -405,18 +404,18 @@ public class TdmHudOverlay implements IGuiOverlay {
 
         String timer = formatTime(ClientTdmState.remainingTimeTicks());
         int timerY = panelHeight - 13;
-        graphics.drawString(font, timer, 6, timerY, 0xFFFFFCED, true);
+        UiCanvas.of(graphics).drawString(font, timer, 6, timerY, 0xFFFFFCED, true);
         int divider = 11 + font.width(timer);
-        graphics.fill(divider, timerY, divider + 1, timerY + 9, 0x80E2E9DC);
+        UiCanvas.of(graphics).fill(divider, timerY, divider + 1, timerY + 9, 0x80E2E9DC);
         int lead = standings.lead(localTeam);
         String key = lead > 0 ? "leading" : lead < 0 ? "trailing" : "tied";
         Component status = teamCount < 2 || !standings.scores().containsKey(localTeam)
                 ? Component.translatable("hud.codpattern.tdm.phase_short.playing")
                 : Component.translatable("hud.codpattern.tdm.score." + key);
-        graphics.drawString(font, status, divider + 6, timerY,
+        UiCanvas.of(graphics).drawString(font, status, divider + 6, timerY,
                 lead > 0 ? 0xFFB9EAD3 : lead < 0 ? 0xFFFFA28B : 0xFFEEEADF, true);
         if (pages > 1) {
-            graphics.drawString(font, (page + 1) + "/" + pages, divider + 12 + font.width(status), timerY,
+            UiCanvas.of(graphics).drawString(font, (page + 1) + "/" + pages, divider + 12 + font.width(status), timerY,
                     0xFFC1D0CA, true);
         }
         int maxWidth = Math.min(200, (int) ((screenWidth / 2f - 2 * HUD_MARGIN) / scale));
@@ -430,32 +429,29 @@ public class TdmHudOverlay implements IGuiOverlay {
         graphics.pose().pushPose();
         graphics.pose().translate(17 - font.width(value) * scale / 2, y + (16 - font.lineHeight * scale) / 2, 0);
         graphics.pose().scale(scale, scale, 1);
-        graphics.drawString(font, value, 0, 0, 0xFFFFFCF1, true);
+        UiCanvas.of(graphics).drawString(font, value, 0, 0, 0xFFFFFCF1, true);
         graphics.pose().popPose();
 
         int x = 34;
         int iconSpace = track.icon == null ? 0 : 12;
         if (track.icon != null) {
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            graphics.blit(track.icon, x, y, 0f, 0f, 10, 10, 10, 10);
-            RenderSystem.disableBlend();
+            UiCanvas.of(graphics).blit(track.icon, x, y, 0f, 0f, 10, 10, 10, 10);
         }
         String name = teamNameLabel(team);
         int labelWidth = SCORE_TRACK_WIDTH - iconSpace;
         if (font.width(name) > labelWidth) {
             name = TeamHudStyle.shortName(ClientMatchState.teamStandings(), team, name);
         }
-        graphics.drawString(font, GuiTextHelper.ellipsize(font, name, labelWidth), x + iconSpace, y + 1,
+        UiCanvas.of(graphics).drawString(font, GuiTextHelper.ellipsize(font, name, labelWidth), x + iconSpace, y + 1,
                 0xFFF4F3E7, true);
         int trackY = y + 12;
-        graphics.fill(x, trackY, x + SCORE_TRACK_WIDTH, trackY + 2, 0x4AE6E6D8);
+        UiCanvas.of(graphics).fill(x, trackY, x + SCORE_TRACK_WIDTH, trackY + 2, 0x4AE6E6D8);
         long now = Util.getMillis();
         int width = Math.round(SCORE_TRACK_WIDTH * track.update(TdmScoreGoal.progress(score, limit), now));
         if (width > 0) {
-            graphics.fill(x, trackY, x + width, trackY + 2, teamAccent(team));
+            UiCanvas.of(graphics).fill(x, trackY, x + width, trackY + 2, teamAccent(team));
             int flash = Math.round(track.pulse(now) * 115);
-            if (flash > 0) graphics.fill(x, trackY, x + width, trackY + 2, withAlpha(0xFFFFFF, flash));
+            if (flash > 0) UiCanvas.of(graphics).fill(x, trackY, x + width, trackY + 2, withAlpha(0xFFFFFF, flash));
         }
     }
 
@@ -509,8 +505,8 @@ public class TdmHudOverlay implements IGuiOverlay {
             }
 
             drawKillFeedBackground(graphics, x, y, rowWidth, contentHeight, alpha);
-            graphics.drawString(font, fittedKiller, x, textY, withAlpha(killerColor, alpha), true);
-            graphics.drawString(font, fittedBlunder,
+            UiCanvas.of(graphics).drawString(font, fittedKiller, x, textY, withAlpha(killerColor, alpha), true);
+            UiCanvas.of(graphics).drawString(font, fittedBlunder,
                     x + killerWidth + gap,
                     textY,
                     withAlpha(0xFFE39D63, alpha),
@@ -535,9 +531,9 @@ public class TdmHudOverlay implements IGuiOverlay {
         int iconX = killerX + killerWidth + firstGap;
         int victimX = iconX + layout.centerWidth() + secondGap;
 
-        graphics.drawString(font, fittedKiller, killerX, textY, withAlpha(killerColor, alpha), true);
+        UiCanvas.of(graphics).drawString(font, fittedKiller, killerX, textY, withAlpha(killerColor, alpha), true);
         renderKillFeedWeapon(graphics, font, iconX, y, layout.centerWidth(), contentHeight, entry.weaponStack(), alpha);
-        graphics.drawString(font, fittedVictim, victimX, textY, withAlpha(victimColor, alpha), true);
+        UiCanvas.of(graphics).drawString(font, fittedVictim, victimX, textY, withAlpha(victimColor, alpha), true);
     }
 
     private void renderKillFeedWeapon(GuiGraphics graphics, Font font, int x, int y, int width, int contentHeight,
@@ -545,30 +541,27 @@ public class TdmHudOverlay implements IGuiOverlay {
         if (weaponStack.isEmpty()) {
             String fallback = Component.translatable("hud.codpattern.tdm.kill_feed.fallback").getString();
             int top = y + (contentHeight - KILL_FEED_FALLBACK_BASE_HEIGHT) / 2;
-            graphics.fill(x, top, x + width, top + KILL_FEED_FALLBACK_BASE_HEIGHT, withAlpha(0x6A3F38, alpha / 2));
-            graphics.drawString(font, fallback, x + (width - font.width(fallback)) / 2,
+            UiCanvas.of(graphics).fill(x, top, x + width, top + KILL_FEED_FALLBACK_BASE_HEIGHT, withAlpha(0x6A3F38, alpha / 2));
+            UiCanvas.of(graphics).drawString(font, fallback, x + (width - font.width(fallback)) / 2,
                     y + (contentHeight - font.lineHeight) / 2, withAlpha(0xF6EDE6, alpha), false);
             return;
         }
         ResourceLocation texture = TaczClientApi.getGunHudTexture(weaponStack);
         if (texture == null) {
             graphics.pose().pushPose();
-            graphics.pose().translate(x, y + (contentHeight - KILL_FEED_ICON_BASE_SIZE) / 2, 0);
-            float scale = KILL_FEED_ICON_BASE_SIZE / 16f;
-            graphics.pose().scale(scale, scale, 1);
-            graphics.renderItem(weaponStack, 0, 0);
-            graphics.pose().popPose();
+            try {
+                graphics.pose().translate(x, y + (contentHeight - KILL_FEED_ICON_BASE_SIZE) / 2, 0);
+                float scale = KILL_FEED_ICON_BASE_SIZE / 16f;
+                graphics.pose().scale(scale, scale, 1);
+                UiCanvas.flush();
+                graphics.renderItem(weaponStack, 0, 0);
+            } finally {
+                graphics.pose().popPose();
+            }
             return;
         }
-        RenderSystem.enableBlend();
-        RenderSystem.setShaderColor(1, 1, 1, alpha / 255f);
-        try {
-            graphics.blit(texture, x, y + (contentHeight - KILL_FEED_TEXTURE_BASE_HEIGHT) / 2,
-                    0, 0, width, KILL_FEED_TEXTURE_BASE_HEIGHT, width, KILL_FEED_TEXTURE_BASE_HEIGHT);
-        } finally {
-            RenderSystem.setShaderColor(1, 1, 1, 1);
-            RenderSystem.disableBlend();
-        }
+        UiCanvas.of(graphics).blitTinted(texture, x, y + (contentHeight - KILL_FEED_TEXTURE_BASE_HEIGHT) / 2,
+                width, KILL_FEED_TEXTURE_BASE_HEIGHT, withAlpha(0xFFFFFF, alpha));
     }
 
     private void drawKillFeedBackground(GuiGraphics graphics, int x, int y, int width, int height, int alpha) {
@@ -576,14 +569,14 @@ public class TdmHudOverlay implements IGuiOverlay {
         int padding = KILL_FEED_BACKGROUND_VERTICAL_PADDING;
         drawFadingStrip(graphics, x - inset, y - padding, width + inset * 2, height + padding * 2,
                 withAlpha(0x212C26, alpha / 2));
-        graphics.fill(x - inset, y - padding, x - inset + 1, y + height + padding, withAlpha(0xA5D8C4, alpha / 2));
+        UiCanvas.of(graphics).fill(x - inset, y - padding, x - inset + 1, y + height + padding, withAlpha(0xA5D8C4, alpha / 2));
     }
 
     private void drawFadingStrip(GuiGraphics graphics, int x, int y, int width, int height, int color) {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y + height, 0);
         graphics.pose().mulPose(Axis.ZN.rotationDegrees(90));
-        graphics.fillGradient(0, 0, height, width, color, color & 0x00FFFFFF);
+        UiCanvas.of(graphics).fillGradient(0, 0, height, width, color, color & 0x00FFFFFF);
         graphics.pose().popPose();
     }
 
@@ -634,9 +627,9 @@ public class TdmHudOverlay implements IGuiOverlay {
         int pulseAlpha = 145 + (int) (wave * 65.0f);
         int fillAlpha = 170 + (int) (wave * 50.0f);
 
-        graphics.fill(left - 2, top - 2, right + 2, bottom + 2, withAlpha(INVINCIBILITY_MARKER_OUTLINE, pulseAlpha));
-        graphics.fill(left - 1, top - 1, right + 1, bottom + 1, withAlpha(0xFF000000, 110));
-        graphics.fill(left, top, right, bottom, withAlpha(INVINCIBILITY_MARKER_COLOR, fillAlpha));
+        UiCanvas.of(graphics).fill(left - 2, top - 2, right + 2, bottom + 2, withAlpha(INVINCIBILITY_MARKER_OUTLINE, pulseAlpha));
+        UiCanvas.of(graphics).fill(left - 1, top - 1, right + 1, bottom + 1, withAlpha(0xFF000000, 110));
+        UiCanvas.of(graphics).fill(left, top, right, bottom, withAlpha(INVINCIBILITY_MARKER_COLOR, fillAlpha));
     }
 
     private ScreenProjection projectWorldToScreen(Minecraft minecraft,

@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.screen;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.client.gui.BackNavigation;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackCanvasScreen;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
@@ -335,8 +336,8 @@ public class WeaponScreen extends BackpackCanvasScreen {
             int thumb = Math.max(px(5), (int) Math.round((double) track * track / (max + track)));
             int top = listY + (int) Math.round((track - thumb) * scrollPosition / max);
             int scrollX = right + LOADOUT_CARD_GAP;
-            graphics.fill(scrollX, listY, scrollX + 1, listBottom, CATALOG_RULE);
-            graphics.fill(scrollX, top, scrollX + 1, top + thumb, BackpackUi.INFO);
+            UiCanvas.of(graphics).fill(scrollX, listY, scrollX + 1, listBottom, CATALOG_RULE);
+            UiCanvas.of(graphics).fill(scrollX, top, scrollX + 1, top + thumb, BackpackUi.INFO);
         }
         if (!rows.isEmpty()) {
             int hoverY = mouseY >= listY && mouseY < listBottom ? mouseY : -1;

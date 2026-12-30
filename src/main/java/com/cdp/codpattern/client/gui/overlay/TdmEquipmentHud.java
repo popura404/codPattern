@@ -2,13 +2,13 @@ package com.cdp.codpattern.client.gui.overlay;
 
 import com.cdp.codpattern.client.PlayerHealthBar;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi.WeaponCard;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterClientCache;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
 import com.cdp.codpattern.core.throwable.ThrowableInventoryService;
 import com.cdp.codpattern.core.throwable.ThrowableInventoryState;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -18,7 +18,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.opengl.GL11;
 
 /** Only the built-in team modes use these lower corners. Layout units are pixels at 1920x1080. */
 final class TdmEquipmentHud {
@@ -79,19 +78,19 @@ final class TdmEquipmentHud {
     private void drawIdentity(GuiGraphics graphics, Font font, String team, int accent, String player,
                               float hp, float trail, int hairline) {
         boolean critical = hp <= HealthVignette.LOW_HEALTH;
-        graphics.fill(0, -39, BAR_WIDTH, -30, 0x9916221D);
+        UiCanvas.of(graphics).fill(0, -39, BAR_WIDTH, -30, 0x9916221D);
         int filled = hp > 0 ? Math.max(1, Math.round(BAR_WIDTH * hp)) : 0;
         int end = Math.round(BAR_WIDTH * trail);
-        if (end > filled) graphics.fill(filled, -39, end, -31, critical ? IVORY : WARNING);
-        if (filled > 0) graphics.fill(0, -39, filled, -31, critical ? 0xFFEF9A78 : MINT);
+        if (end > filled) UiCanvas.of(graphics).fill(filled, -39, end, -31, critical ? IVORY : WARNING);
+        if (filled > 0) UiCanvas.of(graphics).fill(0, -39, filled, -31, critical ? 0xFFEF9A78 : MINT);
         for (int x = BAR_WIDTH / 4; x < BAR_WIDTH; x += BAR_WIDTH / 4) {
-            graphics.fill(x, -39, x + hairline, -31, 0xBF26342C);
+            UiCanvas.of(graphics).fill(x, -39, x + hairline, -31, 0xBF26342C);
         }
 
         String label = GuiTextHelper.ellipsize(font, team, 56);
         text(graphics, font, label, 0, -17, 1.75f, accent);
         int split = Math.round(font.width(label) * 1.75f) + 10;
-        graphics.fill(split, -22, split + hairline, 0, 0x85F9F9ED);
+        UiCanvas.of(graphics).fill(split, -22, split + hairline, 0, 0x85F9F9ED);
         int start = split + 11;
         int available = BAR_WIDTH - start;
         float scale = Math.min(2.45f, Math.max(1.75f, available / (float) Math.max(1, font.width(player))));
@@ -114,7 +113,7 @@ final class TdmEquipmentHud {
         drawGunImage(graphics, stack, card.texture());
         String name = GuiTextHelper.ellipsize(font, stack.getHoverName(), GUN_WIDTH / 2);
         text(graphics, font, name, GUN_WIDTH - font.width(name) * 2, 92, 2, IVORY);
-        graphics.fill(277, 0, 277 + hairline, CARD_HEIGHT, 0x91F3F4E6);
+        UiCanvas.of(graphics).fill(277, 0, 277 + hairline, CARD_HEIGHT, 0x91F3F4E6);
 
         int color = card.warning() ? WARNING : IVORY;
         float flash = 1 - Mth.clamp((now - reloadTime) / 260f, 0f, 1f);
@@ -130,8 +129,8 @@ final class TdmEquipmentHud {
         text(graphics, font, card.reserve(), reserveX, 106 - (font.lineHeight - 2) * reserveScale, reserveScale, IVORY);
         for (int i = 0; i < 3; i++) {
             int x = reserveX - 24 + i * 6;
-            graphics.fill(x + 1, 92, x + 3, 95, IVORY);
-            graphics.fill(x, 95, x + 4, 104, IVORY);
+            UiCanvas.of(graphics).fill(x + 1, 92, x + 3, 95, IVORY);
+            UiCanvas.of(graphics).fill(x, 95, x + 4, 104, IVORY);
         }
     }
 
@@ -140,13 +139,7 @@ final class TdmEquipmentHud {
             item(graphics, stack, GUN_WIDTH - GUN_HEIGHT, 0, GUN_HEIGHT);
             return;
         }
-        boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
-        RenderSystem.enableBlend();
-        try {
-            graphics.blit(texture, 0, 0, 0, 0, GUN_WIDTH, GUN_HEIGHT, GUN_WIDTH, GUN_HEIGHT);
-        } finally {
-            if (!blend) RenderSystem.disableBlend();
-        }
+        UiCanvas.of(graphics).blit(texture, 0, 0, 0, 0, GUN_WIDTH, GUN_HEIGHT, GUN_WIDTH, GUN_HEIGHT);
     }
 
     static void renderSlots(GuiGraphics graphics, Font font, int width, int height, LocalPlayer player) {
@@ -185,6 +178,7 @@ final class TdmEquipmentHud {
         try {
             graphics.pose().translate(x, y, 0);
             graphics.pose().scale(size / 16f, size / 16f, 1);
+            UiCanvas.flush();
             graphics.renderItem(stack, 0, 0);
         } finally {
             graphics.pose().popPose();
@@ -195,7 +189,7 @@ final class TdmEquipmentHud {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);
         graphics.pose().scale(scale, scale, 1);
-        graphics.drawString(font, text, 0, 0, color, true);
+        UiCanvas.of(graphics).drawString(font, text, 0, 0, color, true);
         graphics.pose().popPose();
     }
 }

@@ -1,10 +1,11 @@
 package com.cdp.codpattern.client.gui.refit;
 
+import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.refit.AttachmentRefitClientState;
 import com.cdp.codpattern.network.RequestAttachmentPresetPacket;
-import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -53,7 +54,7 @@ public class AttachmentConfigButton extends Button {
         }
 
         // 基础背景 - MWII 风格
-        graphics.fillGradient(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + this.height,
                 CodTheme.CARD_BG_TOP, CodTheme.CARD_BG_BOTTOM);
 
@@ -65,7 +66,7 @@ public class AttachmentConfigButton extends Button {
 
     protected void renderOnHoveredOrFocused(GuiGraphics graphics) {
         // 悬停背景
-        graphics.fillGradient(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + this.height,
                 CodTheme.HOVER_BG_TOP, CodTheme.HOVER_BG_BOTTOM);
         // 金色边框
@@ -92,16 +93,16 @@ public class AttachmentConfigButton extends Button {
         int borderWidth = CodTheme.BORDER_WIDTH;
         int color = CodTheme.SELECTED_BORDER;
         // 上
-        graphics.fill(this.getX() - borderWidth, this.getY() - borderWidth,
+        UiCanvas.of(graphics).fill(this.getX() - borderWidth, this.getY() - borderWidth,
                 this.getX() + this.width + borderWidth, this.getY(), color);
         // 下
-        graphics.fill(this.getX() - borderWidth, this.getY() + this.height,
+        UiCanvas.of(graphics).fill(this.getX() - borderWidth, this.getY() + this.height,
                 this.getX() + this.width + borderWidth, this.getY() + this.height + borderWidth, color);
         // 左
-        graphics.fill(this.getX() - borderWidth, this.getY(),
+        UiCanvas.of(graphics).fill(this.getX() - borderWidth, this.getY(),
                 this.getX(), this.getY() + this.height, color);
         // 右
-        graphics.fill(this.getX() + this.width, this.getY(),
+        UiCanvas.of(graphics).fill(this.getX() + this.width, this.getY(),
                 this.getX() + this.width + borderWidth, this.getY() + this.height, color);
     }
 

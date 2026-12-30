@@ -72,3 +72,14 @@ tasks.register('runConfigSaveBenchmark', JavaExec) {
     mainClass = 'com.cdp.codpattern.config.ConfigSaveBenchmark'
     dependsOn tasks.named('testClasses')
 }
+
+// Opt in on a graphics-capable desktop. Keep the headless compatibility suites independent of GLFW.
+tasks.register('runModernLayerSmoke', JavaExec) {
+    group = 'verification'
+    description = 'Check Modern UI compositing in a hidden OpenGL 3.3 context. Requires LWJGL natives.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.cdp.codpattern.client.gui.modern.ModernLayerSmoke'
+    dependsOn tasks.named('testClasses')
+    systemProperty 'java.awt.headless', 'true'
+    if (System.getProperty('os.name').startsWith('Mac')) jvmArgs '-XstartOnFirstThread'
+}

@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.overlay;
 import com.cdp.codpattern.client.PlayerHealthBar;
 import com.cdp.codpattern.client.TdmCombatMarkerTracker;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -53,14 +54,14 @@ public final class LocalPlayerStatusHud {
             filledWidth = 1;
         }
 
-        graphics.fill(x - 1, barY - 1, x + barWidth + 1, barY + PLAYER_STATUS_BAR_HEIGHT + 1, 0x99000000);
-        graphics.fill(x, barY, x + barWidth, barY + PLAYER_STATUS_BAR_HEIGHT, 0xFFFFFFFF);
+        UiCanvas.of(graphics).fill(x - 1, barY - 1, x + barWidth + 1, barY + PLAYER_STATUS_BAR_HEIGHT + 1, 0x99000000);
+        UiCanvas.of(graphics).fill(x, barY, x + barWidth, barY + PLAYER_STATUS_BAR_HEIGHT, 0xFFFFFFFF);
         int end = Math.round(barWidth * trail);
         if (end > filledWidth) {
-            graphics.fill(x + filledWidth, barY, x + end, barY + PLAYER_STATUS_BAR_HEIGHT, PLAYER_STATUS_LOSS_COLOR);
+            UiCanvas.of(graphics).fill(x + filledWidth, barY, x + end, barY + PLAYER_STATUS_BAR_HEIGHT, PLAYER_STATUS_LOSS_COLOR);
         }
         if (filledWidth > 0) {
-            graphics.fill(x, barY, x + filledWidth, barY + PLAYER_STATUS_BAR_HEIGHT, PLAYER_STATUS_HEALTH_COLOR);
+            UiCanvas.of(graphics).fill(x, barY, x + filledWidth, barY + PLAYER_STATUS_BAR_HEIGHT, PLAYER_STATUS_HEALTH_COLOR);
         }
 
         String label = statusLabel == null || statusLabel.isBlank() ? "-" : statusLabel;
@@ -72,7 +73,7 @@ public final class LocalPlayerStatusHud {
         int idMaxWidth = Math.max(1, barWidth - labelWidth - 5);
         String fittedPlayerId = GuiTextHelper.ellipsize(font, playerId, idMaxWidth);
 
-        graphics.drawString(font, fittedLabel, x, textY, statusColor, true);
-        graphics.drawString(font, fittedPlayerId, x + labelWidth + 5, textY, 0xFFF4F4F4, true);
+        UiCanvas.of(graphics).drawString(font, fittedLabel, x, textY, statusColor, true);
+        UiCanvas.of(graphics).drawString(font, fittedPlayerId, x + labelWidth + 5, textY, 0xFFF4F4F4, true);
     }
 }

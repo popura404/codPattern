@@ -1,14 +1,14 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
+import icyllis.modernui.graphics.Canvas;
+import icyllis.modernui.graphics.LinearGradient;
+import icyllis.modernui.graphics.Paint;
+import icyllis.modernui.graphics.Shader;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
-import org.joml.Matrix4f;
 
 public final class LobbyModeEffects {
     // The approved artwork is a 56-unit-high face with four-unit sculk tiles.
@@ -37,6 +37,7 @@ public final class LobbyModeEffects {
         private boolean engaged;
         private long hoveredMillis;
         private float hover, rail, growth, glow;
+        private Layer tiles;
 
         public void update(boolean nextEngaged, long nowMs) {
             long elapsed = lastUpdate < 0L ? 0L : Math.max(0L, nowMs - lastUpdate);
@@ -72,7 +73,8 @@ public final class LobbyModeEffects {
         drawSurface(graphics, bounds, accent, joined, edge, motion.highlight(), opacity);
         // Preview/focus is independent from membership, including during a pending room switch.
         if (joined) {
-            drawSculk(graphics, bounds, motion.growth, ease(motion.glow), motion.hoveredMillis, opacity);
+            if (motion.tiles == null) motion.tiles = new Layer();
+            drawSculk(UiCanvas.of(graphics).canvas(), bounds, motion, opacity);
         }
 
         drawRail(graphics, bounds, accent, joined, motion, opacity, railWidth, edge);
@@ -84,7 +86,7 @@ public final class LobbyModeEffects {
         int railHeight = Math.max(1, Math.round(bounds.height() * motion.railCoverage(joined)));
         int railY = bounds.top() + (bounds.height() - railHeight) / 2;
         int railColor = joined ? FastColor.ARGB32.lerp(.32f, 0xFF101918, accent) : accent;
-        graphics.fill(bounds.left() + edge, railY, Math.min(bounds.right(), bounds.left() + edge + railWidth),
+        UiCanvas.of(graphics).fill(bounds.left() + edge, railY, Math.min(bounds.right(), bounds.left() + edge + railWidth),
                 railY + railHeight, (Math.round((143 + 112 * rail) * opacity) << 24) | (railColor & 0xFFFFFF));
     }
 
@@ -96,26 +98,31 @@ public final class LobbyModeEffects {
                                     int edge, float highlight, float opacity) {
         int x = bounds.left();
         int y = bounds.top();
+        var ui = UiCanvas.of(graphics);
         if (joined) {
             if (edge > 0) {
                 int borderColor = fade(0xFF080A09, opacity);
-                graphics.fill(x, y, x + edge, bounds.bottom(), borderColor);
-                graphics.fill(bounds.right() - edge, y, bounds.right(), bounds.bottom(), borderColor);
+                ui.fill(x, y, x + edge, bounds.bottom(), borderColor);
+                ui.fill(bounds.right() - edge, y, bounds.right(), bounds.bottom(), borderColor);
             }
-            graphics.fill(x + edge, y, bounds.right() - edge, bounds.bottom(),
+            ui.fill(x + edge, y, bounds.right() - edge, bounds.bottom(),
                     fade(FastColor.ARGB32.lerp(.07f * highlight, accent, 0xFFFFFFFF), opacity));
             return;
         }
-        // GuiGraphics supplies a vertical gradient. Rotate its local axes to shade the row left to right.
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0);
-        graphics.pose().mulPose(Axis.ZN.rotationDegrees(90));
-        graphics.fillGradient(-bounds.height(), 0, 0, bounds.width(), fade(0xF2101A1D, opacity), fade(0xDF0D1517, opacity));
-        graphics.pose().popPose();
-        if (highlight > 0f) drawDarkHover(graphics, bounds, accent, highlight * opacity);
+        var canvas = ui.canvas();
+        var paint = Paint.obtain();
+        try {
+            paint.setAntiAlias(false);
+            paint.setShader(new LinearGradient(x, y, bounds.right(), y, fade(0xF2101A1D, opacity),
+                    fade(0xDF0D1517, opacity), Shader.TileMode.CLAMP, null));
+            canvas.drawRect(x, y, bounds.right(), bounds.bottom(), paint);
+            if (highlight > 0f) drawDarkHover(canvas, paint, bounds, accent, highlight * opacity);
+        } finally {
+            paint.recycle();
+        }
     }
 
-    private static void drawDarkHover(GuiGraphics graphics, ScreenRectangle bounds, int accent, float highlight) {
+    private static void drawDarkHover(Canvas canvas, Paint paint, ScreenRectangle bounds, int accent, float highlight) {
         // Blend the accent into the common dark surface by the 63% stop.
         float skew = Math.min(bounds.width() / 3f, bounds.height() * HOVER_GRADIENT_SLOPE);
         float stop = .63f * (bounds.width() + skew);
@@ -124,35 +131,35 @@ public final class LobbyModeEffects {
         int accentMix = FastColor.ARGB32.lerp(.27f, 0xFF0C191C, accent);
         int start = (Math.round(255 * highlight) << 24) | (accentMix & 0xFFFFFF);
         int end = (Math.round(232 * highlight) << 24) | 0x243438;
-        int bottomLeft = FastColor.ARGB32.lerp(skew / stop, start, end);
-
-        Matrix4f pose = graphics.pose().last().pose();
-        VertexConsumer vertices = graphics.bufferSource().getBuffer(RenderType.gui());
-        vertices.vertex(pose, left, top, 0).color(start).endVertex();
-        vertices.vertex(pose, left, bottom, 0).color(bottomLeft).endVertex();
-        vertices.vertex(pose, left + stop - skew, bottom, 0).color(end).endVertex();
-        vertices.vertex(pose, left + stop, top, 0).color(end).endVertex();
-        vertices.vertex(pose, left + stop, top, 0).color(end).endVertex();
-        vertices.vertex(pose, left + stop - skew, bottom, 0).color(end).endVertex();
-        vertices.vertex(pose, right, bottom, 0).color(end).endVertex();
-        vertices.vertex(pose, right, top, 0).color(end).endVertex();
+        // The projected gradient reaches the stop at x = stop - slope * y.
+        float slope = skew / bounds.height();
+        float dx = stop / (1f + slope * slope);
+        paint.setShader(new LinearGradient(left, top, left + dx, top + slope * dx,
+                start, end, Shader.TileMode.CLAMP, null));
+        canvas.drawRect(left, top, right, bottom, paint);
     }
 
-    private static void drawSculk(GuiGraphics graphics, ScreenRectangle bounds,
-                                  float growth, float glow, long hoveredMillis, float opacity) {
+    private static void drawSculk(Canvas canvas, ScreenRectangle bounds, Motion motion, float opacity) {
         float scale = bounds.height() / (float) HEIGHT;
         float width = bounds.width() / scale - 2 * RAIL;
         if (width <= 0) return;
 
-        PoseStack pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(bounds.left() + RAIL * scale, bounds.top(), 0);
-        pose.scale(scale, scale, 1);
-        Layer layer = new Layer(graphics.bufferSource().getBuffer(RenderType.gui()), pose.last().pose(), width);
-        drawBranches(layer, growth, opacity);
-        if (glow > 0) drawSparks(layer, glow * opacity, hoveredMillis);
-        graphics.flush();
-        pose.popPose();
+        Layer layer = motion.tiles;
+        layer.width = width;
+        layer.count = 0;
+        drawBranches(layer, motion.growth, opacity);
+        if (motion.glow > 0) drawSparks(layer, ease(motion.glow) * opacity, motion.hoveredMillis);
+        int saved = canvas.save();
+        var paint = Paint.obtain();
+        try {
+            canvas.translate(bounds.left() + RAIL * scale, bounds.top());
+            canvas.scale(scale, scale);
+            canvas.drawVertices(Canvas.VertexMode.TRIANGLES, 2 * layer.count, layer.positions, 0,
+                    null, 0, layer.colors, 0, null, 0, 0, null, paint);
+        } finally {
+            paint.recycle();
+            canvas.restoreToCount(saved);
+        }
     }
 
     private static void drawBranches(Layer layer, float growth, float faceOpacity) {
@@ -207,8 +214,21 @@ public final class LobbyModeEffects {
 
     private record Spark(float lane, int size, int rise, int phaseMillis, float pace, float power) {}
 
-    // Each tile is emitted once, keeping both the cell opacity and the number of GPU submissions constant.
-    private record Layer(VertexConsumer vertices, Matrix4f pose, float width) {
+    // Reuse one triangle mesh per joined row, including the spark halos.
+    private static final class Layer {
+        private static final int CAPACITY = 6 * (java.util.Arrays.stream(BRANCHES).mapToInt(String::length).sum()
+                + 2 * SPARKS.length);
+        private final float[] positions = new float[CAPACITY * 2];
+        private final int[] colors = new int[CAPACITY];
+        private float width;
+        private int count;
+
+        private void vertex(float x, float y, int color) {
+            positions[count * 2] = x;
+            positions[count * 2 + 1] = y;
+            colors[count++] = color;
+        }
+
         void quad(float left, float top, float right, float bottom, int rgb, float leftAlpha, float rightAlpha) {
             left = Math.max(0, left);
             top = Math.max(0, top);
@@ -219,10 +239,12 @@ public final class LobbyModeEffects {
             if (left >= right || top >= bottom || (a | b) == 0) return;
             int leftColor = a << 24 | rgb & 0xFFFFFF;
             int rightColor = b << 24 | rgb & 0xFFFFFF;
-            vertices.vertex(pose, left, top, 0).color(leftColor).endVertex();
-            vertices.vertex(pose, left, bottom, 0).color(leftColor).endVertex();
-            vertices.vertex(pose, right, bottom, 0).color(rightColor).endVertex();
-            vertices.vertex(pose, right, top, 0).color(rightColor).endVertex();
+            vertex(left, top, leftColor);
+            vertex(left, bottom, leftColor);
+            vertex(right, bottom, rightColor);
+            vertex(right, bottom, rightColor);
+            vertex(right, top, rightColor);
+            vertex(left, top, leftColor);
         }
     }
 }

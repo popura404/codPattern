@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.refit;
 
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutPlate;
@@ -156,7 +157,7 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
                 LoadoutPlate.control(graphics, bounds.left(), bounds.top(), bounds.width(), bounds.height(),
                         danger ? LoadoutPlate.Tone.DANGER : LoadoutPlate.Tone.STANDARD, light);
             }
-            graphics.drawString(font, label, textX, itemY + (itemHeight - font.lineHeight) / 2, ink, false);
+            UiCanvas.of(graphics).drawString(font, label, textX, itemY + (itemHeight - font.lineHeight) / 2, ink, false);
             drawIcon(graphics, item, iconX, itemY + (itemHeight - 9) / 2,
                     danger || i == hoveredIndex ? ink : BackpackUi.MUTED);
             itemY += itemHeight;
@@ -168,18 +169,18 @@ public class BackpackContextMenu implements Renderable, GuiEventListener, Narrat
         switch (key.getKey()) {
             case "screen.codpattern.backpack.context.rename" -> {
                 BackpackUi.cutPlate(g, x + 1, y, 7, 7, 5, 5, ink);
-                g.fill(x, y + 8, x + 9, y + 9, ink);
+                UiCanvas.of(g).fill(x, y + 8, x + 9, y + 9, ink);
             }
             case "screen.codpattern.backpack.context.clone" -> {
-                g.renderOutline(x + 2, y + 2, 7, 7, ink);
-                g.fill(x, y, x + 7, y + 1, ink);
-                g.fill(x, y + 1, x + 1, y + 7, ink);
+                UiCanvas.of(g).renderOutline(x + 2, y + 2, 7, 7, ink);
+                UiCanvas.of(g).fill(x, y, x + 7, y + 1, ink);
+                UiCanvas.of(g).fill(x, y + 1, x + 1, y + 7, ink);
             }
             case "screen.codpattern.backpack.context.delete" -> {
-                g.fill(x + 3, y, x + 6, y + 1, ink);
-                g.fill(x, y + 1, x + 9, y + 2, ink);
-                g.renderOutline(x + 1, y + 3, 7, 6, ink);
-                g.fill(x + 4, y + 4, x + 5, y + 8, ink);
+                UiCanvas.of(g).fill(x + 3, y, x + 6, y + 1, ink);
+                UiCanvas.of(g).fill(x, y + 1, x + 9, y + 2, ink);
+                UiCanvas.of(g).renderOutline(x + 1, y + 3, 7, 6, ink);
+                UiCanvas.of(g).fill(x + 4, y + 4, x + 5, y + 8, ink);
             }
         }
     }

@@ -1,6 +1,8 @@
 package com.cdp.codpattern.compat.tacz.client;
 
 import com.cdp.codpattern.client.gui.BackNavigation;
+import com.cdp.codpattern.client.gui.modern.CanvasButton;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
@@ -163,12 +165,12 @@ public class CodGunRefitScreen extends GunRefitScreen {
             refreshStats();
         }, this::paintStatsToggle));
         Component mode = Component.translatable("gui.tacz.gun_refit.property_diagrams.fire_mode.switch");
-        fireModeButton = addRenderableWidget(Button.builder(mode, b -> {
+        fireModeButton = addRenderableWidget(CanvasButton.create(mode, b -> {
             if (minecraft.player != null && !minecraft.player.isSpectator()) {
                 IClientPlayerGunOperator.fromLocalPlayer(minecraft.player).fireSelect();
                 refreshStats();
             }
-        }).build());
+        }, 0, 0, 1, 1));
         actions.put(fireModeButton, mode);
         layoutStats();
         refreshStats();
@@ -237,7 +239,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
         for (int i = -2; i <= 2; i++) {
             int dy = (detailed ? 1 - Math.abs(i) : Math.abs(i) - 1) * step;
             int dx = (i + 2) * step;
-            g.fill(iconX + dx, y + h / 2 + dy, iconX + dx + step, y + h / 2 + dy + step, ink);
+            UiCanvas.of(g).fill(iconX + dx, y + h / 2 + dy, iconX + dx + step, y + h / 2 + dy + step, ink);
         }
         int textX = iconX + iconWidth + gap;
         BackpackUi.text(g, button.getMessage(), textX, y + (h - BackpackUi.lineHeight(textScale) + 1) / 2,
@@ -249,8 +251,8 @@ public class CodGunRefitScreen extends GunRefitScreen {
         int ink = highlighted(b) ? BackpackUi.INFO : BackpackUi.MUTED;
         int mid = y + h / 2;
         for (int i = 0; i < 4; i++) {
-            g.fill(x + i, mid - i, x + i + 1, mid - i + 1, ink);
-            g.fill(x + i, mid + i, x + i + 1, mid + i + 1, ink);
+            UiCanvas.of(g).fill(x + i, mid - i, x + i + 1, mid - i + 1, ink);
+            UiCanvas.of(g).fill(x + i, mid + i, x + i + 1, mid + i + 1, ink);
         }
         Component name = RefitSlotPainter.categoryName(type);
         int nameWidth = Math.min(w / 2, BackpackUi.textWidth(name, .90f));
@@ -358,7 +360,6 @@ public class CodGunRefitScreen extends GunRefitScreen {
             renderContent(g, Mth.floor(LoadoutScale.fromWindow(mouseX, width)),
                     Mth.floor(LoadoutScale.fromWindow(mouseY, height)), partialTick);
         } finally {
-            g.flush();
             g.pose().popPose();
         }
     }
@@ -387,21 +388,55 @@ public class CodGunRefitScreen extends GunRefitScreen {
             var slider = sliders.get(i);
             var label = Component.translatable(i == 0 ? "screen.codpattern.refit.hue" : "screen.codpattern.refit.saturation");
             int w = Math.min(slider.getX() - margin, BackpackUi.textWidth(label, .85f) + 5);
-            g.fill(slider.getX() - w - 3, slider.getY(), slider.getX(), slider.getY() + slider.getHeight(), 0xEB232C39);
+            UiCanvas.of(g).fill(slider.getX() - w - 3, slider.getY(), slider.getX(), slider.getY() + slider.getHeight(), 0xEB232C39);
             BackpackUi.text(g, label, slider.getX() - w, slider.getY() + 4, w, .85f, BackpackUi.INK);
         }
 
         candidateList.render(g, mouseX, mouseY, partialTick);
         for (Renderable child : renderables) {
             if (child instanceof AbstractWidget w && !w.visible) continue;
-            if (child instanceof GunAttachmentSlot slot) {
+            if (child instanceof HSVSliderGroup.LaserColorSlider slider) {
+                paintLaserSlider(g, slider, mouseX, mouseY);
+            } else if (child instanceof GunAttachmentSlot slot) {
                 RefitSlotPainter.category(g, slot, model, rowHeight, slot.isMouseOver(mouseX, mouseY));
+            } else if (child instanceof FlatColorButton button) {
+                boolean hot = LoadoutFeedback.hot(button, button.isMouseOver(mouseX, mouseY));
+                BackpackUi.actionFace(g, button, hot);
+                UiCanvas.of(g).drawCenteredString(font, button.getMessage(), button.getX() + button.getWidth() / 2,
+                        button.getY() + (button.getHeight() - font.lineHeight) / 2, hot ? BackpackUi.MINT : BackpackUi.INK);
             } else if (child instanceof AbstractWidget w && actions.containsKey(w)) {
                 paintAction(g, w, mouseX, mouseY);
             } else {
                 child.render(g, mouseX, mouseY, partialTick);
             }
         }
+    }
+
+    // Keep TaCZ's actual sliders for dragging, keyboard input and the equipment update callback.
+    private void paintLaserSlider(GuiGraphics g, HSVSliderGroup.LaserColorSlider slider, int mouseX, int mouseY) {
+        int x = slider.getX(), y = slider.getY(), w = slider.getWidth(), h = slider.getHeight();
+        boolean hot = LoadoutFeedback.hot(slider, slider.isMouseOver(mouseX, mouseY));
+        var ui = UiCanvas.of(g);
+        ui.fill(x, y, x + w, y + h, 0xEB232C39);
+        int left = x + 4, right = x + w - 4;
+        int track = y + h - 4;
+        if (slider == sliders.get(0)) {
+            for (int i = 0; i < 6; i++) {
+                int start = left + i * (right - left) / 6;
+                int end = left + (i + 1) * (right - left) / 6;
+                BackpackUi.horizontalGradient(g, start, track, end - start, 2,
+                        java.awt.Color.HSBtoRGB(i / 6f, 1f, 1f), java.awt.Color.HSBtoRGB((i + 1) / 6f, 1f, 1f));
+            }
+        } else {
+            BackpackUi.horizontalGradient(g, left, track, right - left, 2, 0xFFFFFFFF,
+                    java.awt.Color.HSBtoRGB((float) sliders.get(0).getValue(), 1f, 1f));
+        }
+        int thumb = left + Math.round((right - left) * (float) slider.getValue());
+        int color = hot ? BackpackUi.MINT : BackpackUi.INK;
+        ui.fill(thumb - 2, track - 2, thumb + 2, track + 4, 0xFF101A24);
+        ui.fill(thumb - 1, track - 1, thumb + 1, track + 3, color);
+        ui.drawCenteredString(font, slider.getMessage(), x + w / 2, y + 1, color);
+        if (hot) LoadoutFeedback.focusRing(g, x, y, w, h);
     }
 
     private void drawStats(GuiGraphics g) {
@@ -417,7 +452,7 @@ public class CodGunRefitScreen extends GunRefitScreen {
             RefitStatsPanel.render(g, statsRows, statsX, statsY + offset, statsWidth, statsHeight,
                     preview == null ? statsScroll : 0);
         } finally {
-            if (offset > 0) g.disableScissor();
+            if (offset > 0) UiCanvas.of(g).disableScissor();
         }
     }
 

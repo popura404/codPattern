@@ -4,6 +4,7 @@ import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
 import com.cdp.codpattern.client.gui.map.deploy.DeploymentReview.Choice;
+import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -45,7 +46,7 @@ final class ElementOptions {
         this.viewport = viewport;
         this.review = review;
         this.hud = hud;
-        input = new EditBox(font, 0, 0, 80, 19, Component.empty());
+        input = new CanvasEditBox(font, 0, 0, 80, 19, Component.empty());
         input.setMaxLength(512);
     }
 

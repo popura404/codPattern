@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.map.deploy;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot.Point;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.render.deploy.DeploymentCamera;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -242,7 +243,7 @@ public final class DeploymentOverlay {
             if (labels) caption(g, marker.pixel, marker.label, marker.color, false);
             else {
                 int x = (int) marker.pixel.x(), y = (int) marker.pixel.y();
-                g.fill(x - 1, y - 1, x + 2, y + 2, marker.color);
+                UiCanvas.of(g).fill(x - 1, y - 1, x + 2, y + 2, marker.color);
             }
         }
     }
@@ -269,9 +270,10 @@ public final class DeploymentOverlay {
         }
         for (int row = first; row < last; row++)
             Arrays.fill(occupied, row * cols + start, row * cols + end, true);
-        g.fill(x0 - 4, y0 - 3, x0 + w + 4, y0 + 11, 0xDF0D151C);
-        g.fill(x0 - 4, y0 - 3, x0 - 2, y0 + 11, color);
-        g.drawString(font, text, x0, y0, color, false);
+        var ui = UiCanvas.of(g);
+        ui.fill(x0 - 4, y0 - 3, x0 + w + 4, y0 + 11, 0xDF0D151C);
+        ui.fill(x0 - 4, y0 - 3, x0 - 2, y0 + 11, color);
+        ui.drawString(font, text, x0, y0, color, false);
     }
 
     /** Subtract the double-precision camera position before emitting float vertices, even near world limits. */

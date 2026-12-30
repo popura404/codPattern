@@ -4,6 +4,8 @@ import com.cdp.codpattern.app.match.deployment.DeploymentSchema.Action;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentProblem;
 import com.cdp.codpattern.client.gui.map.shared.MapCatalogController;
+import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.input.MapToolKeyMappings;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import net.minecraft.client.Minecraft;
@@ -80,7 +82,7 @@ final class DeploymentPanel {
             if (current.selected().anchors().containsKey(field)) viewport.anchor(field);
             viewport.focus();
         });
-        search = new EditBox(font, 10, 66, MENU_WIDTH - 20, 20, Component.literal(admin("search")));
+        search = new CanvasEditBox(font, 10, 66, MENU_WIDTH - 20, 20, Component.literal(admin("search")));
         search.setMaxLength(100);
         search.setResponder(value -> {
             catalog.search(value);
@@ -280,14 +282,15 @@ final class DeploymentPanel {
             speed = rate;
             coordinates = "X " + px + "   Y " + py + "   Z " + pz + "    ·    " + t("speed", rate / 10.0);
         }
-        graphics.drawString(font, coordinates, width - 10 - font.width(coordinates), height - 15, WHITE, false);
+        var ui = UiCanvas.of(graphics);
+        ui.drawString(font, coordinates, width - 10 - font.width(coordinates), height - 15, WHITE, false);
         if (menu == null) {
             String hint = viewport.hint();
             if (hint != null && !hint.isEmpty()) {
                 int x = left + 7, y = TOP + 7;
                 String text = font.plainSubstrByWidth(hint, right - left - (navigation ? 164 : 35));
-                graphics.fill(x, y, x + font.width(text) + 14, y + 19, PANEL);
-                graphics.drawString(font, text, x + 7, y + 5, WHITE, false);
+                ui.fill(x, y, x + font.width(text) + 14, y + 19, PANEL);
+                ui.drawString(font, text, x + 7, y + 5, WHITE, false);
             }
         }
     }

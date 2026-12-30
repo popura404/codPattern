@@ -4,6 +4,7 @@ import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -172,7 +173,8 @@ public final class ModeRoomListRenderer {
         int offset = Mth.clamp(scrollOffset, 0, maxOffset);
         List<RoomHitbox> roomHits = new ArrayList<>();
         List<ActionHitbox> actionHits = new ArrayList<>();
-        graphics.enableScissor(roomListX, roomListY, roomListX + rowWidth, bottom);
+        var ui = UiCanvas.of(graphics);
+        ui.enableScissor(roomListX, roomListY, roomListX + rowWidth, bottom);
         int first = (offset + rowStride - rowHeight) / rowStride;
         int last = Math.min(roomNames.size() - 1, (offset + listHeight - 1) / rowStride);
         int titleInset = (rowHeight - contentRowHeight) / 2;
@@ -201,7 +203,7 @@ public final class ModeRoomListRenderer {
             LobbyModeEffects.drawFace(graphics, bounds, accent, joined, motion, panelAlphaFactor, scaled(2));
             float pulse = entryPulse(roomEnteredAtMs, key, nowMs);
             if (pulse > 0f) {
-                graphics.fill(roomListX, y, bounds.right(), y + scaled(1), fade(accent, panelAlphaFactor * pulse));
+                ui.fill(roomListX, y, bounds.right(), y + scaled(1), fade(accent, panelAlphaFactor * pulse));
             }
 
             boolean darkInk = joined && RoomActionMotion.usesDarkInk(accent);
@@ -244,14 +246,14 @@ public final class ModeRoomListRenderer {
                     metadata(room, joined, selected, modeFilterGameType, darkInk), left, metaY,
                     Math.max(0, metaRight - left), fade(darkInk ? DARK_SECONDARY : SECONDARY, panelAlphaFactor), false);
         }
-        graphics.disableScissor();
+        ui.disableScissor();
 
         if (maxOffset > 0) {
             int trackX = roomListX + roomListWidth - scaled(2);
             int thumb = Math.min(listHeight, Math.max(scaled(7), Math.round(listHeight * (listHeight / (float) contentHeight))));
             int thumbY = roomListY + Math.round((listHeight - thumb) * (offset / (float) maxOffset));
-            graphics.fill(trackX, roomListY, roomListX + roomListWidth, bottom, fade(0x800B0F12, panelAlphaFactor));
-            graphics.fill(trackX, thumbY, roomListX + roomListWidth, thumbY + thumb, fade(0xDCE1E8E6, panelAlphaFactor));
+            ui.fill(trackX, roomListY, roomListX + roomListWidth, bottom, fade(0x800B0F12, panelAlphaFactor));
+            ui.fill(trackX, thumbY, roomListX + roomListWidth, thumbY + thumb, fade(0xDCE1E8E6, panelAlphaFactor));
         }
         boolean stale = lobbySummaryState.isStale(nowMs);
         if (stale || maxOffset > 0) {
@@ -292,8 +294,9 @@ public final class ModeRoomListRenderer {
         GuiTextHelper.drawReferenceString(graphics, font, occupancy, right - textWidth, y, fade(ink, alpha), false);
         int meterY = y + GuiTextHelper.referenceLineHeight(font) + scaled(1);
         int filled = Math.round(width * Mth.clamp(room.playerCount / (float) Math.max(1, room.maxPlayers), 0f, 1f));
-        graphics.fill(left, meterY, right, meterY + scaled(1), fade(ink, alpha * .28f));
-        if (filled > 0) graphics.fill(left, meterY, left + filled, meterY + scaled(1), fade(fillColor, alpha));
+        var ui = UiCanvas.of(graphics);
+        ui.fill(left, meterY, right, meterY + scaled(1), fade(ink, alpha * .28f));
+        if (filled > 0) ui.fill(left, meterY, left + filled, meterY + scaled(1), fade(fillColor, alpha));
         return left;
     }
 
@@ -326,7 +329,7 @@ public final class ModeRoomListRenderer {
         graphics.pose().translate(x, y, 0f);
         graphics.pose().scale(scale, scale, 1f);
         for (int i = 0; i < lines.size(); i++) {
-            graphics.drawString(font, lines.get(i), 0, i * font.lineHeight, color, false);
+            UiCanvas.of(graphics).drawString(font, lines.get(i), 0, i * font.lineHeight, color, false);
         }
         graphics.pose().popPose();
     }
@@ -340,17 +343,18 @@ public final class ModeRoomListRenderer {
                 : List.of(Component.translatable("screen.codpattern.room.no_rooms"), Component.translatable("screen.codpattern.room.create_hint"),
                         resolveCreateHint(modeFilter));
         int lineY = y + scaled(8);
-        graphics.enableScissor(x, y, x + width, y + height);
+        var ui = UiCanvas.of(graphics);
+        ui.enableScissor(x, y, x + width, y + height);
         for (int i = 0; i < messages.size(); i++) {
             String cleanText = ChatFormatting.stripFormatting(messages.get(i).getString());
             List<FormattedCharSequence> lines = font.split(Component.literal(cleanText), textWidth);
             int lineHeight = Mth.ceil(lines.size() * font.lineHeight * GuiTextHelper.referenceScale());
             int sectionBottom = lineY + lineHeight + scaled(i == messages.size() - 1 ? 8 : 4);
-            graphics.fill(x, i == 0 ? y : lineY, x + width, sectionBottom, fade(0xDC101719, alpha));
+            ui.fill(x, i == 0 ? y : lineY, x + width, sectionBottom, fade(0xDC101719, alpha));
             drawLines(graphics, font, lines, x + padding, lineY, fade(i == 0 ? TEXT : SECONDARY, alpha));
             lineY = sectionBottom;
         }
-        graphics.disableScissor();
+        ui.disableScissor();
     }
 
     private static ActionType resolveActionType(String joinedRoom, String room, boolean hovered, boolean selected) {
@@ -394,7 +398,7 @@ public final class ModeRoomListRenderer {
         motion.draw(graphics, font, label, button.x() + offset, y, button.width() - offset, height, scaled(4),
                 surface, ink, wash, washInk, amount, alpha * reveal);
         if (leave && button.enabled() && !confirming) {
-            graphics.renderOutline(button.x() + offset, y, button.width() - offset, height,
+            UiCanvas.of(graphics).renderOutline(button.x() + offset, y, button.width() - offset, height,
                     fade(darkInk ? 0x45112E25 : 0x50FFFFFF, alpha * reveal));
         }
     }

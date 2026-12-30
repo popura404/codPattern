@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.overlay;
 
 import com.cdp.codpattern.app.tdm.service.TdmSettlementTiming;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.state.TeamStandings;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import net.minecraft.client.gui.Font;
@@ -96,7 +97,7 @@ final class TdmSettlementScoreboard {
         int dot = Math.max(2, numberH / 18);
         for (int i = 1; i <= 2; i++) {
             int dotY = y + numberH * i / 3;
-            g.fill(middle - dot / 2, dotY, middle - dot / 2 + dot, dotY + dot, argb(0x92a5a8, alpha));
+            UiCanvas.of(g).fill(middle - dot / 2, dotY, middle - dot / 2 + dot, dotY + dot, argb(0x92a5a8, alpha));
         }
         faction(g, font, standings, home, true, boardX, leftX - gap, y + numberH / 2f, w, alpha, builtIn);
         faction(g, font, standings, away, false, rightX + font.width(right) * scoreScale + gap,
@@ -195,8 +196,8 @@ final class TdmSettlementScoreboard {
                               List<Row> rows, int first, int pageRows, float alpha) {
         int count = Math.max(0, Math.min(pageRows, rows.size() - first));
         int lastY = y + headerH + Math.max(count, rows.isEmpty() ? 1 : 0) * rowH;
-        g.fill(x, y, x + w, lastY, argb(0x10191c, .91f * alpha));
-        g.fill(x, y, x + w, y + 1, argb(home ? 0x71979f : 0x9c7971, alpha));
+        UiCanvas.of(g).fill(x, y, x + w, lastY, argb(0x10191c, .91f * alpha));
+        UiCanvas.of(g).fill(x, y, x + w, y + 1, argb(home ? 0x71979f : 0x9c7971, alpha));
         int pad = Math.max(3, w / 32), inner = w - 2 * pad;
         int nameEnd = x + pad + Math.round(inner * (compact ? .48f : .39f));
         int right = x + w - pad;
@@ -223,8 +224,8 @@ final class TdmSettlementScoreboard {
             int top = y + headerH + i * rowH;
             float ty = top + (rowH - font.lineHeight) / 2;
             boolean isLocal = row.id.equals(localId);
-            if (isLocal) g.fill(x, top, x + w, top + rowH, argb(0x233d47, alpha));
-            g.fill(x, top, x + w, top + 1, argb(0x93aaa6, .12f * alpha));
+            if (isLocal) UiCanvas.of(g).fill(x, top, x + w, top + rowH, argb(0x233d47, alpha));
+            UiCanvas.of(g).fill(x, top, x + w, top + 1, argb(0x93aaa6, .12f * alpha));
             String you = isLocal ? I18n.get(LABEL + "you") : "";
             int nameSpace = nameEnd - x - pad - (isLocal ? font.width(you) + 3 : 0);
             String name = GuiTextHelper.ellipsize(font, row.name, nameSpace);

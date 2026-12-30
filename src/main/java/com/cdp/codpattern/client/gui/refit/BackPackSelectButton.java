@@ -1,8 +1,10 @@
 package com.cdp.codpattern.client.gui.refit;
 
+import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.backpack.service.BackpackNamespaceFilter;
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.compat.lrtactical.LrTacticalClientApi;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.cdp.codpattern.config.backpack.BackpackConfig;
@@ -10,13 +12,11 @@ import com.cdp.codpattern.config.backpack.BackpackItemStackFactory;
 import com.cdp.codpattern.config.backpack.BackpackNameHelper;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterClientCache;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
-import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.network.SelectBackpackPacket;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -80,8 +80,6 @@ public class BackPackSelectButton extends Button {
 
         if (backpack != null) {
             initWeaponInfo();
-            // Tooltip暂时禁用
-            // this.setTooltip(createBackpackTooltip());
         }
     }
 
@@ -165,7 +163,7 @@ public class BackPackSelectButton extends Button {
         return weaponInfoCache;
     }
 
-    private Tooltip createBackpackTooltip() {
+    private List<Component> createBackpackTooltip() {
         List<Component> tooltipLines = new ArrayList<>();
         Minecraft minecraft = Minecraft.getInstance();
         int maxWidth = 180;
@@ -205,12 +203,7 @@ public class BackPackSelectButton extends Button {
             tooltipLines.add(Component.translatable("screen.codpattern.backpack.tooltip.selected"));
         }
 
-        Component combined = tooltipLines.get(0);
-        for (int i = 1; i < tooltipLines.size(); i++) {
-            combined = Component.empty().append(combined).append("\n").append(tooltipLines.get(i));
-        }
-
-        return Tooltip.create(combined);
+        return tooltipLines;
     }
 
     @Override
@@ -239,7 +232,7 @@ public class BackPackSelectButton extends Button {
         renderCardShadow(graphics, revealFactor);
 
         // 渲染基础按钮背景 - MWII 深色风格
-        graphics.fillGradient(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + this.height,
                 scaleAlpha(CodTheme.CARD_BG_TOP, revealFactor),
                 scaleAlpha(CodTheme.CARD_BG_BOTTOM, revealFactor));
@@ -262,21 +255,21 @@ public class BackPackSelectButton extends Button {
     }
 
     private void renderCardShadow(GuiGraphics graphics, float revealFactor) {
-        graphics.fill(this.getX() + 2, this.getY() + 2,
+        UiCanvas.of(graphics).fill(this.getX() + 2, this.getY() + 2,
                 this.getX() + this.width + 2, this.getY() + this.height + 2,
                 scaleAlpha(0x38000000, revealFactor));
-        graphics.fillGradient(this.getX(), this.getY() + this.height,
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY() + this.height,
                 this.getX() + this.width, this.getY() + this.height + 2,
                 scaleAlpha(0x32000000, revealFactor),
                 scaleAlpha(0x08000000, revealFactor));
     }
 
     private void renderCardFrame(GuiGraphics graphics, float revealFactor) {
-        graphics.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + 1,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + 1,
                 scaleAlpha(0x14FFFFFF, revealFactor));
-        graphics.fill(this.getX(), this.getY(), this.getX() + 1, this.getY() + this.height,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY(), this.getX() + 1, this.getY() + this.height,
                 scaleAlpha(0x10FFFFFF, revealFactor));
-        graphics.fill(this.getX() + 4, this.getY() + 4,
+        UiCanvas.of(graphics).fill(this.getX() + 4, this.getY() + 4,
                 this.getX() + Math.max(5, this.width / 4), this.getY() + 5,
                 scaleAlpha(isCurrentlySelected ? CodTheme.SELECTED_BORDER : 0x20FFFFFF, revealFactor));
     }
@@ -289,18 +282,18 @@ public class BackPackSelectButton extends Button {
         float pulse = 0.72f + (0.28f * oscillate(SELECTED_PULSE_MS));
         int color = scaleAlpha(CodTheme.SELECTED_BORDER, revealFactor * pulse);
         // 上
-        graphics.fill(this.getX() - borderWidth, this.getY() - borderWidth,
+        UiCanvas.of(graphics).fill(this.getX() - borderWidth, this.getY() - borderWidth,
                 this.getX() + this.width + borderWidth, this.getY(), color);
         // 下
-        graphics.fill(this.getX() - borderWidth, this.getY() + this.height,
+        UiCanvas.of(graphics).fill(this.getX() - borderWidth, this.getY() + this.height,
                 this.getX() + this.width + borderWidth, this.getY() + this.height + borderWidth, color);
         // 左
-        graphics.fill(this.getX() - borderWidth, this.getY(),
+        UiCanvas.of(graphics).fill(this.getX() - borderWidth, this.getY(),
                 this.getX(), this.getY() + this.height, color);
         // 右
-        graphics.fill(this.getX() + this.width, this.getY(),
+        UiCanvas.of(graphics).fill(this.getX() + this.width, this.getY(),
                 this.getX() + this.width + borderWidth, this.getY() + this.height, color);
-        graphics.fill(this.getX() + 1, this.getY() + 1,
+        UiCanvas.of(graphics).fill(this.getX() + 1, this.getY() + 1,
                 this.getX() + this.width - 1, this.getY() + this.height - 1,
                 scaleAlpha(withAlpha(CodTheme.SELECTED_BORDER, 18), revealFactor * pulse));
     }
@@ -356,8 +349,8 @@ public class BackPackSelectButton extends Button {
         int chipHeight = GuiTextHelper.referenceLineHeight(minecraft.font) + 2;
         int chipX = this.getX() + this.width - chipWidth - 4;
         int chipY = this.getY() + 4;
-        graphics.fill(chipX, chipY, chipX + chipWidth, chipY + chipHeight, scaleAlpha(0xB05A4310, revealFactor));
-        graphics.fill(chipX, chipY, chipX + 2, chipY + chipHeight, scaleAlpha(CodTheme.SELECTED_BORDER, revealFactor));
+        UiCanvas.of(graphics).fill(chipX, chipY, chipX + chipWidth, chipY + chipHeight, scaleAlpha(0xB05A4310, revealFactor));
+        UiCanvas.of(graphics).fill(chipX, chipY, chipX + 2, chipY + chipHeight, scaleAlpha(CodTheme.SELECTED_BORDER, revealFactor));
         GuiTextHelper.drawReferenceString(
                 graphics,
                 minecraft.font,
@@ -376,7 +369,7 @@ public class BackPackSelectButton extends Button {
         float hoverFactor = hoverTicks / 6.0f;
         float pulse = 0.65f + (0.35f * oscillate(HOVER_PULSE_MS));
         // 微亮背景
-        graphics.fillGradient(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + this.height,
                 scaleAlpha(CodTheme.HOVER_BG_TOP, revealFactor * (0.45f + (0.2f * hoverFactor))),
                 scaleAlpha(CodTheme.HOVER_BG_BOTTOM, revealFactor * (0.55f + (0.25f * hoverFactor))));
@@ -384,22 +377,22 @@ public class BackPackSelectButton extends Button {
         if (hoverTicks > 0) {
             int alphaTop = Math.min(180, 18 * hoverTicks);
             int alphaBottom = Math.min(200, 22 * hoverTicks);
-            graphics.fillGradient(this.getX(), this.getY(),
+            UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                     this.getX() + this.width, this.getY() + this.height,
                     scaleAlpha(withAlpha(CodTheme.HOVER_BG_TOP, alphaTop), revealFactor),
                     scaleAlpha(withAlpha(CodTheme.HOVER_BG_BOTTOM, alphaBottom), revealFactor));
         }
 
         // 顶部荧光绿边框
-        graphics.fill(this.getX(), this.getY() - 1,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY() - 1,
                 this.getX() + this.width, this.getY(),
                 scaleAlpha(CodTheme.HOVER_BORDER, revealFactor * pulse));
 
         // 底部荧光绿边框（半透明）
-        graphics.fill(this.getX(), this.getY() + this.height,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY() + this.height,
                 this.getX() + this.width, this.getY() + this.height + 1,
                 scaleAlpha(CodTheme.HOVER_BORDER_SEMI, revealFactor * pulse));
-        graphics.fill(this.getX() + 1, this.getY() + 1,
+        UiCanvas.of(graphics).fill(this.getX() + 1, this.getY() + 1,
                 this.getX() + this.width - 1, this.getY() + this.height - 1,
                 scaleAlpha(withAlpha(CodTheme.HOVER_BORDER, (int) (16.0f + (30.0f * hoverFactor))), revealFactor));
     }

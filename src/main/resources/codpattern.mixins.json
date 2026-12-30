@@ -20,6 +20,8 @@
   ],
   "client": [
     "accessor.ChatLayoutAccessor",
+    "accessor.EditBoxAccessor",
+    "accessor.GuiMessageAccessor",
     "accessor.ToastLayoutAccessor",
     "accessor.ToastEntryAccessor",
     "accessor.EntityAccessor",

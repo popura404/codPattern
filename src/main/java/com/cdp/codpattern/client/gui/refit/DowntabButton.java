@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.refit;
 
 import com.cdp.codpattern.client.gui.CodTheme;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.WeaponMenuScreen;
 import com.cdp.codpattern.config.backpack.BackpackConfig;
 import net.minecraft.client.Minecraft;
@@ -65,7 +66,7 @@ public class DowntabButton extends Button {
         }
 
         // 基础背景 - 绿色主题
-        graphics.fillGradient(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + this.height,
                 GREEN_BG_TOP, GREEN_BG_BOTTOM);
 
@@ -78,17 +79,17 @@ public class DowntabButton extends Button {
 
     protected void renderOnHoveredOrFocused(GuiGraphics graphics) {
         // 悬停背景 - 更亮的绿色
-        graphics.fillGradient(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + this.height,
                 GREEN_HOVER_TOP, GREEN_HOVER_BOTTOM);
 
         // 顶部荧光绿边框
-        graphics.fill(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fill(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + 1,
                 CodTheme.HOVER_BORDER);
 
         // 底部荧光绿边框
-        graphics.fill(this.getX(), this.getY() + this.height - 1,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY() + this.height - 1,
                 this.getX() + this.width, this.getY() + this.height,
                 CodTheme.HOVER_BORDER_SEMI);
     }
@@ -98,7 +99,7 @@ public class DowntabButton extends Button {
         int textX = this.getX() + 6;  // 左对齐
         int textY = this.getY() + (this.height - minecraft.font.lineHeight) / 2;
 
-        graphics.drawString(minecraft.font, Component.translatable("screen.codpattern.backpack.action.configure"), textX, textY,
+        UiCanvas.of(graphics).drawString(minecraft.font, Component.translatable("screen.codpattern.backpack.action.configure"), textX, textY,
                 this.isHoveredOrFocused() ? CodTheme.HOVER_BORDER : 0xFFFFFF, true);
     }
 }

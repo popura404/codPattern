@@ -2,6 +2,8 @@ package com.cdp.codpattern.client.gui.refit;
 
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
+import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.compat.lrtactical.LrTacticalClientApi;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -74,16 +76,16 @@ public class FlatColorButton extends Button {
         }
 
         // 渲染按钮背景 - MWII 深色风格
-        graphics.fillGradient(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + this.height,
                 CodTheme.CARD_BG_TOP, CodTheme.CARD_BG_BOTTOM);
 
         // 渲染左侧阴影
-        graphics.fill(this.getX() - 3, this.getY(),
+        UiCanvas.of(graphics).fill(this.getX() - 3, this.getY(),
                 this.getX(), this.getY() + this.height,
                 CodTheme.SHADOW);
         // 渲染底部阴影
-        graphics.fillGradient(this.getX(), this.getY() + this.height,
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY() + this.height,
                 this.getX() + this.width, this.getY() + this.height + 2,
                 CodTheme.SHADOW, 0x40000000);
 
@@ -139,17 +141,17 @@ public class FlatColorButton extends Button {
 
     protected void renderOnHoveredOrFocused(GuiGraphics graphics){
         // 悬停时的背景效果 - MWII 暗绿色
-        graphics.fillGradient(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + this.height,
                 CodTheme.HOVER_BG_TOP, CodTheme.HOVER_BG_BOTTOM);
 
         // 顶部荧光绿边框
-        graphics.fill(this.getX(), this.getY() - 1,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY() - 1,
                 this.getX() + this.width, this.getY(),
                 CodTheme.HOVER_BORDER);
 
         // 底部荧光绿边框
-        graphics.fill(this.getX(), this.getY() + this.height,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY() + this.height,
                 this.getX() + this.width, this.getY() + this.height + 2,
                 CodTheme.HOVER_BORDER_SEMI);
     }
@@ -172,7 +174,7 @@ public class FlatColorButton extends Button {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);
         graphics.pose().scale(scale, scale, 1);
-        graphics.renderItem(weapon, 0, 0);
+        BackpackEquipmentRenderer.renderItemIcon(graphics, weapon);
         graphics.pose().popPose();
 
         RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -188,19 +190,8 @@ public class FlatColorButton extends Button {
         // 计算贴图位置
         int textureX = this.getX() + 3 * UNIT_LENGTH;
         int textureY = this.getY() + 3 * UNIT_LENGTH;
-
-        // 设置颜色和透明度（悬停时高亮）
-        if (isHovered) {
-            RenderSystem.setShaderColor(1.15f, 1.15f, 1.15f, 1.0f);
-        } else {
-            RenderSystem.setShaderColor(0.9f, 0.9f, 0.9f, 0.95f);
-        }
-
-        // 渲染贴图
-        graphics.blit(Teaxture, textureX, textureY,0 , 0 , textureRenderWidth, textureRenderHeight, textureRenderWidth, textureRenderHeight);
-
-        // 重置颜色
-        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+        UiCanvas.of(graphics).blitTinted(Teaxture, textureX, textureY, textureRenderWidth, textureRenderHeight,
+                isHovered ? 0xffffffff : 0xf2e6e6e6);
     }
 
     @Override

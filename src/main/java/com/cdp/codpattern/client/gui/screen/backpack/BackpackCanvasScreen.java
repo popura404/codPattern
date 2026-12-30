@@ -1,11 +1,6 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
 import com.mojang.blaze3d.platform.Window;
-import com.mojang.blaze3d.systems.RenderSystem;
-import icyllis.modernui.fragment.Fragment;
-import icyllis.modernui.mc.MuiScreen;
-import icyllis.modernui.mc.ScreenCallback;
-import icyllis.modernui.mc.UIManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -14,19 +9,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
 /** A full-window canvas with the same equipment and type scale as the 1080p / GUI-2 design. */
-public abstract class BackpackCanvasScreen extends Screen implements MuiScreen {
+public abstract class BackpackCanvasScreen extends Screen {
     private static final int REFERENCE_WIDTH = 960;
     private static final int REFERENCE_HEIGHT = 540;
     protected int canvasWidth;
     protected int canvasHeight;
-    private final Fragment surface = new BackpackSurface();
-    private final ScreenCallback surfaceCallback = new ScreenCallback() {
-        @Override public boolean hasDefaultBackground() { return false; }
-        @Override public boolean shouldBlurBackground() { return false; }
-        @Override public boolean isPauseScreen() { return false; }
-        @Override public boolean shouldClose() { onClose(); return false; }
-    };
-    private boolean awaitingSurface;
 
     protected BackpackCanvasScreen(Component title) {
         super(title);
@@ -72,20 +59,10 @@ public abstract class BackpackCanvasScreen extends Screen implements MuiScreen {
         Viewport view = Viewport.current();
         canvasWidth = view.width;
         canvasHeight = view.height;
-        UIManager.getInstance().initScreen(this);
     }
 
-    @Override public Screen self() { return this; }
-    @Override public Fragment getFragment() { return surface; }
-    @Override public ScreenCallback getCallback() { return surfaceCallback; }
-    @Override public Screen getPreviousScreen() { return null; }
-    @Override public boolean isMenuScreen() { return false; }
-    @Override public void onBackPressed() { UIManager.getInstance().getOnBackPressedDispatcher().onBackPressed(); }
-
-    @Override
-    public void removed() {
-        UIManager.getInstance().removed(this);
-        super.removed();
+    public Screen getPreviousScreen() {
+        return null;
     }
 
     private boolean inside(double x, double y) {
@@ -118,19 +95,6 @@ public abstract class BackpackCanvasScreen extends Screen implements MuiScreen {
 
     @Override
     public final void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        awaitingSurface = true;
-        try {
-            UIManager.getInstance().render(g, mouseX, mouseY, partialTick);
-            // The UI thread can still be attaching the surface on a page's first frame.
-            drawSurface(g, partialTick);
-        } finally {
-            awaitingSurface = false;
-        }
-    }
-
-    final void drawSurface(GuiGraphics g, float partialTick) {
-        if (!awaitingSurface) return;
-        awaitingSurface = false;
         Viewport view = Viewport.current();
         double x = view.pointerX(minecraft), y = view.pointerY(minecraft);
         boolean hovered = inside(x, y);
@@ -144,7 +108,6 @@ public abstract class BackpackCanvasScreen extends Screen implements MuiScreen {
             LoadoutScale.apply(g, view.pixelWidth / view.zoom, view.pixelHeight / view.zoom);
             renderCanvas(g, hovered ? Mth.floor(x) : -1, hovered ? Mth.floor(y) : -1, partialTick);
         } finally {
-            g.flush();
             pose.popPose();
         }
     }
@@ -161,20 +124,7 @@ public abstract class BackpackCanvasScreen extends Screen implements MuiScreen {
 
     protected final void renderCanvasClipped(GuiGraphics g, int left, int top, int right, int bottom,
                                              Runnable draw) {
-        // GuiGraphics scissors use the native GUI scale and ignore the canvas pose.
-        Viewport view = Viewport.current();
-        int x = (int) Math.round(LoadoutScale.toWindow(left * view.zoom, view.pixelWidth));
-        int y = (int) Math.round(LoadoutScale.toWindow(top * view.zoom, view.pixelHeight));
-        int rightPixel = (int) Math.round(LoadoutScale.toWindow(right * view.zoom, view.pixelWidth));
-        int bottomPixel = (int) Math.round(LoadoutScale.toWindow(bottom * view.zoom, view.pixelHeight));
-        g.flush();
-        RenderSystem.enableScissor(x, minecraft.getWindow().getHeight() - bottomPixel, rightPixel - x, bottomPixel - y);
-        try {
-            draw.run();
-        } finally {
-            g.flush();
-            RenderSystem.disableScissor();
-        }
+        BackpackEquipmentRenderer.clipped(g, left, top, right, bottom, draw);
     }
 
     @Override

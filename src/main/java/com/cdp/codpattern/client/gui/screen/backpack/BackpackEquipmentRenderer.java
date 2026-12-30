@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.compat.lrtactical.LrTacticalClientApi;
 import com.cdp.codpattern.compat.lrtactical.LrTacticalGatewayProvider;
 import com.cdp.codpattern.compat.tacz.TaczGatewayProvider;
@@ -27,6 +28,59 @@ import org.lwjgl.opengl.GL11;
 
 public final class BackpackEquipmentRenderer {
     private static final float REFIT_FOV = (float) Math.toRadians(30);
+
+    // The canvas clips its own display list. Minecraft's item renderer draws into the same framebuffer
+    // between canvas batches, so only those model draws need a matching GL scissor.
+    private record PixelClip(int left, int top, int right, int bottom) {}
+    private static PixelClip modelClip;
+
+    public static void clipped(GuiGraphics g, int left, int top, int right, int bottom, Runnable draw) {
+        var matrix = g.pose().last().pose();
+        double scale = Minecraft.getInstance().getWindow().getGuiScale();
+        // Lists and preview columns use axis-aligned scales and translations.
+        int l = (int) Math.round((matrix.m00() * left + matrix.m30()) * scale);
+        int r = (int) Math.round((matrix.m00() * right + matrix.m30()) * scale);
+        int t = (int) Math.round((matrix.m11() * top + matrix.m31()) * scale);
+        int b = (int) Math.round((matrix.m11() * bottom + matrix.m31()) * scale);
+        var previous = modelClip;
+        if (previous != null) {
+            l = Math.max(l, previous.left);
+            t = Math.max(t, previous.top);
+            r = Math.min(r, previous.right);
+            b = Math.min(b, previous.bottom);
+        }
+        UiCanvas.of(g).clipLocal(left, top, right, bottom);
+        modelClip = new PixelClip(l, t, r, b);
+        try {
+            draw.run();
+        } finally {
+            modelClip = previous;
+            UiCanvas.of(g).disableScissor();
+        }
+    }
+
+    private static void beginModel(GuiGraphics graphics) {
+        UiCanvas.flush();
+        graphics.flush();
+        if (modelClip != null) {
+            int y = Minecraft.getInstance().getWindow().getHeight() - modelClip.bottom;
+            RenderSystem.enableScissor(modelClip.left, y, Math.max(0, modelClip.right - modelClip.left),
+                    Math.max(0, modelClip.bottom - modelClip.top));
+        }
+    }
+
+    private static void endModel() {
+        if (modelClip != null) RenderSystem.disableScissor();
+    }
+
+    public static void renderItemIcon(GuiGraphics graphics, ItemStack stack) {
+        beginModel(graphics);
+        try {
+            graphics.renderItem(stack, 0, 0);
+        } finally {
+            endModel();
+        }
+    }
 
     private BackpackEquipmentRenderer() {
     }
@@ -75,24 +129,24 @@ public final class BackpackEquipmentRenderer {
             int iconWidth = Math.min(width, iconHeight * 3);
             int left = x + (width - iconWidth) / 2;
             int top = y + (height - iconHeight) / 2;
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            graphics.blit(hud, left, top, 0, 0, iconWidth, iconHeight, iconWidth, iconHeight);
-            RenderSystem.disableBlend();
+            UiCanvas.of(graphics).blit(hud, left, top, 0, 0, iconWidth, iconHeight, iconWidth, iconHeight);
             return;
         }
 
         int size = Math.min(width, height);
         pose.pushPose();
-        pose.translate(x + (width - size) / 2f, y + (height - size) / 2f, 0);
-        pose.scale(size / 16f, size / 16f, 1);
-        graphics.renderItem(stack, 0, 0);
-        pose.popPose();
+        try {
+            pose.translate(x + (width - size) / 2f, y + (height - size) / 2f, 0);
+            pose.scale(size / 16f, size / 16f, 1);
+            renderItemIcon(graphics, stack);
+        } finally {
+            pose.popPose();
+        }
     }
 
     public static void renderModel(GuiGraphics graphics, ItemStack stack, int x, int y, int width, int height) {
         if (stack.isEmpty() || width <= 0 || height <= 0) return;
-        graphics.flush();
+        beginModel(graphics);
         PoseStack pose = graphics.pose();
         pose.pushPose();
         try {
@@ -102,12 +156,14 @@ public final class BackpackEquipmentRenderer {
             pose.popPose();
             // The item mesh writes depth above GUI widgets. Start subsequent labels and controls with clean depth.
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            endModel();
         }
     }
 
     static void renderRefitModel(GuiGraphics graphics, ItemStack stack, int x, int y, int width, int height,
                                  RefitPreviewCamera.Pose camera) {
         if (stack.isEmpty() || width <= 0 || height <= 0) return;
+        UiCanvas.flush();
         graphics.flush();
         // Capture the actual stage after the refit screen and backpack canvas applied their UI scales.
         Matrix4f canvas = graphics.pose().last().pose();

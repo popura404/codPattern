@@ -1,21 +1,24 @@
 package com.cdp.codpattern.client.gui.screen;
 
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutPlate;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.MultiLineLabel;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+
+import java.util.List;
 
 /** Keep the vanilla confirmation flow, including its button bounds, delay and Escape handling. */
 final class DeleteBackpackScreen extends ConfirmScreen {
     private static final int PADDING = 12;
     private final Component prompt;
-    private MultiLineLabel lines;
+    private List<FormattedCharSequence> lines = List.of();
     private int panelWidth, panelTop, panelBottom;
 
     DeleteBackpackScreen(BooleanConsumer callback, Component title, Component message) {
@@ -28,10 +31,11 @@ final class DeleteBackpackScreen extends ConfirmScreen {
         boolean destructive = original.getMessage().equals(yesButton);
         if (destructive) {
             // Measure the same wrapped prompt as ConfirmScreen once per layout.
-            lines = MultiLineLabel.create(font, prompt, width - 50);
-            int contentWidth = Math.max(width - 2 * original.getX(), Math.max(font.width(title), lines.getWidth()));
+            lines = font.split(prompt, Math.max(1, width - 50));
+            int textWidth = lines.stream().mapToInt(font::width).max().orElse(0);
+            int contentWidth = Math.max(width - 2 * original.getX(), Math.max(font.width(title), textWidth));
             panelWidth = Math.min(width, contentWidth + 2 * PADDING);
-            panelTop = Math.max(0, original.getY() - PADDING - 20 - lines.getLineCount() * font.lineHeight - 14);
+            panelTop = Math.max(0, original.getY() - PADDING - 20 - lines.size() * font.lineHeight - 14);
             panelBottom = Math.min(height, original.getY() + original.getHeight() + PADDING);
         }
         super.addExitButton(BackpackUi.button(original.getX(), original.getY(), original.getWidth(),
@@ -54,8 +58,12 @@ final class DeleteBackpackScreen extends ConfirmScreen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         BackpackUi.background(graphics, width, height);
         BackpackUi.dialogPanel(graphics, (width - panelWidth) / 2, panelTop, panelWidth, panelBottom - panelTop);
-        graphics.drawCenteredString(font, title, width / 2, panelTop + PADDING, BackpackUi.INK);
-        lines.renderCentered(graphics, width / 2, panelTop + PADDING + 20, font.lineHeight, BackpackUi.MUTED);
+        UiCanvas.of(graphics).drawCenteredString(font, title, width / 2, panelTop + PADDING, BackpackUi.INK);
+        int y = panelTop + PADDING + 20;
+        for (var line : lines) {
+            UiCanvas.of(graphics).drawString(font, line, width / 2 - font.width(line) / 2, y, BackpackUi.MUTED, true);
+            y += font.lineHeight;
+        }
         for (var child : renderables) child.render(graphics, mouseX, mouseY, partialTick);
     }
 }

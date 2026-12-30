@@ -1,6 +1,8 @@
 package com.phasetranscrystal.fpsmatch.common.client.screen;
 
 import com.cdp.codpattern.app.match.editor.ModeMapEditorSchemas;
+import com.cdp.codpattern.client.gui.modern.CanvasButton;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.phasetranscrystal.fpsmatch.FPSMatch;
 import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
 import com.phasetranscrystal.fpsmatch.common.item.TdmToolText;
@@ -82,64 +84,48 @@ public class SpawnPointToolScreen extends Screen {
         int left = 18;
         int top = Math.max(18, (this.height - PANEL_HEIGHT) / 2);
 
-        this.modeButton = this.addRenderableWidget(new Button.Builder(Component.empty(), button -> cycleMode())
-                .pos(left + 124, top + 24)
-                .size(184, 20)
-                .build());
-        this.typeButton = this.addRenderableWidget(new Button.Builder(Component.empty(), button -> cycleType())
-                .pos(left + 124, top + 54)
-                .size(184, 20)
-                .build());
-        this.mapButton = this.addRenderableWidget(new Button.Builder(Component.empty(), button -> cycleMap())
-                .pos(left + 124, top + 84)
-                .size(184, 20)
-                .build());
-        this.teamButton = this.addRenderableWidget(new Button.Builder(Component.empty(), button -> cycleTeam())
-                .pos(left + 124, top + 114)
-                .size(184, 20)
-                .build());
-        this.kindButton = this.addRenderableWidget(new Button.Builder(Component.empty(), button -> cycleKind())
-                .pos(left + 124, top + 144)
-                .size(184, 20)
-                .build());
+        this.modeButton = this.addRenderableWidget(CanvasButton.create(
+                Component.empty(), button -> cycleMode(),
+                left + 124, top + 24, 184, 20));
+        this.typeButton = this.addRenderableWidget(CanvasButton.create(
+                Component.empty(), button -> cycleType(),
+                left + 124, top + 54, 184, 20));
+        this.mapButton = this.addRenderableWidget(CanvasButton.create(
+                Component.empty(), button -> cycleMap(),
+                left + 124, top + 84, 184, 20));
+        this.teamButton = this.addRenderableWidget(CanvasButton.create(
+                Component.empty(), button -> cycleTeam(),
+                left + 124, top + 114, 184, 20));
+        this.kindButton = this.addRenderableWidget(CanvasButton.create(
+                Component.empty(), button -> cycleKind(),
+                left + 124, top + 144, 184, 20));
 
-        this.prevButton = this.addRenderableWidget(new Button.Builder(Component.literal("<"), button -> stepIndex(-1))
-                .pos(left + 124, top + 174)
-                .size(24, 20)
-                .build());
-        this.nextButton = this.addRenderableWidget(new Button.Builder(Component.literal(">"), button -> stepIndex(1))
-                .pos(left + 284, top + 174)
-                .size(24, 20)
-                .build());
+        this.prevButton = this.addRenderableWidget(CanvasButton.create(
+                Component.literal("<"), button -> stepIndex(-1),
+                left + 124, top + 174, 24, 20));
+        this.nextButton = this.addRenderableWidget(CanvasButton.create(
+                Component.literal(">"), button -> stepIndex(1),
+                left + 284, top + 174, 24, 20));
 
-        this.addAreaButton = this.addRenderableWidget(new Button.Builder(
+        this.addAreaButton = this.addRenderableWidget(CanvasButton.create(
                 Component.translatable("gui.fpsm.spawn_point_tool.add_area"),
-                button -> sendAction(SpawnPointToolActionC2SPacket.Action.ADD_AREA))
-                .pos(left + 18, top + 204)
-                .size(290, 20)
-                .build());
-        this.deleteButton = this.addRenderableWidget(new Button.Builder(
+                button -> sendAction(SpawnPointToolActionC2SPacket.Action.ADD_AREA),
+                left + 18, top + 204, 290, 20));
+        this.deleteButton = this.addRenderableWidget(CanvasButton.create(
                 Component.translatable("gui.fpsm.spawn_point_tool.delete"),
-                button -> sendAction(SpawnPointToolActionC2SPacket.Action.DELETE_SELECTED))
-                .pos(left + 18, top + 228)
-                .size(94, 20)
-                .build());
-        this.clearButton = this.addRenderableWidget(new Button.Builder(
+                button -> sendAction(SpawnPointToolActionC2SPacket.Action.DELETE_SELECTED),
+                left + 18, top + 228, 94, 20));
+        this.clearButton = this.addRenderableWidget(CanvasButton.create(
                 Component.translatable("gui.fpsm.spawn_point_tool.clear"),
-                button -> sendAction(SpawnPointToolActionC2SPacket.Action.CLEAR_TEAM))
-                .pos(left + 116, top + 228)
-                .size(94, 20)
-                .build());
-        this.mergeButton = this.addRenderableWidget(new Button.Builder(
+                button -> sendAction(SpawnPointToolActionC2SPacket.Action.CLEAR_TEAM),
+                left + 116, top + 228, 94, 20));
+        this.mergeButton = this.addRenderableWidget(CanvasButton.create(
                 Component.translatable("gui.fpsm.spawn_point_tool.merge"),
-                button -> sendAction(SpawnPointToolActionC2SPacket.Action.MERGE_DYNAMIC))
-                .pos(left + 214, top + 228)
-                .size(94, 20)
-                .build());
-        this.addRenderableWidget(new Button.Builder(Component.translatable("gui.fpsm.close"), button -> onClose())
-                .pos(left + 18, top + 276)
-                .size(290, 20)
-                .build());
+                button -> sendAction(SpawnPointToolActionC2SPacket.Action.MERGE_DYNAMIC),
+                left + 214, top + 228, 94, 20));
+        this.addRenderableWidget(CanvasButton.create(
+                Component.translatable("gui.fpsm.close"), button -> onClose(),
+                left + 18, top + 276, 290, 20));
 
         updateButtonLabels();
     }
@@ -178,24 +164,25 @@ public class SpawnPointToolScreen extends Screen {
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+        var ui = UiCanvas.of(guiGraphics);
         int left = 18;
         int top = Math.max(18, (this.height - PANEL_HEIGHT) / 2);
-        guiGraphics.fill(0, 0, this.width, this.height, SCREEN_OVERLAY);
-        guiGraphics.fill(left, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BACKGROUND);
-        guiGraphics.fill(left, top, left + PANEL_WIDTH, top + 1, PANEL_BORDER);
-        guiGraphics.fill(left, top + PANEL_HEIGHT - 1, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BORDER);
-        guiGraphics.fill(left, top, left + 1, top + PANEL_HEIGHT, PANEL_BORDER);
-        guiGraphics.fill(left + PANEL_WIDTH - 1, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BORDER);
+        ui.fill(0, 0, this.width, this.height, SCREEN_OVERLAY);
+        ui.fill(left, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BACKGROUND);
+        ui.fill(left, top, left + PANEL_WIDTH, top + 1, PANEL_BORDER);
+        ui.fill(left, top + PANEL_HEIGHT - 1, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BORDER);
+        ui.fill(left, top, left + 1, top + PANEL_HEIGHT, PANEL_BORDER);
+        ui.fill(left + PANEL_WIDTH - 1, top, left + PANEL_WIDTH, top + PANEL_HEIGHT, PANEL_BORDER);
 
-        guiGraphics.drawString(this.font, this.title, left + 10, top + 8, 0xFFFFFF, false);
-        guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.spawn_point_tool.edit_mode"), left + 12, top + 30, 0xF1D9B0, false);
-        guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.spawn_point_tool.type"), left + 12, top + 60, 0xF1D9B0, false);
-        guiGraphics.drawString(this.font, Component.translatable("gui.fpsm.spawn_point_tool.map"), left + 12, top + 90, 0xF1D9B0, false);
-        guiGraphics.drawString(this.font, modeSpecificTeamLabel(), left + 12, top + 120, 0xF1D9B0, false);
-        guiGraphics.drawString(this.font, modeSpecificLayerLabel(), left + 12, top + 150, 0xF1D9B0, false);
-        guiGraphics.drawString(this.font, currentCountLabel(), left + 12, top + 180, 0xFFFFFF, false);
-        guiGraphics.drawString(this.font, currentEntryLabel(), left + 160, top + 180, 0xD7E3EA, false);
-        guiGraphics.drawString(this.font, currentEntryDetail(), left + 12, top + 198, 0xA4C4D3, false);
+        ui.drawString(this.font, this.title, left + 10, top + 8, 0xFFFFFFFF, false);
+        ui.drawString(this.font, Component.translatable("gui.fpsm.spawn_point_tool.edit_mode"), left + 12, top + 30, 0xFFF1D9B0, false);
+        ui.drawString(this.font, Component.translatable("gui.fpsm.spawn_point_tool.type"), left + 12, top + 60, 0xFFF1D9B0, false);
+        ui.drawString(this.font, Component.translatable("gui.fpsm.spawn_point_tool.map"), left + 12, top + 90, 0xFFF1D9B0, false);
+        ui.drawString(this.font, modeSpecificTeamLabel(), left + 12, top + 120, 0xFFF1D9B0, false);
+        ui.drawString(this.font, modeSpecificLayerLabel(), left + 12, top + 150, 0xFFF1D9B0, false);
+        ui.drawString(this.font, currentCountLabel(), left + 12, top + 180, 0xFFFFFFFF, false);
+        ui.drawString(this.font, currentEntryLabel(), left + 160, top + 180, 0xFFD7E3EA, false);
+        ui.drawString(this.font, currentEntryDetail(), left + 12, top + 198, 0xFFA4C4D3, false);
 
         super.render(guiGraphics, mouseX, mouseY, partialTick);
     }

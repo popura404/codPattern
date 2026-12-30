@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import static com.cdp.codpattern.app.match.deployment.DeploymentBatch.supportingFloor;
 
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Kind;
@@ -197,7 +198,7 @@ final class ElementOverlay {
             for (var a : n.anchors) {
                 if (a.pixel == null) continue;
                 int x = (int)a.pixel.x(), y = (int)a.pixel.y();
-                g.fill(x-r,y-r,x+r+1,y+r+1,color);
+                UiCanvas.of(g).fill(x-r,y-r,x+r+1,y+r+1,color);
             }
         }
     }

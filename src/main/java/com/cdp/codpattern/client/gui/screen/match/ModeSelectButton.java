@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.mojang.math.Axis;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -87,7 +88,7 @@ public class ModeSelectButton extends LobbyButton {
         LobbyModeEffects.drawFace(graphics, bounds, accentColor, joined, motion, 1f, 2);
         if (press > 0f) {
             int tint = joined ? 0 : 0xFFFFFF;
-            graphics.fill(bounds.left(), bounds.top(), bounds.right(), bounds.bottom(), Math.round(32f * press) << 24 | tint);
+            UiCanvas.of(graphics).fill(bounds.left(), bounds.top(), bounds.right(), bounds.bottom(), Math.round(32f * press) << 24 | tint);
         }
         drawLabels(graphics, bounds, motion.highlight(), press);
         graphics.pose().popPose();
@@ -121,7 +122,7 @@ public class ModeSelectButton extends LobbyButton {
             titleHeight += subScale * font.lineHeight + 1;
         }
         if (joined) {
-            graphics.drawString(font, GuiTextHelper.ellipsizeFormatted(font, IN_ROOM, available),
+            UiCanvas.of(graphics).drawString(font, GuiTextHelper.ellipsizeFormatted(font, IN_ROOM, available),
                     Math.round(labelX), Math.round(labelY + titleHeight) + 2, 0xFF173B32, false);
         }
         int alpha = keyboard ? 255 : Math.round(255 * highlight);
@@ -130,7 +131,7 @@ public class ModeSelectButton extends LobbyButton {
             int color = joined ? 0xFF173D33 : accentColor;
             arrowX += Math.round(2 * press - 3 * (1 - highlight));
             if (keyboard) {
-                graphics.fill(arrowX - 2, arrowY - 6, arrowX + 2 * ARROW_WIDTH + 2,
+                UiCanvas.of(graphics).fill(arrowX - 2, arrowY - 6, arrowX + 2 * ARROW_WIDTH + 2,
                         arrowY + 6, joined ? 0xFF161C1B : 0xFFF4F7F5);
                 color = joined ? 0xFFFFFFFF : 0xFF121717;
             }
@@ -144,8 +145,9 @@ public class ModeSelectButton extends LobbyButton {
         graphics.pose().pushPose();
         graphics.pose().translate(x + ARROW_WIDTH - 1, y, 0);
         graphics.pose().mulPose(ARROW_ROTATION);
-        graphics.fill(-5, 0, 0, 1, color);
-        graphics.fill(-1, 1, 0, 5, color);
+        var ui = UiCanvas.of(graphics);
+        ui.fill(-5, 0, 0, 1, color);
+        ui.fill(-1, 1, 0, 5, color);
         graphics.pose().popPose();
     }
 }

@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -37,7 +38,7 @@ final class AreaForm {
     }
 
     private static EditBox field(Font font, String key, int length) {
-        var box = new EditBox(font, 0, 0, 80, 19, Component.literal(t(key)));
+        var box = new CanvasEditBox(font, 0, 0, 80, 19, Component.literal(t(key)));
         box.setMaxLength(length);
         return box;
     }

@@ -5,6 +5,7 @@ import com.cdp.codpattern.client.ClientTdmState;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -63,7 +64,7 @@ public class TdmBlackoutScreen extends Screen {
         Font font = minecraft.font;
         int blackoutAlpha = Mth.clamp((int) (ClientTdmState.getBlackoutAlpha() * 255.0f), 0, 255);
         if (blackoutAlpha > 0) {
-            graphics.fill(0, 0, this.width, this.height, blackoutAlpha << 24);
+            UiCanvas.of(graphics).fill(0, 0, this.width, this.height, blackoutAlpha << 24);
         }
 
         if ("COUNTDOWN".equals(ClientTdmState.currentPhase())) {
@@ -99,8 +100,8 @@ public class TdmBlackoutScreen extends Screen {
         int messageWidth = font.width(message);
         int centerX = this.width / 2;
         int y = this.height - ACTION_BAR_Y_OFFSET;
-        graphics.fill(centerX - messageWidth / 2 - 4, y - 4, centerX + messageWidth / 2 + 4, y + font.lineHeight + 4, 0x55000000);
-        graphics.drawString(font, message, centerX - messageWidth / 2, y, 0xFFFFFFFF, true);
+        UiCanvas.of(graphics).fill(centerX - messageWidth / 2 - 4, y - 4, centerX + messageWidth / 2 + 4, y + font.lineHeight + 4, 0x55000000);
+        UiCanvas.of(graphics).drawString(font, message, centerX - messageWidth / 2, y, 0xFFFFFFFF, true);
     }
 
     private void renderWarmupCountdown(GuiGraphics graphics, Font font) {
@@ -112,7 +113,7 @@ public class TdmBlackoutScreen extends Screen {
         graphics.pose().pushPose();
         graphics.pose().translate(this.width / 2.0f, y, 0.0f);
         graphics.pose().scale(scale, scale, 1.0f);
-        graphics.drawString(font, text, -font.width(text) / 2, 0, 0xFFFFE28A, true);
+        UiCanvas.of(graphics).drawString(font, text, -font.width(text) / 2, 0, 0xFFFFE28A, true);
         graphics.pose().popPose();
     }
 
@@ -127,7 +128,7 @@ public class TdmBlackoutScreen extends Screen {
         int mapY = this.height - MAP_INFO_BOTTOM_OFFSET;
 
         renderScaledMapInfoLine(graphics, font, mapName, mapY, withAlpha(0xFFFFFFFF, infoAlpha));
-        graphics.drawString(font, worldTime, MAP_MARGIN_LEFT, mapY + MAP_INFO_LINE_GAP,
+        UiCanvas.of(graphics).drawString(font, worldTime, MAP_MARGIN_LEFT, mapY + MAP_INFO_LINE_GAP,
                 withAlpha(0xFFEAEAEA, infoAlpha), true);
     }
 
@@ -144,7 +145,7 @@ public class TdmBlackoutScreen extends Screen {
         graphics.pose().pushPose();
         graphics.pose().translate(MAP_MARGIN_LEFT, y, 0.0f);
         graphics.pose().scale(MAP_NAME_SCALE, MAP_NAME_SCALE, 1.0f);
-        graphics.drawString(font, fittedText, 0, 0, color, true);
+        UiCanvas.of(graphics).drawString(font, fittedText, 0, 0, color, true);
         graphics.pose().popPose();
     }
 

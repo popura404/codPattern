@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.client.gui.BackNavigation;
 import com.cdp.codpattern.client.gui.KeycapRenderer;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -58,8 +59,8 @@ public final class LobbyBackButton extends LobbyButton {
                 FastColor.ARGB32.lerp(hover, 0xFFE2EBE9, 0xFF081710),
                 FastColor.ARGB32.lerp(hover, 0xFFCDDAD8, accent),
                 FastColor.ARGB32.lerp(hover, 0x990C1619, accent));
-        graphics.drawString(mc.font, getMessage(), width + 4 + Math.round(hover),
-                (18 - mc.font.lineHeight) / 2, FastColor.ARGB32.lerp(hover, 0xFFD6DEDD, 0xFFFFFFFF));
+        UiCanvas.of(graphics).drawString(mc.font, getMessage(), width + 4 + Math.round(hover),
+                (18 - mc.font.lineHeight) / 2, FastColor.ARGB32.lerp(hover, 0xFFD6DEDD, 0xFFFFFFFF), true);
         graphics.pose().popPose();
     }
 }

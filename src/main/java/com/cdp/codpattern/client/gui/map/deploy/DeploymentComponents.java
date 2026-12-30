@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.map.deploy;
 
 import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Layer;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
@@ -49,6 +50,8 @@ public final class DeploymentComponents {
     static boolean render(Layer layer, Element element, GuiGraphics graphics, Map<String,Rect2i> anchors,
                           boolean selected) {
         if (!supports(layer) || layer.component().isEmpty()) return false;
+        // External components can still use the existing Forge rendering contract.
+        UiCanvas.flush();
         graphics.pose().pushPose();
         try {
             return REGISTERED.get(layer.component()).render(layer,element,graphics,Map.copyOf(anchors),selected);

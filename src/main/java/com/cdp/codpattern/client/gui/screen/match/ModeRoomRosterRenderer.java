@@ -4,8 +4,8 @@ import com.cdp.codpattern.app.match.model.TeamDescriptor;
 import com.cdp.codpattern.app.match.team.FreeForAll;
 import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -113,6 +113,7 @@ final class ModeRoomRosterRenderer {
     void render(GuiGraphics graphics, Minecraft mc, int x, int y, int clipTop, int clipBottom, float alpha) {
         int padding = referenceScaled(5);
         int lineHeight = GuiTextHelper.referenceLineHeight(mc.font);
+        var ui = UiCanvas.of(graphics);
         for (Team team : teams) {
             int left = x + team.x();
             int top = y + team.y();
@@ -122,8 +123,8 @@ final class ModeRoomRosterRenderer {
                 continue;
             }
             if (headerHeight > 0 && top < clipBottom && rowsTop > clipTop) {
-                graphics.fill(left, top, left + team.width(), rowsTop, tint(0x55151A1C, alpha));
-                graphics.fill(left, top, left + referenceScaled(2), rowsTop, tint(team.accent(), alpha));
+                ui.fill(left, top, left + team.width(), rowsTop, tint(0x55151A1C, alpha));
+                ui.fill(left, top, left + referenceScaled(2), rowsTop, tint(team.accent(), alpha));
                 String count = Integer.toString(team.players().size());
                 int right = left + team.width() - padding;
                 int countWidth = GuiTextHelper.referenceWidth(mc.font, count);
@@ -131,10 +132,8 @@ final class ModeRoomRosterRenderer {
                 int labelX = left + padding;
                 if (team.icon() != null) {
                     int size = referenceScaled(12);
-                    RenderSystem.enableBlend();
-                    RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
-                    graphics.blit(team.icon(), labelX, top + (headerHeight - size) / 2, 0f, 0f, size, size, size, size);
-                    RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                    ui.blit(team.icon(), labelX, top + (headerHeight - size) / 2,
+                            0f, 0f, size, size, size, size, alpha);
                     labelX += size + referenceScaled(3);
                 }
                 GuiTextHelper.drawReferenceEllipsizedString(graphics, mc.font, team.label(), labelX, textY,
@@ -167,8 +166,9 @@ final class ModeRoomRosterRenderer {
         int textY = y + (rowHeight - GuiTextHelper.referenceLineHeight(mc.font)) / 2;
         int marker = referenceScaled(3);
         int markerY = y + (rowHeight - marker) / 2;
-        graphics.fill(x, y + rowHeight - 1, x + width, y + rowHeight, tint(0x26D7E1E4, alpha));
-        graphics.fill(x + pad, markerY, x + pad + marker, markerY + marker,
+        var ui = UiCanvas.of(graphics);
+        ui.fill(x, y + rowHeight - 1, x + width, y + rowHeight, tint(0x26D7E1E4, alpha));
+        ui.fill(x + pad, markerY, x + pad + marker, markerY + marker,
                 tint(player.isAlive() ? 0xFF95D5AE : 0xFFD5817D, alpha));
 
         int nameX = x + pad + marker + referenceScaled(4);
@@ -195,12 +195,9 @@ final class ModeRoomRosterRenderer {
         boolean local = mc.player != null && mc.player.getUUID().equals(player.uuid());
         GuiTextHelper.drawReferenceEllipsizedString(graphics, mc.font, player.name(), nameX, textY,
                 nameRight - nameX, tint(local ? 0xFFFFDE99 : 0xFFF1F4F4, alpha), false);
-        RenderSystem.enableBlend();
-        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
         int pingHeight = referenceScaled(8);
-        graphics.blit(GUI_ICONS, pingX, y + (rowHeight - pingHeight) / 2, referenceScaled(10), pingHeight,
-                0f, 176f + ModeRoomTextFormatter.pingBucket(player.pingMs()) * 8, 10, 8, 256, 256);
-        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        ui.blit(GUI_ICONS, pingX, y + (rowHeight - pingHeight) / 2, referenceScaled(10), pingHeight,
+                0f, 176f + ModeRoomTextFormatter.pingBucket(player.pingMs()) * 8, 10, 8, 256, 256, alpha);
     }
 
     // The ellipsis helper rounds back down to font pixels. Reserve the entire last

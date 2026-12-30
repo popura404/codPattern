@@ -1,14 +1,14 @@
 package com.cdp.codpattern.client.gui.refit;
 
+import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
-import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.network.AddBackpackPacket;
 import static com.cdp.codpattern.config.backpack.BackpackConfig.MAX_BACKPACKS;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
@@ -25,6 +25,7 @@ public class NewBackpackButton extends Button {
     private int focusedTimes = 0;
     private int hoverTicks = 0;
     private final int currentBackpackCount;
+    private final Component hint;
     private final long createdAtMs = System.currentTimeMillis();
 
     // cod2022 风格绿色主题
@@ -51,13 +52,9 @@ public class NewBackpackButton extends Button {
 
         this.currentBackpackCount = currentCount;
 
-        if (currentCount >= MAX_BACKPACKS) {
-            this.setTooltip(Tooltip.create(Component.translatable("screen.codpattern.backpack.limit_reached", MAX_BACKPACKS)));
-            this.active = false;
-        } else {
-            this.setTooltip(
-                    Tooltip.create(Component.translatable("screen.codpattern.backpack.add_hint", currentCount, MAX_BACKPACKS)));
-        }
+        this.active = currentCount < MAX_BACKPACKS;
+        hint = active ? Component.translatable("screen.codpattern.backpack.add_hint", currentCount, MAX_BACKPACKS)
+                : Component.translatable("screen.codpattern.backpack.limit_reached", MAX_BACKPACKS);
     }
 
     @Override
@@ -87,13 +84,13 @@ public class NewBackpackButton extends Button {
         // 根据是否可用渲染不同颜色
         if (this.active) {
             // 可用状态 - cod2022绿色调
-            graphics.fillGradient(this.getX(), this.getY(),
+            UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                     this.getX() + this.width, this.getY() + this.height,
                     scaleAlpha(ACTIVE_BG_TOP, revealFactor),
                     scaleAlpha(ACTIVE_BG_BOTTOM, revealFactor));
         } else {
             // 禁用状态 - 灰色
-            graphics.fillGradient(this.getX(), this.getY(),
+            UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                     this.getX() + this.width, this.getY() + this.height,
                     scaleAlpha(CodTheme.DISABLED_BG, revealFactor),
                     scaleAlpha(0xE0252525, revealFactor));
@@ -101,11 +98,11 @@ public class NewBackpackButton extends Button {
         renderCardFrame(graphics, revealFactor);
 
         // 渲染左侧阴影
-        graphics.fill(this.getX() - 3, this.getY(),
+        UiCanvas.of(graphics).fill(this.getX() - 3, this.getY(),
                 this.getX(), this.getY() + this.height,
                 scaleAlpha(CodTheme.SHADOW, revealFactor));
         // 渲染底部阴影
-        graphics.fillGradient(this.getX(), this.getY() + this.height,
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY() + this.height,
                 this.getX() + this.width, this.getY() + this.height + 2,
                 scaleAlpha(CodTheme.SHADOW, revealFactor),
                 scaleAlpha(0x40000000, revealFactor));
@@ -117,21 +114,24 @@ public class NewBackpackButton extends Button {
 
         // 渲染按钮文字
         renderButtonText(graphics, revealFactor);
+        if (isHoveredOrFocused()) {
+            UiCanvas.of(graphics).renderTooltip(Minecraft.getInstance().font, hint, mouseX, mouseY);
+        }
     }
 
     private void renderCardShadow(GuiGraphics graphics, float revealFactor) {
-        graphics.fill(this.getX() + 2, this.getY() + 2,
+        UiCanvas.of(graphics).fill(this.getX() + 2, this.getY() + 2,
                 this.getX() + this.width + 2, this.getY() + this.height + 2,
                 scaleAlpha(0x38000000, revealFactor));
     }
 
     private void renderCardFrame(GuiGraphics graphics, float revealFactor) {
-        graphics.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + 1,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + 1,
                 scaleAlpha(0x14FFFFFF, revealFactor));
-        graphics.fill(this.getX(), this.getY(), this.getX() + 1, this.getY() + this.height,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY(), this.getX() + 1, this.getY() + this.height,
                 scaleAlpha(0x10FFFFFF, revealFactor));
         float pulse = this.active ? 0.62f + (0.38f * oscillate(IDLE_PULSE_MS)) : 1.0f;
-        graphics.fill(this.getX() + 4, this.getY() + 4,
+        UiCanvas.of(graphics).fill(this.getX() + 4, this.getY() + 4,
                 this.getX() + Math.max(5, this.width / 4), this.getY() + 5,
                 scaleAlpha(this.active ? CodTheme.HOVER_BORDER_SEMI : 0x20FFFFFF, revealFactor * pulse));
     }
@@ -180,21 +180,21 @@ public class NewBackpackButton extends Button {
     protected void renderOnHoveredOrFocused(GuiGraphics graphics, float revealFactor) {
         float hoverFactor = hoverTicks / 6.0f;
         // 悬停背景
-        graphics.fillGradient(this.getX(), this.getY(),
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                 this.getX() + this.width, this.getY() + this.height,
                 scaleAlpha(ACTIVE_HOVER_TOP, revealFactor * (0.55f + (0.2f * hoverFactor))),
                 scaleAlpha(ACTIVE_HOVER_BOTTOM, revealFactor * (0.65f + (0.2f * hoverFactor))));
 
         // 顶部荧光绿边框
-        graphics.fill(this.getX(), this.getY() - 1,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY() - 1,
                 this.getX() + this.width, this.getY(),
                 scaleAlpha(CodTheme.HOVER_BORDER, revealFactor));
 
         // 底部荧光绿边框
-        graphics.fill(this.getX(), this.getY() + this.height,
+        UiCanvas.of(graphics).fill(this.getX(), this.getY() + this.height,
                 this.getX() + this.width, this.getY() + this.height + 1,
                 scaleAlpha(CodTheme.HOVER_BORDER_SEMI, revealFactor));
-        graphics.fill(this.getX() + 1, this.getY() + 1,
+        UiCanvas.of(graphics).fill(this.getX() + 1, this.getY() + 1,
                 this.getX() + this.width - 1, this.getY() + this.height - 1,
                 scaleAlpha(withAlpha(CodTheme.HOVER_BORDER, (int) (18.0f + (30.0f * hoverFactor))), revealFactor));
     }

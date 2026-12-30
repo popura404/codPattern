@@ -67,7 +67,7 @@ final class TdmSculkField {
         }
 
         int rgba(int alpha) {
-            // NativeImage expects ABGR packed into a Java int.
+            // HudBitmap stores RGBA bytes in little-endian order.
             return alpha << 24 | pigment;
         }
     }

@@ -3,13 +3,14 @@ package com.cdp.codpattern.client.gui.screen;
 import com.cdp.codpattern.app.backpack.service.BackpackNamespaceFilter;
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.refit.AttachmentConfigButton;
 import com.cdp.codpattern.client.gui.refit.FlatColorButton;
 import com.cdp.codpattern.compat.lrtactical.LrTacticalGatewayProvider;
 import com.cdp.codpattern.compat.tacz.TaczGatewayProvider;
 import com.cdp.codpattern.config.backpack.BackpackConfig;
-import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.cdp.codpattern.config.backpack.BackpackItemStackFactory;
+import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterClientCache;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterConfig;
 import com.mojang.logging.LogUtils;
@@ -159,7 +160,7 @@ public class WeaponMenuScreen extends Screen {
         GuiTextHelper.drawReferenceString(graphics, mc.font, title, titleX, titleY, CodTheme.TEXT_PRIMARY, true);
 
         // 分隔线
-        graphics.fill(titleX, titleY + titleLineHeight + 4,
+        UiCanvas.of(graphics).fill(titleX, titleY + titleLineHeight + 4,
                 this.width - titleX, titleY + titleLineHeight + 5,
                 CodTheme.DIVIDER);
     }
@@ -172,9 +173,9 @@ public class WeaponMenuScreen extends Screen {
         int barY = this.height - barHeight;
 
         // 背景
-        graphics.fillGradient(0, barY, this.width, this.height, 0xE0101010, 0xF0000000);
+        UiCanvas.of(graphics).fillGradient(0, barY, this.width, this.height, 0xE0101010, 0xF0000000);
         // 顶部边线
-        graphics.fill(0, barY, this.width, barY + 1, CodTheme.BORDER_SUBTLE);
+        UiCanvas.of(graphics).fill(0, barY, this.width, barY + 1, CodTheme.BORDER_SUBTLE);
 
         Minecraft mc = Minecraft.getInstance();
         int textY = barY + (barHeight - GuiTextHelper.referenceLineHeight(mc.font)) / 2;
@@ -213,7 +214,7 @@ public class WeaponMenuScreen extends Screen {
     @Override
     public void renderBackground(@NotNull GuiGraphics pGuiGraphics) {
         // cod2022风格深色渐变背景
-        pGuiGraphics.fillGradient(0, 0, this.width, this.height, CodTheme.BG_TOP, CodTheme.BG_BOTTOM);
+        UiCanvas.of(pGuiGraphics).fillGradient(0, 0, this.width, this.height, CodTheme.BG_TOP, CodTheme.BG_BOTTOM);
     }
 
     @Override
@@ -246,7 +247,7 @@ public class WeaponMenuScreen extends Screen {
         ) {
             @Override
             protected void renderOnHoveredOrFocused(GuiGraphics graphics) {
-                graphics.fillGradient(this.getX(), this.getY(),
+                UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                         this.getX() + this.width, this.getY() + this.height,
                         CodTheme.HOVER_BG_TOP, CodTheme.HOVER_BG_BOTTOM);
                 renderGoldBorder(graphics, this.getX(), this.getY(), this.width, this.height);
@@ -276,7 +277,7 @@ public class WeaponMenuScreen extends Screen {
         ) {
             @Override
             protected void renderOnHoveredOrFocused(GuiGraphics graphics) {
-                graphics.fillGradient(this.getX(), this.getY(),
+                UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                         this.getX() + this.width, this.getY() + this.height,
                         CodTheme.HOVER_BG_TOP, CodTheme.HOVER_BG_BOTTOM);
                 renderGoldBorder(graphics, this.getX(), this.getY(), this.width, this.height);
@@ -302,7 +303,7 @@ public class WeaponMenuScreen extends Screen {
         ) {
             @Override
             protected void renderOnHoveredOrFocused(GuiGraphics graphics) {
-                graphics.fillGradient(this.getX(), this.getY(),
+                UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                         this.getX() + this.width, this.getY() + this.height,
                         CodTheme.HOVER_BG_TOP, CodTheme.HOVER_BG_BOTTOM);
                 renderGoldBorder(graphics, this.getX(), this.getY(), this.width, this.height);
@@ -328,7 +329,7 @@ public class WeaponMenuScreen extends Screen {
         ) {
             @Override
             protected void renderOnHoveredOrFocused(GuiGraphics graphics) {
-                graphics.fillGradient(this.getX(), this.getY(),
+                UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(),
                         this.getX() + this.width, this.getY() + this.height,
                         CodTheme.HOVER_BG_TOP, CodTheme.HOVER_BG_BOTTOM);
                 renderGoldBorder(graphics, this.getX(), this.getY(), this.width, this.height);
@@ -433,10 +434,10 @@ public class WeaponMenuScreen extends Screen {
     private void renderGoldBorder(GuiGraphics graphics, int x, int y, int width, int height) {
         int borderWidth = CodTheme.BORDER_WIDTH;
         int color = CodTheme.SELECTED_BORDER;
-        graphics.fill(x - borderWidth, y - borderWidth, x + width + borderWidth, y, color);
-        graphics.fill(x - borderWidth, y + height, x + width + borderWidth, y + height + borderWidth, color);
-        graphics.fill(x - borderWidth, y, x, y + height, color);
-        graphics.fill(x + width, y, x + width + borderWidth, y + height, color);
+        UiCanvas.of(graphics).fill(x - borderWidth, y - borderWidth, x + width + borderWidth, y, color);
+        UiCanvas.of(graphics).fill(x - borderWidth, y + height, x + width + borderWidth, y + height + borderWidth, color);
+        UiCanvas.of(graphics).fill(x - borderWidth, y, x, y + height, color);
+        UiCanvas.of(graphics).fill(x + width, y, x + width + borderWidth, y + height, color);
     }
 
 

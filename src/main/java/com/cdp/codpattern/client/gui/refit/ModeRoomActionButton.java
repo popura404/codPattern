@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.refit;
 
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.match.LobbySounds;
 import com.cdp.codpattern.client.gui.screen.match.RoomActionMotion;
 import net.minecraft.Util;
@@ -97,9 +98,9 @@ public class ModeRoomActionButton extends Button {
                 GuiTextHelper.referenceScaled(8), surface, ink, wash, washInk, amount, 1f);
         if (active && !primaryStyle) {
             int inset = Math.round(height * .265f * (1f - amount));
-            graphics.fill(x, y + inset, x + Math.min(width, GuiTextHelper.referenceScaled(2)),
+            UiCanvas.of(graphics).fill(x, y + inset, x + Math.min(width, GuiTextHelper.referenceScaled(2)),
                     y + height - inset, accent);
         }
-        if (focused) graphics.renderOutline(x, y, width, height, 0xDFFFFFFF);
+        if (focused) UiCanvas.of(graphics).renderOutline(x, y, width, height, 0xDFFFFFFF);
     }
 }

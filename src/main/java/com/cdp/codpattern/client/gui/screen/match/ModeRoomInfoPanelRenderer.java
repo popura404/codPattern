@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeFamily;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -147,9 +148,10 @@ public final class ModeRoomInfoPanelRenderer {
         int rosterTop = sideBySide ? 0 : body.height + referenceScaled(9);
         int bodyHeight = rosterHeading.height == 0 ? body.height : Math.max(body.height,
                 rosterTop + rosterHeading.height + (roster == null ? 0 : roster.height()));
-        graphics.fillGradient(panelX, panelY, panelRight, panelBottom,
+        var ui = UiCanvas.of(graphics);
+        ui.fillGradient(panelX, panelY, panelRight, panelBottom,
                 tint(0xB413191D, panelAlphaFactor), tint(0xCD0C1013, panelAlphaFactor));
-        graphics.fill(panelX, panelY, panelRight, panelY + referenceScaled(1), tint(0x74CAD3D5, panelAlphaFactor));
+        ui.fill(panelX, panelY, panelRight, panelY + referenceScaled(1), tint(0x74CAD3D5, panelAlphaFactor));
         int viewportTop = panelY + insetY;
         if (viewportBottom <= viewportTop) {
             return 0;
@@ -174,7 +176,7 @@ public final class ModeRoomInfoPanelRenderer {
             header.draw(graphics, contentX, viewportTop, viewportTop, scrollTop, alpha);
         }
         int startY = scrollTop - scroll;
-        graphics.enableScissor(contentX, scrollTop, contentX + contentWidth, bodyBottom);
+        ui.enableScissor(contentX, scrollTop, contentX + contentWidth, bodyBottom);
         if (!pinHeader) {
             header.draw(graphics, contentX, startY, scrollTop, bodyBottom, alpha);
         }
@@ -189,13 +191,13 @@ public final class ModeRoomInfoPanelRenderer {
         if (roster != null) {
             roster.render(graphics, mc, contentX + rosterX, rosterY + rosterHeading.height, scrollTop, bodyBottom, alpha);
         }
-        graphics.disableScissor();
+        ui.disableScissor();
 
         if (pinFeedback) {
-            graphics.fill(contentX, bodyBottom, contentX + contentWidth, bodyBottom + 1, tint(0x55BCC6C8, alpha));
-            graphics.enableScissor(contentX, bodyBottom, contentX + contentWidth, viewportBottom);
+            ui.fill(contentX, bodyBottom, contentX + contentWidth, bodyBottom + 1, tint(0x55BCC6C8, alpha));
+            ui.enableScissor(contentX, bodyBottom, contentX + contentWidth, viewportBottom);
             feedback.draw(graphics, contentX, bodyBottom + referenceScaled(5), bodyBottom, viewportBottom, alpha);
-            graphics.disableScissor();
+            ui.disableScissor();
         }
         if (maxScroll > 0 && padding >= 2) {
             int trackX = panelRight - padding / 2;
@@ -203,8 +205,8 @@ public final class ModeRoomInfoPanelRenderer {
             int thumb = Math.min(visibleHeight, Math.max(referenceScaled(5),
                     Math.round(visibleHeight * (visibleHeight / (float) totalHeight))));
             int thumbY = scrollTop + Math.round((visibleHeight - thumb) * (scroll / (float) maxScroll));
-            graphics.fill(trackX, scrollTop, trackX + thickness, bodyBottom, tint(0x800B0F12, alpha));
-            graphics.fill(trackX, thumbY, trackX + thickness, thumbY + thumb, tint(0xCCDEE4E4, alpha));
+            ui.fill(trackX, scrollTop, trackX + thickness, bodyBottom, tint(0x800B0F12, alpha));
+            ui.fill(trackX, thumbY, trackX + thickness, thumbY + thumb, tint(0xCCDEE4E4, alpha));
         }
         return maxScroll;
     }
@@ -313,7 +315,7 @@ public final class ModeRoomInfoPanelRenderer {
             for (Cell cell : cells) {
                 int top = y + cell.y();
                 if (top < clipBottom && top + cell.height() > clipTop) {
-                    graphics.fill(x + cell.x(), top, x + cell.x() + cell.width(), top + cell.height(),
+                    UiCanvas.of(graphics).fill(x + cell.x(), top, x + cell.x() + cell.width(), top + cell.height(),
                             tint(0x392F3A3E, alpha));
                 }
             }

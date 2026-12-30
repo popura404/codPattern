@@ -4,17 +4,11 @@ import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.model.ModeRuntimeStateSnapshot;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.state.ClientMatchStateStore;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Proxy;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -55,29 +49,22 @@ public final class DamageDirectionClientCompatTest {
     }
 
     private static void checkArc(float sourceYaw, float cameraYaw, float expectedAngle) {
-        List<Vector3f> points = new ArrayList<>();
-        VertexConsumer collector = (VertexConsumer) Proxy.newProxyInstance(VertexConsumer.class.getClassLoader(),
-                new Class<?>[]{VertexConsumer.class}, (proxy, method, args) -> {
-                    switch (method.getName()) {
-                        case "vertex" -> points.add(((Matrix4f) args[0]).transformPosition(
-                                (float) args[1], (float) args[2], (float) args[3], new Vector3f()));
-                        case "color" -> require((int) args[0] == 0xA6991F22, "dark red arc at 65% opacity");
-                        case "endVertex" -> { return null; }
-                        default -> throw new AssertionError(method.getName());
-                    }
-                    return proxy;
-                });
+        var mesh = new DamageDirectionClient.PulseMesh();
         DamageDirectionState.Pulse pulse = new DamageDirectionState.Pulse(sourceYaw, 0);
-        DamageDirectionClient.drawPulse(collector, new PoseStack(), 500, 240, sourceYaw, cameraYaw,
-                Math.round(255 * pulse.opacity(0, 0)));
-        require(!points.isEmpty() && points.size() % 4 == 0, "quad mesh");
+        mesh.update(500, 240, sourceYaw, cameraYaw, Math.round(255 * pulse.opacity(0, 0)));
+        require(mesh.color == 0xA6991F22, "dark red arc at 65% opacity");
+        float[] points = mesh.points;
+        require(points.length == 4 * 25, "24 segments of paired outer and inner vertices");
         double min = 360, max = -360, outerRadius = 0;
-        for (Vector3f point : points) {
-            double x = point.x - 250, y = point.y - 120;
+        for (int i = 0; i < points.length; i += 2) {
+            double x = points[i] - 250, y = points[i + 1] - 120;
+            double radius = Math.hypot(x, y);
+            double taper = i % 4 == 0 ? 0 : Math.sin(Math.PI * (i / 4) / 24);
+            near(72 * (1 - .12 * taper), radius);
             double angle = Math.IEEEremainder(Math.toDegrees(Math.atan2(x, -y)) - expectedAngle, 360);
             min = Math.min(min, angle);
             max = Math.max(max, angle);
-            outerRadius = Math.max(outerRadius, Math.hypot(x, y));
+            outerRadius = Math.max(outerRadius, radius);
         }
         near(-24.375, min);
         near(24.375, max);

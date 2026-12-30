@@ -3,6 +3,7 @@ package com.cdp.codpattern.client.gui.map.deploy;
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema.Action;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
+import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -31,7 +32,7 @@ final class PointOptions {
         this.viewport = viewport;
         this.review = review;
         this.hud = hud;
-        angle = new EditBox(font, 0, 0, 75, 19, Component.literal(t("yaw")));
+        angle = new CanvasEditBox(font, 0, 0, 75, 19, Component.literal(t("yaw")));
         angle.setMaxLength(12);
     }
 

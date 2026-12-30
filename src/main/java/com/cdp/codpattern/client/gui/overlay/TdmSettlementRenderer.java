@@ -2,10 +2,10 @@ package com.cdp.codpattern.client.gui.overlay;
 
 import com.cdp.codpattern.app.tdm.service.TdmSettlementTiming;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.state.TdmSettlementState;
 import com.cdp.codpattern.client.state.TeamStandings;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -56,6 +56,11 @@ public final class TdmSettlementRenderer {
     };
 
     private TdmSettlementRenderer() {}
+
+    /** Release the cached settlement image before the render context is disposed. */
+    public static void clearCache() {
+        TdmResultBackdrop.clear();
+    }
 
     public static void render(GuiGraphics graphics, Font font, int width, int height, double elapsedSeconds,
                               int kortacScore, int specgruScore, String localTeam, UUID localId,
@@ -160,11 +165,7 @@ public final class TdmSettlementRenderer {
     }
 
     private static void drawTitle(GuiGraphics g, Verdict verdict, int x, int y, int w, int h, int ink, float alpha) {
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        g.setColor((ink >> 16 & 255) / 255f, (ink >> 8 & 255) / 255f, (ink & 255) / 255f, alpha);
-        g.blit(verdict.texture, x, y, w, h, 0f, 0f, verdict.width, verdict.height, verdict.width, verdict.height);
-        g.setColor(1, 1, 1, 1);
+        UiCanvas.of(g).blitTinted(verdict.texture, x, y, w, h, argb(ink, alpha));
     }
 
     private static void drawCaption(GuiGraphics g, Font font, int w, int y, float size,
@@ -178,10 +179,10 @@ public final class TdmSettlementRenderer {
         int mid = Math.round(y + font.lineHeight * size * .4f);
         int leftEnd = Math.round(x) - gap, rightStart = Math.round(x + length) + gap;
         int ruleColor = argb(ink, alpha * .7f);
-        g.fill(leftEnd - rail, mid, leftEnd, mid + 1, ruleColor);
-        g.fill(rightStart, mid, rightStart + rail, mid + 1, ruleColor);
-        g.fill(leftEnd - 2, mid - 1, leftEnd, mid + 1, ruleColor);
-        g.fill(rightStart, mid - 1, rightStart + 2, mid + 1, ruleColor);
+        UiCanvas.of(g).fill(leftEnd - rail, mid, leftEnd, mid + 1, ruleColor);
+        UiCanvas.of(g).fill(rightStart, mid, rightStart + rail, mid + 1, ruleColor);
+        UiCanvas.of(g).fill(leftEnd - 2, mid - 1, leftEnd, mid + 1, ruleColor);
+        UiCanvas.of(g).fill(rightStart, mid - 1, rightStart + 2, mid + 1, ruleColor);
         for (int i = 0; i < caption.length(); i++) {
             String ch = caption.substring(i, i + 1);
             text(g, font, ch, x, y, size, ink, alpha);
@@ -200,12 +201,11 @@ public final class TdmSettlementRenderer {
 
     static void text(GuiGraphics graphics, Font font, String text, float x, float y,
                      float scale, int rgb, float alpha) {
-        // Minecraft's font promotes alpha 0..3 to opaque.
         if (alpha < .016f || text.isEmpty()) return;
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);
         graphics.pose().scale(scale, scale, 1);
-        graphics.drawString(font, text, 0, 0, argb(rgb, alpha), false);
+        UiCanvas.of(graphics).drawString(font, text, 0, 0, argb(rgb, alpha), false);
         graphics.pose().popPose();
     }
 }

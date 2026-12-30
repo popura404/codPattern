@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.language.I18n;
@@ -65,16 +66,17 @@ final class DeploymentHud {
     }
 
     void render(GuiGraphics g, int mx, int my, int width, int height) {
+        var ui = UiCanvas.of(g);
         String tooltip = null;
         for (int i = 0; i < cells.size(); i++) {
             var c = cells.get(i);
             boolean hover = i >= modalStart && c.hit(mx, my);
-            if (c.fill != 0) g.fill(c.x, c.y, c.x + c.width, c.y + c.height, c.fill);
+            if (c.fill != 0) ui.fill(c.x, c.y, c.x + c.width, c.y + c.height, c.fill);
             if (c.action != null && hover) {
-                g.fill(c.x, c.y, c.x + c.width, c.y + c.height, 0x22FFFFFF);
-                g.fill(c.x, c.y, c.x + 2, c.y + c.height, WHITE);
+                ui.fill(c.x, c.y, c.x + c.width, c.y + c.height, 0x22FFFFFF);
+                ui.fill(c.x, c.y, c.x + 2, c.y + c.height, WHITE);
             }
-            if (!c.label.isEmpty()) g.drawString(font, c.label, c.x + (c.action == null ? 0 : 6),
+            if (!c.label.isEmpty()) ui.drawString(font, c.label, c.x + (c.action == null ? 0 : 6),
                     c.y + (c.height - font.lineHeight) / 2, c.color, false);
             if (hover) tooltip = c.full.equals(c.label) ? null : c.full;
         }
@@ -89,10 +91,10 @@ final class DeploymentHud {
             int count = Math.min(lines.size(), Math.max(1,(height-16)/12));
             int x = Mth.clamp(mx + 8, 3, width - wrap - 17);
             int y = Mth.clamp(my + 14, 3, height - count * 12 - 14);
-            g.fill(x, y, x + wrap + 14, y + count * 12 + 10, BAR);
+            ui.fill(x, y, x + wrap + 14, y + count * 12 + 10, BAR);
             for (int i = 0; i < count; i++) {
-                if (i == count - 1 && lines.size() > count) g.drawString(font, "…", x + 7, y + 5, WHITE, false);
-                else g.drawString(font, lines.get(i), x + 7, y + 5, WHITE, false);
+                if (i == count - 1 && lines.size() > count) ui.drawString(font, "…", x + 7, y + 5, WHITE, false);
+                else ui.drawString(font, lines.get(i), x + 7, y + 5, WHITE, false);
                 y += 12;
             }
         }

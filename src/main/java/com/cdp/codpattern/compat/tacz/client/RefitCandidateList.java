@@ -1,7 +1,8 @@
 package com.cdp.codpattern.compat.tacz.client;
 
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
+import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
-import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
 import com.tacz.guns.api.item.IAttachment;
 import com.tacz.guns.api.item.IGun;
@@ -212,17 +213,14 @@ final class RefitCandidateList {
 
     void render(GuiGraphics g, int mx, int my, float partialTick) {
         if (rows.isEmpty()) return;
-        LoadoutScale.scissor(g, left, top, left + width + barGap + barWidth, bottom);
-        try {
+        BackpackEquipmentRenderer.clipped(g, left, top, left + width + barGap + barWidth, bottom, () -> {
             for (Button row : rows) {
                 boolean hot = row.isMouseOver(mx, my);
                 if (row instanceof Row item) RefitSlotPainter.candidate(g, item, item.stack, rowHeight, item.selected(), hot);
                 else if (row instanceof NoAttachmentRow empty) RefitSlotPainter.noAttachment(g, empty, rowHeight, empty.selected(), hot);
             }
             if (bar != null) bar.render(g, mx, my, partialTick);
-        } finally {
-            g.disableScissor();
-        }
+        });
     }
 
     final class NoAttachmentRow extends Button {
@@ -286,8 +284,8 @@ final class RefitCandidateList {
 
         @Override
         protected void renderWidget(GuiGraphics g, int mx, int my, float partialTick) {
-            g.fill(getX(), top, getX() + width, bottom, 0xA53A4856);
-            g.fill(getX(), thumbY(), getX() + width, thumbY() + thumbHeight(),
+            UiCanvas.of(g).fill(getX(), top, getX() + width, bottom, 0xA53A4856);
+            UiCanvas.of(g).fill(getX(), thumbY(), getX() + width, thumbY() + thumbHeight(),
                     isHoveredOrFocused() ? BackpackUi.INK : BackpackUi.INFO);
         }
 

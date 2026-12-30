@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -97,10 +98,10 @@ public final class LoadoutFeedback {
         int ink = 0xFFCEF2E9;
         int arm = Math.min(Math.min(w / 3, h / 3), 13);
         int left = x + 1, top = y + 1, right = x + w - 1, bottom = y + h - 1;
-        g.fill(left, top, left + arm, top + 1, ink);
-        g.fill(left, top, left + 1, top + arm, ink);
-        g.fill(right - arm, bottom - 1, right, bottom, ink);
-        g.fill(right - 1, bottom - arm, right, bottom, ink);
+        UiCanvas.of(g).fill(left, top, left + arm, top + 1, ink);
+        UiCanvas.of(g).fill(left, top, left + 1, top + arm, ink);
+        UiCanvas.of(g).fill(right - arm, bottom - 1, right, bottom, ink);
+        UiCanvas.of(g).fill(right - 1, bottom - arm, right, bottom, ink);
     }
 
     public static int mix(float amount, int idle, int hot) {

@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui;
 
 import net.minecraft.client.gui.Font;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -16,8 +17,8 @@ public final class KeycapRenderer {
 
     public static void draw(GuiGraphics graphics, Font font, Component key, int x, int y, int width, int height,
                             float glyphScale, int ink, int border, int fill) {
-        graphics.fill(x, y, x + width, y + height, fill);
-        graphics.renderOutline(x, y, width, height, border);
+        UiCanvas.of(graphics).fill(x, y, x + width, y + height, fill);
+        UiCanvas.of(graphics).renderOutline(x, y, width, height, border);
         int labelWidth = Mth.ceil(font.width(key) * glyphScale);
         if (labelWidth <= 0) return;
         int lineHeight = Math.max(1, Math.round(font.lineHeight * glyphScale));

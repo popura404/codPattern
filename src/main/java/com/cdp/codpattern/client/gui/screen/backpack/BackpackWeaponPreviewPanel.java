@@ -2,6 +2,7 @@ package com.cdp.codpattern.client.gui.screen.backpack;
 
 import com.cdp.codpattern.app.backpack.service.BackpackNamespaceFilter;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.refit.BackPackSelectButton;
 import com.cdp.codpattern.compat.lrtactical.LrTacticalGatewayProvider;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterClientCache;
@@ -44,18 +45,18 @@ public final class BackpackWeaponPreviewPanel {
         int panelBottom = weaponDisplayY + unitLength * 13;
         int panelTop = weaponDisplayY - unitLength - 2;
 
-        graphics.fillGradient(weaponDisplayX, panelTop,
+        UiCanvas.of(graphics).fillGradient(weaponDisplayX, panelTop,
                 panelRight, panelBottom,
                 scaleAlpha(0x05999988, alphaFactor),
                 scaleAlpha(0x20AAAAAA, alphaFactor));
 
         int grayBarTop = panelTop;
         int grayBarBottom = weaponDisplayY + unitLength;
-        graphics.fill(weaponDisplayX, grayBarTop, panelRight, grayBarBottom, scaleAlpha(0x46AAAAAA, alphaFactor));
+        UiCanvas.of(graphics).fill(weaponDisplayX, grayBarTop, panelRight, grayBarBottom, scaleAlpha(0x46AAAAAA, alphaFactor));
 
-        graphics.fill(weaponDisplayX, panelBottom - 1, panelRight, panelBottom, scaleAlpha(0x2AAAAAAA, alphaFactor));
-        graphics.fill(weaponDisplayX, grayBarTop, weaponDisplayX + 1, panelBottom, scaleAlpha(0x38AAAAAA, alphaFactor));
-        graphics.fill(panelRight - 1, grayBarTop, panelRight, panelBottom, scaleAlpha(0x38AAAAAA, alphaFactor));
+        UiCanvas.of(graphics).fill(weaponDisplayX, panelBottom - 1, panelRight, panelBottom, scaleAlpha(0x2AAAAAAA, alphaFactor));
+        UiCanvas.of(graphics).fill(weaponDisplayX, grayBarTop, weaponDisplayX + 1, panelBottom, scaleAlpha(0x38AAAAAA, alphaFactor));
+        UiCanvas.of(graphics).fill(panelRight - 1, grayBarTop, panelRight, panelBottom, scaleAlpha(0x38AAAAAA, alphaFactor));
 
         int dividerX = weaponDisplayX + unitLength * 25 - 1;
         int secondaryColumnWidth = unitLength * 25;
@@ -81,15 +82,15 @@ public final class BackpackWeaponPreviewPanel {
                 true
         );
 
-        graphics.fillGradient(dividerX, weaponDisplayY + unitLength,
+        UiCanvas.of(graphics).fillGradient(dividerX, weaponDisplayY + unitLength,
                 dividerX + 1, panelBottom - unitLength,
                 scaleAlpha(0x40808080, alphaFactor),
                 scaleAlpha(0x20404040, alphaFactor));
-        graphics.fillGradient(dividerSecTac, weaponDisplayY + unitLength,
+        UiCanvas.of(graphics).fillGradient(dividerSecTac, weaponDisplayY + unitLength,
                 dividerSecTac + 1, panelBottom - unitLength,
                 scaleAlpha(0x40808080, alphaFactor),
                 scaleAlpha(0x20404040, alphaFactor));
-        graphics.fillGradient(dividerTacLeth, weaponDisplayY + unitLength,
+        UiCanvas.of(graphics).fillGradient(dividerTacLeth, weaponDisplayY + unitLength,
                 dividerTacLeth + 1, panelBottom - unitLength,
                 scaleAlpha(0x40808080, alphaFactor),
                 scaleAlpha(0x20404040, alphaFactor));
@@ -168,7 +169,7 @@ public final class BackpackWeaponPreviewPanel {
                 int textureHeight = unitLength * 6;
                 int textureX = weaponX;
                 int textureY = weaponY + referenceLineHeight + 2;
-                graphics.blit(info.texture, textureX, textureY,
+                UiCanvas.of(graphics).blit(info.texture, textureX, textureY,
                         0, 0, textureWidth, textureHeight,
                         textureWidth, textureHeight);
             } else if (info.itemStack != null && !info.itemStack.isEmpty()) {
@@ -188,7 +189,7 @@ public final class BackpackWeaponPreviewPanel {
                 graphics.pose().pushPose();
                 graphics.pose().translate(itemX, itemY, 0);
                 graphics.pose().scale(scale, scale, 1);
-                graphics.renderItem(info.itemStack, 0, 0);
+                BackpackEquipmentRenderer.renderItemIcon(graphics, info.itemStack);
                 graphics.pose().popPose();
             }
 
@@ -225,7 +226,7 @@ public final class BackpackWeaponPreviewPanel {
         }
 
         if (alphaFactor < 0.999f) {
-            graphics.fill(weaponDisplayX, panelTop, panelRight, panelBottom,
+            UiCanvas.of(graphics).fill(weaponDisplayX, panelTop, panelRight, panelBottom,
                     withAlpha(0xFF000000, Math.max(0, Math.min(255, (int) (170.0f * (1.0f - alphaFactor))))));
         }
     }

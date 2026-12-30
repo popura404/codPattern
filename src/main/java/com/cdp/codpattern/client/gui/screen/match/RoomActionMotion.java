@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -69,6 +70,7 @@ public final class RoomActionMotion {
      */
     public void draw(GuiGraphics graphics, Font font, Component label, int x, int y, int w, int h,
                      int padding, int surface, int ink, int wash, int washInk, float amount, float alpha) {
+        var ui = UiCanvas.of(graphics);
         if (w <= 0 || h <= 0 || alpha < .02f) return;
         int extent = progressWidth(w, amount);
         int right = x + w;
@@ -76,19 +78,19 @@ public final class RoomActionMotion {
         int textWidth = Math.max(1, w - padding);
         float press = pressDepth(lastUpdate);
         int labelY = y + Math.round(press * GuiTextHelper.referenceScaled(1));
-        if (extent < w) graphics.fill(x, y, right, bottom, fade(surface, alpha));
-        if (extent > 0) graphics.fill(x, y, x + extent, bottom, fade(wash, alpha));
-        if (press > 0) graphics.fill(x, y, right, bottom, fade(0x33000000, press * alpha));
+        if (extent < w) ui.fill(x, y, right, bottom, fade(surface, alpha));
+        if (extent > 0) ui.fill(x, y, x + extent, bottom, fade(wash, alpha));
+        if (press > 0) ui.fill(x, y, right, bottom, fade(0x33000000, press * alpha));
         if (extent == 0 || extent == w || ink == washInk) {
             GuiTextHelper.drawReferenceButtonLabel(graphics, font, label, x, labelY, w, h, textWidth,
                     fade(extent == w ? washInk : ink, alpha));
             return;
         }
-        graphics.enableScissor(x, y, x + extent, bottom);
+        ui.enableScissor(x, y, x + extent, bottom);
         GuiTextHelper.drawReferenceButtonLabel(graphics, font, label, x, labelY, w, h, textWidth, fade(washInk, alpha));
-        graphics.disableScissor();
-        graphics.enableScissor(x + extent, y, right, bottom);
+        ui.disableScissor();
+        ui.enableScissor(x + extent, y, right, bottom);
         GuiTextHelper.drawReferenceButtonLabel(graphics, font, label, x, labelY, w, h, textWidth, fade(ink, alpha));
-        graphics.disableScissor();
+        ui.disableScissor();
     }
 }

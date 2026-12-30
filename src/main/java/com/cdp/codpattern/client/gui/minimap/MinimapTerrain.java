@@ -1,14 +1,12 @@
 package com.cdp.codpattern.client.gui.minimap;
 
-import com.cdp.codpattern.CodPatternConstants;
-import com.mojang.blaze3d.platform.NativeImage;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
+import com.cdp.codpattern.client.gui.overlay.HudBitmap;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.block.Blocks;
@@ -22,11 +20,9 @@ final class MinimapTerrain {
     private static final int WALL = 0xFFD8D8D8, OBSTACLE = 0xFF989898;
     private static final int FLOOR = 0xFF424242;
     static final int BELOW = 0xFF202020;
-    private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath(CodPatternConstants.MOD_ID, "minimap/terrain");
     private final BlockPos.MutableBlockPos column = new BlockPos.MutableBlockPos();
     private final MinimapHeight height = new MinimapHeight();
-    private DynamicTexture texture;
+    private HudBitmap terrain;
     private ClientLevel level;
     private MinimapData.Arena sampledArena;
     private int originX, originZ, minX, minZ, maxX, maxZ;
@@ -34,7 +30,7 @@ final class MinimapTerrain {
     private long tick = Long.MIN_VALUE;
 
     boolean readyFor(MinimapData.Arena arena) {
-        return texture != null && arena.equals(sampledArena);
+        return terrain != null && arena.equals(sampledArena);
     }
 
     void tick(ClientLevel current, MinimapData.Arena arena) {
@@ -44,9 +40,7 @@ final class MinimapTerrain {
         if (newLevel) {
             close();
             level = current;
-            texture = new DynamicTexture(SIZE, SIZE, false);
-            texture.setFilter(false, false);
-            Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
+            terrain = new HudBitmap(SIZE, SIZE);
         }
 
         sampledArena = arena;
@@ -78,23 +72,17 @@ final class MinimapTerrain {
         int end = rebuild ? maxZ : Math.min(maxZ, nextZ + ROWS_PER_TICK);
         updateRows(nextZ, end);
         nextZ = end;
-        texture.upload();
     }
 
     private void updateRows(int start, int end) {
-        NativeImage pixels = texture.getPixels();
         for (int cz = start >> 4; cz <= (end - 1) >> 4; cz++) {
             int z0 = Math.max(start, cz << 4), z1 = Math.min(end, (cz + 1) << 4);
             for (int cx = minX >> 4; cx <= (maxX - 1) >> 4; cx++) {
                 int x0 = Math.max(minX, cx << 4), x1 = Math.min(maxX, (cx + 1) << 4);
                 LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                if (chunk == null) {
-                    pixels.fillRect(x0 - originX, z0 - originZ, x1 - x0, z1 - z0, BELOW);
-                    continue;
-                }
                 for (int z = z0; z < z1; z++) {
                     for (int x = x0; x < x1; x++) {
-                        pixels.setPixelRGBA(x - originX, z - originZ, sample(chunk, x, z));
+                        terrain.set(x - originX, z - originZ, chunk == null ? BELOW : sample(chunk, x, z));
                     }
                 }
             }
@@ -116,15 +104,15 @@ final class MinimapTerrain {
     }
 
     void draw(GuiGraphics graphics, int anchorX, int anchorZ) {
-        if (texture == null || minX >= maxX || minZ >= maxZ) return;
+        if (terrain == null || minX >= maxX || minZ >= maxZ) return;
         int w = maxX - minX, h = maxZ - minZ;
-        graphics.blit(TEXTURE, minX - anchorX, minZ - anchorZ, w, h, minX - originX, minZ - originZ,
-                w, h, SIZE, SIZE);
+        terrain.draw(UiCanvas.of(graphics).canvas(), minX - originX, minZ - originZ, w, h,
+                minX - anchorX, minZ - anchorZ, w, h, false, 1f);
     }
 
     void close() {
-        if (texture != null) Minecraft.getInstance().getTextureManager().release(TEXTURE);
-        texture = null;
+        if (terrain != null) terrain.close();
+        terrain = null;
         height.reset();
         sampledArena = null;
         level = null;

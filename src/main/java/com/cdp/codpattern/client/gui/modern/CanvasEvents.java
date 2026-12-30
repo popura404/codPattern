@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.gui.modern;
 
+import com.cdp.codpattern.client.gui.minimap.MinimapOverlay;
+import com.cdp.codpattern.client.gui.overlay.TdmSettlementRenderer;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
@@ -26,6 +28,8 @@ public final class CanvasEvents {
     public static void hud(RenderGuiEvent.Post event) { UiCanvas.finish(); }
 
     private static void reload() {
+        MinimapOverlay.reset();
+        TdmSettlementRenderer.clearCache();
         UiCanvas.reload();
     }
 

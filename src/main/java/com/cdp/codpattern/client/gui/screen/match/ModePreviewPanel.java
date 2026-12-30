@@ -4,7 +4,7 @@ import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ClientModePresentation;
 import com.cdp.codpattern.app.match.model.ClientModePresentationRegistry;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -23,7 +23,7 @@ public final class ModePreviewPanel {
         }
         drawPhoto(graphics, ClientModePresentation.SHARED_PREVIEW, 3840, 2160, width, height, alpha);
         float opacity = Math.min(alpha, 1.0f);
-        graphics.fillGradient(0, 0, width, height, (Math.round(52 * opacity) << 24) | 0x040608,
+        UiCanvas.of(graphics).fillGradient(0, 0, width, height, (Math.round(52 * opacity) << 24) | 0x040608,
                 (Math.round(156 * opacity) << 24) | 0x090A0C);
     }
 
@@ -40,8 +40,7 @@ public final class ModePreviewPanel {
     }
 
     public static void renderLobbyShade(GuiGraphics graphics, int width, int height) {
-        RenderSystem.enableBlend();
-        graphics.blit(LOBBY_SHADE, 0, 0, width, height, 0.0f, 0.0f, 256, 144, 256, 144);
+        UiCanvas.of(graphics).blit(LOBBY_SHADE, 0, 0, width, height, 0.0f, 0.0f, 256, 144, 256, 144);
     }
 
     public static int accentColor(String gameType) {
@@ -64,10 +63,7 @@ public final class ModePreviewPanel {
         float scale = Math.max(width / (float) textureWidth, height / (float) textureHeight);
         int drawWidth = Math.max(width, Math.round(textureWidth * scale));
         int drawHeight = Math.max(height, Math.round(textureHeight * scale));
-        RenderSystem.enableBlend();
-        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, Math.min(1.0f, alpha));
-        graphics.blit(texture, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight,
-                0.0f, 0.0f, textureWidth, textureHeight, textureWidth, textureHeight);
-        RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+        UiCanvas.of(graphics).blit(texture, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight,
+                0.0f, 0.0f, textureWidth, textureHeight, textureWidth, textureHeight, Math.min(1.0f, alpha));
     }
 }

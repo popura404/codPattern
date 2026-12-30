@@ -1,9 +1,10 @@
 package com.cdp.codpattern.compat.tacz.client;
 
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
+import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.tacz.guns.api.item.IAttachment;
 import com.tacz.guns.api.item.attachment.AttachmentType;
 import com.tacz.guns.client.animation.screen.RefitTransform;
@@ -68,7 +69,7 @@ final class RefitSlotPainter {
             else if (type != null) drawCategoryIcon(g, gun, type, iconX, iconY, size, available);
             else {
                 int inset = size / 4;
-                g.fill(iconX + inset, height / 2, iconX + size - inset, height / 2 + 1,
+                UiCanvas.of(g).fill(iconX + inset, height / 2, iconX + size - inset, height / 2 + 1,
                         selected ? BackpackUi.ACTIVE_INK : BackpackUi.MUTED);
             }
 
@@ -89,17 +90,10 @@ final class RefitSlotPainter {
     private static void drawCategoryIcon(GuiGraphics g, ItemStack gun, AttachmentType type, int x, int y, int size, boolean available) {
         int sourceX = GunRefitScreen.getSlotTextureXOffset(gun, type);
         if (sourceX < 0) return;
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShaderColor(1f, 1f, 1f, available ? 1f : .58f);
-        try {
-            int sourceSize = GunRefitScreen.ICON_UV_SIZE;
-            g.blit(GunRefitScreen.ICONS_TEXTURE, x, y, size, size,
-                    (float) sourceX, 0f, sourceSize, sourceSize, GunRefitScreen.getSlotsTextureWidth(), sourceSize);
-        } finally {
-            RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-            RenderSystem.disableBlend();
-        }
+        int sourceSize = GunRefitScreen.ICON_UV_SIZE;
+        UiCanvas.of(g).blit(GunRefitScreen.ICONS_TEXTURE, x, y, size, size,
+                (float) sourceX, 0f, sourceSize, sourceSize, GunRefitScreen.getSlotsTextureWidth(), sourceSize,
+                available ? 1f : .58f);
     }
 
     private static void drawItem(GuiGraphics g, ItemStack item, int x, int y, int size) {
@@ -108,7 +102,7 @@ final class RefitSlotPainter {
         try {
             pose.translate(x, y, 0);
             pose.scale(size / 16f, size / 16f, 1f);
-            g.renderItem(item, 0, 0);
+            BackpackEquipmentRenderer.renderItemIcon(g, item);
         } finally {
             pose.popPose();
         }

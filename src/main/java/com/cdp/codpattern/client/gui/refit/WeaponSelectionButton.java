@@ -1,9 +1,10 @@
 package com.cdp.codpattern.client.gui.refit;
 
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
+import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.compat.lrtactical.LrTacticalClientApi;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -26,38 +27,23 @@ public class WeaponSelectionButton extends Button {
 
     @Override
     public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fillGradient(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, 0xDA5C565C, 0xED292729);
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, 0xDA5C565C, 0xED292729);
 
-        graphics.fillGradient(this.getX(), this.getY(), this.getX() - 3, this.getY() + this.height, 0xC019181A, 0xC019181A);
+        UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(), this.getX() - 3, this.getY() + this.height, 0xC019181A, 0xC019181A);
 
         if (isHoveredOrFocused()) {
-            graphics.fillGradient(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, 0xD0141A14, 0xD02A2F2A);
+            UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, 0xD0141A14, 0xD02A2F2A);
 
-            graphics.fillGradient(this.getX(), this.getY(), this.getX() + this.width, this.getY() + 1, 0xD0145200, 0xD0145200);
+            UiCanvas.of(graphics).fillGradient(this.getX(), this.getY(), this.getX() + this.width, this.getY() + 1, 0xD0145200, 0xD0145200);
         }
 
         if (texture != null) {
-            RenderSystem.setShaderColor(
-                    isHoveredOrFocused() ? 1.25f : 0.85f,
-                    isHoveredOrFocused() ? 1.25f : 0.85f,
-                    isHoveredOrFocused() ? 1.25f : 0.85f,
-                    1.0f
-            );
-
             int textureWidth = this.width / 4 * 3;
             int textureHeight = textureWidth / 3;
             int textureX = this.getX() + (this.width / 8);
             int textureY = this.getY() + (this.height / 4);
-            //hud texture渲染
-            graphics.blit(
-                    texture,
-                    textureX, textureY,
-                    0, 0,
-                    textureWidth, textureHeight,
-                    textureWidth, textureHeight
-            );
-
-            RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+            UiCanvas.of(graphics).blitTinted(texture, textureX, textureY, textureWidth, textureHeight,
+                    isHoveredOrFocused() ? 0xffffffff : 0xffd9d9d9);
         } else {
             // 近战武器等无 HUD 贴图的物品 - 放大渲染以匹配枪械贴图的视觉大小
             float scale = 3f;
@@ -67,12 +53,12 @@ public class WeaponSelectionButton extends Button {
             graphics.pose().pushPose();
             graphics.pose().translate(x, y, 0);
             graphics.pose().scale(scale, scale, 1);
-            graphics.renderItem(weapon, 0, 0);
+            BackpackEquipmentRenderer.renderItemIcon(graphics, weapon);
             graphics.pose().popPose();
         }
 
         if (isHoveredOrFocused() && Minecraft.getInstance().screen != null) {
-            graphics.renderTooltip(Minecraft.getInstance().font, weapon.getHoverName(), mouseX, mouseY);
+            UiCanvas.of(graphics).renderTooltip(Minecraft.getInstance().font, weapon.getHoverName(), mouseX, mouseY);
         }
 
         Minecraft minecraft = Minecraft.getInstance();

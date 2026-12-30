@@ -7,6 +7,7 @@ import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.ClientMatchState;
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.match.LobbyBackButton;
 import com.cdp.codpattern.client.gui.screen.match.LobbyCanvas;
 import com.cdp.codpattern.client.gui.screen.match.LobbySounds;
@@ -211,7 +212,7 @@ public class ModeSelectScreen extends Screen {
         GuiTextHelper.drawScaledString(graphics, font, HEADER.getVisualOrderText(), menuX, headerY,
                 ModeSelectButton.LABEL_SCALE, CodTheme.TEXT_PRIMARY, true);
         if (rows.isEmpty()) {
-            graphics.drawCenteredString(font, Component.translatable("screen.codpattern.mode_select.empty"),
+            UiCanvas.of(graphics).drawCenteredString(font, Component.translatable("screen.codpattern.mode_select.empty"),
                     canvasWidth / 2, (canvasHeight - font.lineHeight) / 2, CodTheme.TEXT_PRIMARY);
         } else {
             captions.get(previewIndex).drawEntering(graphics, captionRight, captionBottom, now - captionStart);
@@ -236,8 +237,9 @@ public class ModeSelectScreen extends Screen {
         int height = listHeight();
         int thumb = Math.max(5, height * visibleCount / rows.size());
         int y = listY + (height - thumb) * firstVisible / (rows.size() - visibleCount);
-        graphics.fill(x, listY, x + 2, listY + height, 0x800B0F12);
-        graphics.fill(x, y, x + 2, y + thumb, 0xCCDEE4E4);
+        var ui = UiCanvas.of(graphics);
+        ui.fill(x, listY, x + 2, listY + height, 0x800B0F12);
+        ui.fill(x, y, x + 2, y + thumb, 0xCCDEE4E4);
     }
 
     private int listHeight() {

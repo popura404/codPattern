@@ -1,6 +1,7 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
 import com.cdp.codpattern.client.gui.BackNavigation;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.compat.tacz.client.RefitPreviewCamera;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.cdp.codpattern.config.weaponfilter.WeaponFilterClientCache;
@@ -71,12 +72,11 @@ public final class WeaponPreview {
                 int bleedX = Mth.ceil(viewport.width() * (1f - LoadoutScale.FACTOR));
                 int bleedY = Mth.ceil(viewport.height() * (1f - LoadoutScale.FACTOR));
                 int seam = caption.top() - 8;
-                g.fillGradient(-bleedX, seam - 92, viewport.width() + bleedX, seam, 0x000E1117, 0xB80E1117);
-                g.fillGradient(-bleedX, seam, viewport.width() + bleedX, viewport.height() + bleedY,
+                UiCanvas.of(g).fillGradient(-bleedX, seam - 92, viewport.width() + bleedX, seam, 0x000E1117, 0xB80E1117);
+                UiCanvas.of(g).fillGradient(-bleedX, seam, viewport.width() + bleedX, viewport.height() + bleedY,
                         0xB80E1117, 0xEF0E1117);
                 BackpackUi.caption(g, slot, stack, caption.left(), caption.top(), caption.width(), true);
             } finally {
-                g.flush();
                 pose.popPose();
             }
         }
