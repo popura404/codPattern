@@ -2,7 +2,7 @@
 
 [中文文档](docs/README.md) | [English README](docs/README.en.md) | [详细 Guide](docs/GUIDE.md) | [Q&A](docs/QANDA.md) | [更新日志](docs/CHANGES.md)
 
-> 当前主包版本为 [0.11.1b](docs/CHANGES.md#v0111b)，包含地图部署 API 扩展。联机协议为 `26`，客户端和服务端请使用同一构建。
+> 当前主包版本为 [1.0.0](docs/CHANGES.md#v100)。联机协议为 `26`，客户端和服务端请使用同一构建。
 
 COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组，提供 COD 风格的背包预设、局内改枪、房间与对局流程，以及对应的服务端存储和客户端 HUD。
 
@@ -16,6 +16,13 @@ COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 - 必需依赖：TaCZ `1.1.6+`。FPSM 兼容核心已内置，无需额外安装 `fpsmatch.jar`。
 - 主模组发行 JAR 内置 Forge 版 Modern UI `3.12.0.1`。客户端和服务端的 `mods/` 均安装同版 COD Pattern 和 TaCZ。构建发行 JAR 的命令见 [Guide 的本地构建说明](docs/GUIDE.md#10-本地构建与验证)。
 - 地图目录：`<世界>/serverconfig/codpattern/maps/`。旧存储通过 `/cdp map migrate check`、`/cdp map migrate confirm` 手动迁移，完成后重启服务端或重新进入单人世界。
+
+## 1.0.0 更新亮点
+
+- 背包、改枪、房间、地图部署和战斗 HUD 统一使用 Modern UI 绘制。
+- 队友改用蓝色名称和蓝点。敌方血条根据观察角度和时间显示。自己、队友和敌人的血条都能显示刚损失的生命值。
+- 生命值降至 35% 及以下时，屏幕随暗红边缘轻微变暗、回亮。回血后效果逐渐消退。
+- 使用旧版头顶标识绘制接口的附属需要适配。升级前请确认附属支持 1.0.0。
 
 ## 0.11.1b 更新亮点
 

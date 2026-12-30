@@ -2,7 +2,7 @@
 
 面向 Minecraft 1.20.1、Forge 47.4.0、Java 17 的附属模组开发者。配合[部署 API 指南](DEPLOYMENT-API.md)、[可独立构建的测试消费者](../src/test/fixtures/deployment-addon/README.md)和[隔离检查清单](DEPLOYMENT-CHECKS.md)使用。
 
-**最低依赖可保持 0.11.0b。** `0.11.1b` 包含部署扩展。此前原始主包和扩展开发包都曾使用 `0.11.0b`。附属需要先探测本机 Java 能力，再由主模组按每条连接、每个工具会话和每种模式确认实际可用动作。接入已有部署界面时，只需注册提供者和可选的客户端入口。主模组负责组包、鉴权、重试和保存。
+**最低依赖可保持 0.11.0b。** `0.11.1b` 和 `1.0.0` 均包含部署扩展。此前原始主包和扩展开发包都曾使用 `0.11.0b`。附属需要先探测本机 Java 能力，再由主模组按每条连接、每个工具会话和每种模式确认实际可用动作。接入已有部署界面时，只需注册提供者和可选的客户端入口。主模组负责组包、鉴权、重试和保存。
 
 ## 1. 旧主包也能加载的附属
 
@@ -51,7 +51,7 @@ private static void registerMode() {
 ```powershell
 # 在复制出的 deployment-addon 工程内运行，使用 Gradle 8.8
 $old = 'D:\isolated\original\codpattern-0.11.0b.jar'
-$new = 'D:\isolated\candidate\codpattern-0.11.1b.jar'
+$new = 'D:\isolated\candidate\codpattern-1.0.0.jar'
 Get-FileHash -Algorithm SHA256 -LiteralPath $old,$new
 gradle build "-PbaselineJar=$old" "-PmainJar=$new"
 ```

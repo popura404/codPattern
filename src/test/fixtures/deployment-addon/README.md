@@ -11,7 +11,7 @@
 - 下面的 PowerShell 示例在本目录执行。请按实际位置调整输入路径。仅构建候选包版本时可去掉 `baselineJar` 参数以及原包摘要检查。
 
 ```powershell
-$candidate = 'D:\isolated\candidate\codpattern-0.11.1b.jar'
+$candidate = 'D:\isolated\candidate\codpattern-1.0.0.jar'
 $original = 'D:\isolated\original\codpattern-0.11.0b.jar'
 $baselineHash = '270c9c2499151e9486e51a025f6feed9781f83bf827a23d7d0165a6388937713'
 if ((Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash -ne $baselineHash) {

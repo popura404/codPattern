@@ -2,7 +2,7 @@
 
 [项目概览](README.md) | [详细 Guide](GUIDE.md) | [更新日志](CHANGES.md)
 
-> 本文适用于主模组 `0.11.1b`。完整配置、建图和迁移流程见 [Guide](GUIDE.md)。文中的 `serverconfig/` 均位于当前世界存档内。
+> 本文适用于主模组 `1.0.0`。完整配置、建图和迁移流程见 [Guide](GUIDE.md)。文中的 `serverconfig/` 均位于当前世界存档内。
 
 ## 1. 需要装哪些前置，为什么启动时提示缺少模组
 

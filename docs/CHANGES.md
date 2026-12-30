@@ -470,4 +470,20 @@ For multiplayer, update both the client and the server.
 - The [deployment API](DEPLOYMENT-API.md) supports multi-anchor objects, batch saves and facility ownership checks for addon modes. Idle maps can reclaim their former names. Rename rollback preserves unrelated files with the same name.
 - The main protocol remains at `26`. The deployment extension uses protocol `1`. Keep client and server builds in sync. Addons should check API availability because earlier `0.11.0b` builds differ.
 
+### v1.0.0
+
+#### 中文
+
+- 背包、改枪、房间、地图部署和战斗 HUD 改用 Modern UI 画布。新增投票窗口及比赛提示。
+- 队友高光改为蓝名和蓝点。队友在视野内且无遮挡时，连续观察 3 tick 后显示蓝色血条。敌方血条默认在中心 30° 内观察 3 tick、外围至 75° 观察 8 tick 后显示。
+- 掉血后，浅色损失段停留 3 tick，再用 8 tick 收回。受击时屏幕边缘短暂泛红。生命值不高于 35% 时，画面随呼吸轻微变暗，回血后渐亮。
+- 旧版 `CombatMarkerWorldRenderer` 静态绘制方法已移除。依赖这些方法或注入其实现的附属需要适配。主协议保持 `26`，部署扩展协议保持 `1`。
+
+#### English
+
+- Loadouts, gunsmith, rooms, map deployment and the combat HUD now use the Modern UI canvas. Added a voting dialog and match notices.
+- A blue name and dot replace the teammate outline. A clear view for 3 ticks reveals the blue health bar. By default, enemy bars appear after 3 ticks within 30° of the crosshair or 8 ticks in the outer cone up to 75°.
+- All health bars hold the lost portion for 3 ticks and retract it over 8 ticks. Hits briefly tint the screen edges red. At or below 35% health, the screen dims gently with each breath and brightens on recovery.
+- Addons that call or inject into the removed static methods of `CombatMarkerWorldRenderer` need updates. The main and deployment protocols remain at `26` and `1` respectively.
+
 ###### _**注意：0.5.5b 与其旧版本配置文件不再适用于新版本，需要手动移除，否则有可能导致崩溃。自 0.6.5b 及以后版本起，不再需要安装 fpsmatch 模组作为前置依赖。**_
