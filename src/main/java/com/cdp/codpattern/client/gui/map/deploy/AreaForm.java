@@ -1,11 +1,6 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
-import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
@@ -14,45 +9,33 @@ import static com.cdp.codpattern.client.gui.map.deploy.DeploymentHud.*;
 /** Shared corner and height editor for creating a map and amending an existing one. */
 final class AreaForm {
     private final DeploymentWorkspace workspace;
-    private final EditBox name, low, high;
-    private final List<EditBox> fields;
+    private final EditModel name, low, high;
+    private final List<EditModel> fields;
     private CreationDraft draft;
     private RangeSelection range;
-    private EditBox focus;
-    private boolean binding;
     private boolean writing;
     private long version;
     private String notice = "";
 
-    AreaForm(Font font, DeploymentWorkspace workspace) {
+    AreaForm(DeploymentWorkspace workspace) {
         this.workspace = workspace;
-        name = field(font, "name", 64);
-        low = field(font, "min_y", 11);
-        high = field(font, "max_y", 11);
-        fields = List.of(name, low, high);
-        name.setResponder(value -> {
-            if (!binding && draft != null && !workspace.writing()) draft.name(value);
+        name = new EditModel(FieldId.NAME, 64, value -> {
+            if (draft != null && !workspace.writing()) draft.name(value);
         });
-        low.setResponder(value -> updateHeights());
-        high.setResponder(value -> updateHeights());
-    }
-
-    private static EditBox field(Font font, String key, int length) {
-        var box = new CanvasEditBox(font, 0, 0, 80, 19, Component.literal(t(key)));
-        box.setMaxLength(length);
-        return box;
+        low = new EditModel(FieldId.LOW, 11, value -> updateHeights());
+        high = new EditModel(FieldId.HIGH, 11, value -> updateHeights());
+        fields = List.of(name, low, high);
     }
 
     private void updateHeights() {
-        if (binding || workspace.writing()) return;
-        if (draft != null) draft.heights(low.getValue(), high.getValue());
-        else if (range != null) range.heights(low.getValue(), high.getValue());
+        if (workspace.writing()) return;
+        if (draft != null) draft.heights(low.value(), high.value());
+        else if (range != null) range.heights(low.value(), high.value());
     }
 
-    boolean typing() { return focus != null; }
+    boolean typing() { return name.focused() || low.focused() || high.focused(); }
     void blur() {
-        if (focus != null) focus.setFocused(false);
-        focus = null;
+        for (var field : fields) field.focus(false);
     }
 
     boolean changed() {
@@ -69,17 +52,9 @@ final class AreaForm {
         notice = workspace.notice();
         if (draft == null && range == null) return;
         version = range == null ? draft.version() : range.version();
-        binding = true;
-        try {
-            String minY = range == null ? draft.minY() : range.minY();
-            String maxY = range == null ? draft.maxY() : range.maxY();
-            if (draft != null && !name.getValue().equals(draft.name())) name.setValue(draft.name());
-            if (!low.getValue().equals(minY)) low.setValue(minY);
-            if (!high.getValue().equals(maxY)) high.setValue(maxY);
-            for (var field : fields) field.setEditable(!writing);
-        } finally {
-            binding = false;
-        }
+        if (draft != null) name.sync(draft.name());
+        low.sync(range == null ? draft.minY() : range.minY());
+        high.sync(range == null ? draft.maxY() : range.maxY());
     }
 
     boolean click(double x, double y, int button) {
@@ -88,30 +63,12 @@ final class AreaForm {
         if (draft == null && range == null || writing) return false;
         for (var field : fields) {
             if (field == name && draft == null) continue;
-            if (field.isMouseOver(x, y)) {
-                field.setFocused(true);
-                field.mouseClicked(x, y, button);
-                focus = field;
+            if (field.contains(x, y)) {
+                field.focus(true);
                 return true;
             }
         }
         return wasTyping && button == 1; // consume a right-click used only to leave a text field
-    }
-
-    void tick() { if (focus != null) focus.tick(); }
-    void key(int key, int scan, int modifiers) { if (focus != null) focus.keyPressed(key, scan, modifiers); }
-    boolean character(char c, int modifiers) { return focus != null && focus.charTyped(c, modifiers); }
-    void render(GuiGraphics g, int mx, int my, float partial) {
-        if (draft != null) name.render(g, mx, my, partial);
-        low.render(g, mx, my, partial);
-        high.render(g, mx, my, partial);
-    }
-
-    private void place(EditBox field, int x, int y, int width, String hint) {
-        field.setX(x);
-        field.setY(y);
-        field.setWidth(width);
-        field.setHint(Component.literal(hint));
     }
 
     void build(DeploymentHud hud, int x, int width, String mode, Runnable chooseMode, Runnable leave, Runnable discard) {
@@ -124,7 +81,7 @@ final class AreaForm {
         hud.text(x, 102, width, t("step_area"), a == null || b == null ? GOLD : WHITE);
         corners(hud, x, width, a, b, a == null ? null : data.first().block(), b == null ? null : data.second().block());
         hud.text(x, 303, width, t("step_register"), a != null && b != null ? GOLD : WHITE);
-        place(name, x, 321, width, admin("name"));
+        hud.editor(name, x, 321, width, 19, admin("name"), WHITE, !writing);
         String issue = workspace.issue();
         hud.text(x, 347, width, issue.isEmpty() ? t("register_note") : t(issue), issue.isEmpty() ? MUTED : WARNING);
         if (writing || !issue.isEmpty() || workspace.loading())
@@ -171,8 +128,8 @@ final class AreaForm {
         hud.button(x + half + 4, 167, half, t("corner_y"), false, range == null ? draft::useCorners : range::useCorners);
         hud.text(x, 193, half, t("min_y"), MUTED);
         hud.text(x + half + 4, 193, half, t("max_y"), MUTED);
-        place(low, x, 209, half, a != null && b != null ? Integer.toString(Math.min(a.getY(), b.getY())) : "");
-        place(high, x + half + 4, 209, half, a != null && b != null ? Integer.toString(Math.max(a.getY(), b.getY())) : "");
+        hud.editor(low, x, 209, half, 19, a != null && b != null ? Integer.toString(Math.min(a.getY(), b.getY())) : "", WHITE, !writing);
+        hud.editor(high, x + half + 4, 209, half, 19, a != null && b != null ? Integer.toString(Math.max(a.getY(), b.getY())) : "", WHITE, !writing);
         if (a != null && b != null) {
             hud.text(x, 234, width, t("min_pos", Math.min(a.getX(), b.getX()), Math.min(a.getY(), b.getY()), Math.min(a.getZ(), b.getZ())), MUTED);
             hud.text(x, 248, width, t("max_pos", Math.max(a.getX(), b.getX()), Math.max(a.getY(), b.getY()), Math.max(a.getZ(), b.getZ())), MUTED);

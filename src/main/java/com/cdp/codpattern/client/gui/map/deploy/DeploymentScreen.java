@@ -8,8 +8,14 @@ import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.gui.map.shared.MapCatalogController;
 import com.cdp.codpattern.client.gui.map.shared.MapSelectionModel;
 import com.cdp.codpattern.client.gui.map.shared.MapToolsClient;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.input.MapToolKeyMappings;
 import com.cdp.codpattern.network.map.MapAdminResponsePacket;
+import icyllis.modernui.fragment.Fragment;
+import icyllis.modernui.mc.MuiScreen;
+import icyllis.modernui.mc.ScreenCallback;
+import icyllis.modernui.mc.UIManager;
+import icyllis.modernui.view.KeyEvent;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.locale.Language;
@@ -17,7 +23,15 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 /** Draws directly over Minecraft's live world. No background blur, pause or hand interaction. */
-public final class DeploymentScreen extends Screen {
+public final class DeploymentScreen extends Screen implements MuiScreen {
+    private final DeploymentFragment fragment = new DeploymentFragment();
+    private final ScreenCallback callback = new ScreenCallback() {
+        @Override public boolean isBackKey(int key, KeyEvent event) { return false; }
+        @Override public boolean shouldClose() { return false; }
+        @Override public boolean hasDefaultBackground() { return false; }
+        @Override public boolean shouldBlurBackground() { return false; }
+        @Override public boolean isPauseScreen() { return false; }
+    };
     private final ToolGrant grant;
     private final MapToolKeyMappings.CloseKey closeKey = new MapToolKeyMappings.CloseKey(ToolKind.DEPLOYMENT);
     private final DeploymentWorkspace workspace;
@@ -28,7 +42,7 @@ public final class DeploymentScreen extends Screen {
     private boolean closed, escapeHeld, tabHeld, saveHeld, released;
     private int actionHeld = -1;
     private int canvasWidth, canvasHeight;
-    private double scale, unitX, unitY;
+    private double zoom, scale, unitX, unitY;
 
     public DeploymentScreen(ToolGrant grant) {
         this(grant, null);
@@ -63,9 +77,18 @@ public final class DeploymentScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
     @Override public boolean shouldCloseOnEsc() { return false; }
 
+    @Override public Screen self() { return this; }
+    @Override public Fragment getFragment() { return fragment; }
+    @Override public ScreenCallback getCallback() { return callback; }
+    @Override public Screen getPreviousScreen() { return null; }
+    @Override public boolean isMenuScreen() { return false; }
+    @Override public void onBackPressed() {
+        minecraft.execute(() -> { if (active()) onClose(); });
+    }
+
     @Override protected void init() {
         var window = minecraft.getWindow();
-        double zoom = Math.max(.01, Math.min(window.getWidth() / 960d, window.getHeight() / 540d));
+        zoom = Math.max(.01, Math.min(window.getWidth() / 960d, window.getHeight() / 540d));
         canvasWidth = (int) Math.ceil(window.getWidth() / zoom);
         canvasHeight = (int) Math.ceil(window.getHeight() / zoom);
         scale = zoom / window.getGuiScale();
@@ -73,11 +96,15 @@ public final class DeploymentScreen extends Screen {
         unitY = window.getHeight() / (zoom * height);
         if (panel == null) {
             panel = new DeploymentPanel(workspace, viewport, font, this::onClose);
+            fragment.bind(input -> minecraft.execute(() -> {
+                if (active() && released && minecraft.isWindowActive()) panel.accept(input);
+            }));
             viewport.open();
             workspace.refresh();
         }
         viewport.cancel();
         panel.resize(canvasWidth, canvasHeight);
+        UIManager.getInstance().initScreen(this);
     }
 
     private boolean active() { return !closed && minecraft != null && minecraft.screen == this && MapToolsClient.active(grant); }
@@ -142,10 +169,16 @@ public final class DeploymentScreen extends Screen {
             double x = mx * unitX, y = my * unitY;
             boolean covered = panel.covers(x, y);
             viewport.render(graphics, covered ? -1 : x, covered ? -1 : y, partial);
-            panel.render(graphics, (int) x, (int) y, partial);
+            panel.render(graphics, fragment, (float) zoom);
         } finally {
             pose.popPose();
         }
+        UiCanvas.flush();
+        UIManager.getInstance().render(graphics, mx, my, partial);
+    }
+
+    @Override public void mouseMoved(double x, double y) {
+        UIManager.getInstance().onHoverMove(true);
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
@@ -187,8 +220,9 @@ public final class DeploymentScreen extends Screen {
         else if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (!escapeHeld) onClose();
             escapeHeld = true;
-        } else if (panel.typing()) panel.key(key, scan, modifiers);
-        else if (key == GLFW.GLFW_KEY_TAB) {
+        } else if (panel.typing()) {
+            if (!panel.commitKey(key)) UIManager.getInstance().onKeyPress(key, scan, modifiers);
+        } else if (key == GLFW.GLFW_KEY_TAB) {
             if (!tabHeld) panel.toggle();
             tabHeld = true;
         } else if (!panel.capturing()) {
@@ -212,12 +246,13 @@ public final class DeploymentScreen extends Screen {
         if (key == GLFW.GLFW_KEY_TAB) tabHeld = false;
         if (key == GLFW.GLFW_KEY_S) saveHeld = false;
         if (key == actionHeld) actionHeld = -1;
+        if (panel.typing()) UIManager.getInstance().onKeyRelease(key, scan, modifiers);
         viewport.keyUp(key);
         return true;
     }
 
     @Override public boolean charTyped(char character, int modifiers) {
-        return panel.character(character, modifiers);
+        return panel.typing() && UIManager.getInstance().onCharTyped(character);
     }
 
     @Override public void onClose() {
@@ -228,6 +263,7 @@ public final class DeploymentScreen extends Screen {
     @Override public void removed() {
         if (closed) return;
         closed = true;
+        fragment.release();
         try {
             workspace.close();
             if (panel != null) panel.close();
@@ -238,6 +274,7 @@ public final class DeploymentScreen extends Screen {
                 viewport.close();
             } finally {
                 MapToolsClient.close(grant);
+                UIManager.getInstance().removed(this);
                 super.removed();
             }
         }

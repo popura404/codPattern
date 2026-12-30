@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 
 public final class DeploymentComponentTest {
     public static void main(String[] args) {
+        dockInput();
         var id = ResourceLocation.parse("test:step");
         var condition = new Condition("switch",List.of("true"),false);
         var field = new Field("cost",Kind.INTEGER,true,"2",0,500,List.of(),"","units",condition,condition);
@@ -52,5 +53,36 @@ public final class DeploymentComponentTest {
         DeploymentComponents.release();
         if (!Arrays.equals(calls,new int[]{1,1})) throw new AssertionError("Callback leak");
         System.out.println("PASS conditional fields, missing/duplicate component, callback and release");
+    }
+
+    /** Native UI events are asynchronous. An old form or a covered control cannot act on the next draft. */
+    private static void dockInput() {
+        var hud = new DeploymentHud();
+        var calls = new ArrayList<String>();
+        hud.button(10, 20, 55, "Apply", false, () -> calls.add("apply"));
+        var cell = new DeploymentHud.Cell(10, 20, 55, 20, DeploymentHud.TILE, DeploymentHud.WHITE, "Apply", true);
+        var click = new DeploymentHud.Click(0, 0, cell);
+        if (!hud.covers(12, 21) || !calls.isEmpty() || !hud.accept(click) || !calls.equals(List.of("apply")))
+            throw new AssertionError("Only the native control should run the command");
+        hud.invalidate();
+        if (hud.accept(click)) throw new AssertionError("Stale command reached the next snapshot");
+
+        var name = new DeploymentHud.EditModel(DeploymentHud.FieldId.NAME, 6, calls::add);
+        hud.editor(name, 1, 2, 30, 20, "name", DeploymentHud.WHITE, true);
+        var saved = name.snapshot();
+        var edit = new DeploymentHud.Edit(saved.id(), saved.revision(), "Port");
+        if (hud.accept(edit) || !hud.accept(new DeploymentHud.Focus(saved.id(), saved.revision()))
+                || !hud.accept(edit) || hud.accept(edit) || !name.value().equals("Port")
+                || !calls.equals(List.of("apply", "Port")))
+            throw new AssertionError("Focus and edit dispatch");
+        if (hud.accept(new DeploymentHud.Edit(saved.id(), saved.revision(), "Too long")))
+            throw new AssertionError("Input exceeds the native length filter");
+        name.reset("South");
+        if (hud.accept(edit) || !name.value().equals("South")) throw new AssertionError("Stale input reached another field");
+        hud.beginOverlay();
+        if (hud.covers(12, 21) || hud.accept(new DeploymentHud.Click(1, 0, cell))
+                || hud.accept(new DeploymentHud.Edit(saved.id(), name.snapshot().revision(), "North")))
+            throw new AssertionError("Click or keystroke escaped the modal");
+        System.out.println("PASS deployment native controls, field revisions and modal input");
     }
 }

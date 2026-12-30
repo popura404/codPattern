@@ -63,6 +63,7 @@ public final class TdmCombatMarkerWorldRenderer {
                 if (markers == null) markers = new CombatMarkerWorldRenderer(minecraft);
                 markers.draw(projection, head.subtract(cameraPos), player, teammate, tracker.healthBar(player), partialTick);
             }
+            if (markers != null) markers.drawLabels();
         } finally {
             if (markers != null) UiCanvas.flush();
         }

@@ -4,6 +4,14 @@ import com.cdp.codpattern.client.PlayerHealthBar.Target;
 
 public final class PlayerHealthBarTest {
     public static void main(String[] args) {
+        near(PlayerHealthBar.distanceScale(0), 1, "nearby");
+        near(PlayerHealthBar.distanceScale(8), 1, "full size limit");
+        near(PlayerHealthBar.distanceScale(36), .875f, "midpoint");
+        near(PlayerHealthBar.distanceScale(64), .75f, "minimum size");
+        near(PlayerHealthBar.distanceScale(200), .75f, "distant players");
+        for (int distance = 1; distance <= 96; distance++) {
+            check(PlayerHealthBar.distanceScale(distance) <= PlayerHealthBar.distanceScale(distance - 1), "distance scaling");
+        }
         var ally = new PlayerHealthBar(13, Target.TEAMMATE);
         ally.tick(20, 20);
         check(!ally.visible(), "first sighting");

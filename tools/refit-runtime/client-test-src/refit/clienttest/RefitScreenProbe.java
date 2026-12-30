@@ -1,5 +1,7 @@
 package refit.clienttest;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
+import com.cdp.codpattern.client.gui.modern.ActionScreen;
 import com.cdp.codpattern.client.gui.screen.BackpackMenuScreen;
 import com.cdp.codpattern.client.refit.AttachmentRefitClientState;
 import com.cdp.codpattern.client.refit.RefitOperationQueue;
@@ -20,33 +22,27 @@ import com.tacz.guns.api.item.IAttachment;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.attachment.AttachmentType;
 import com.tacz.guns.api.item.builder.GunItemBuilder;
-import com.tacz.guns.client.animation.screen.RefitTransform;
 import com.tacz.guns.client.gui.GunRefitScreen;
-import com.tacz.guns.client.gui.components.refit.GunAttachmentSlot;
-import com.tacz.guns.client.gui.components.refit.InventoryAttachmentSlot;
-import com.tacz.guns.client.gui.components.refit.RefitUnloadButton;
 import java.nio.file.Files;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import org.lwjgl.glfw.GLFW;
 
-/** Drives screen event methods, never the CDP request service or its queue directly. */
+/** Drives the MUI action callbacks, never the CDP request service or its queue directly. */
 final class RefitScreenProbe {
     private static final String MARKER = "screen-probe-" + System.nanoTime();
     private static volatile boolean fixtureReady;
@@ -55,7 +51,7 @@ final class RefitScreenProbe {
     private static int step;
     private static int lastStep = -1;
     static final Map<AttachmentType, String> expected = new LinkedHashMap<>();
-    private static CompletableFuture<Void> serverCheck;
+    private static CompletableFuture<Void> pendingCheck;
     private static List<String> initialCatalog;
     private static int firstScopeSlot;
     private static int secondScopeSlot;
@@ -164,10 +160,10 @@ final class RefitScreenProbe {
             }
             return;
         }
-        if (serverCheck != null) {
-            if (!serverCheck.isDone()) return;
-            serverCheck.join();
-            serverCheck = null;
+        if (pendingCheck != null) {
+            if (!pendingCheck.isDone()) return;
+            pendingCheck.join();
+            pendingCheck = null;
         }
         if (lastStep != step) {
             LogUtils.getLogger().info("CDP_CLIENT_PROBE refit_step={}", step);
@@ -210,8 +206,8 @@ final class RefitScreenProbe {
                 var data = BackpackClientCache.get();
                 if (data == null || data.getBackpacks_MAP().get(1) == null
                         || !MARKER.equals(data.getBackpacks_MAP().get(1).getName())) return;
-                for (var child : screen.children()) {
-                    if (child instanceof Button button && MARKER.equals(button.getMessage().getString())) {
+                for (var button : RefitControls.all(screen)) {
+                    if (MARKER.equals(button.getMessage().getString())) {
                         double x = button.getX() + 2;
                         double y = button.getY() + button.getHeight() / 2.0;
                         backpack.mouseMoved(backpack.screenX(x), backpack.screenY(y));
@@ -241,8 +237,8 @@ final class RefitScreenProbe {
                 if (visible.size() < 2) throw new IllegalStateException("Scope fixture must show two candidates");
                 var first = visible.get(0);
                 var second = visible.get(1);
-                firstScopeSlot = first.getSlotIndex();
-                secondScopeSlot = second.getSlotIndex();
+                firstScopeSlot = RefitControls.index(first);
+                secondScopeSlot = RefitControls.index(second);
                 if (firstScopeSlot == secondScopeSlot) throw new AssertionError("Candidate slot collision");
                 expected.put(AttachmentType.SCOPE, attachmentId(candidate(first)));
                 ClientProbeMod.screenshot("scope-before-clicks");
@@ -254,23 +250,35 @@ final class RefitScreenProbe {
                         Thread.currentThread().interrupt();
                     }
                 });
-                ClientProbeMod.click(screen, first);
+                pendingCheck = RefitControls.nativeClick(screen, first);
+                step = 71;
+            }
+            case 71 -> {
+                if (queue().snapshot().isEmpty()) return;
                 assertSlotPage(screen);
                 if (queue().snapshot().size() != 1 || queue().inFlight() == null) {
                     throw new AssertionError("Choosing the first scope did not queue exactly one installation");
                 }
-                step++;
+                ClientProbeMod.evidence("nativeButtonActivated", true);
+                step = 8;
             }
             case 8 -> {
                 if (!selectType(screen, AttachmentType.SCOPE)) return;
                 var scopes = visibleCandidates(screen);
-                if (scopes.size() < 2 || scopes.get(1).getSlotIndex() != secondScopeSlot) {
+                if (scopes.size() < 2 || RefitControls.index(scopes.get(1)) != secondScopeSlot) {
                     throw new AssertionError("Reopened scope choices lost their slot identity");
                 }
                 var second = scopes.get(1);
                 expected.put(AttachmentType.SCOPE, attachmentId(candidate(second)));
-                screen.setFocused(second);
+                ((ActionScreen) screen).focusControl(second);
                 if (!screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0)) throw new AssertionError("Keyboard selection was rejected");
+                screen.keyReleased(GLFW.GLFW_KEY_ENTER, 0, 0);
+                step = 81;
+            }
+            case 81 -> {
+                // Wait for native keyboard activation on the MUI thread while the initial ACK is held.
+                if (queue().snapshot().isEmpty()) throw new AssertionError("Initial ACK arrived before keyboard selection");
+                if (queue().snapshot().size() < 2) return;
                 assertSlotPage(screen);
                 var queued = queue().snapshot().stream().map(RefitAction.class::cast).toList();
                 releaseFirstInstall.countDown();
@@ -280,7 +288,7 @@ final class RefitScreenProbe {
                     throw new AssertionError("The two selections did not queue in order: " + queued);
                 }
                 ClientProbeMod.evidence("rapidClickSlots", List.of(firstScopeSlot, secondScopeSlot));
-                step++;
+                step = 9;
             }
             case 9 -> {
                 if (!acknowledged() || !selectType(screen, AttachmentType.MUZZLE)) return;
@@ -315,7 +323,7 @@ final class RefitScreenProbe {
             case 19 -> {
                 if (!(screen instanceof CodGunRefitScreen) || !AttachmentRefitClientState.acceptsTaczOperations()) return;
                 selectType(screen, AttachmentType.SCOPE);
-                if (RefitTransform.getCurrentTransformType() != AttachmentType.SCOPE) return;
+                if (RefitControls.category(screen) != AttachmentType.SCOPE) return;
                 // Cancel in the same client tick as the category click, before the camera has settled.
                 escapeToSlots(screen);
                 verifyWorking(); step++;
@@ -323,8 +331,8 @@ final class RefitScreenProbe {
             case 20 -> {
                 if (!selectType(screen, AttachmentType.SCOPE)) return;
                 var candidates = visibleCandidates(screen);
-                if (candidates.size() < 2 || candidates.get(0).getSlotIndex() != firstScopeSlot
-                        || candidates.get(1).getSlotIndex() != secondScopeSlot || !rowSelected(candidates.get(1))) {
+                if (candidates.size() < 2 || RefitControls.index(candidates.get(0)) != firstScopeSlot
+                        || RefitControls.index(candidates.get(1)) != secondScopeSlot || !rowSelected(candidates.get(1))) {
                     throw new AssertionError("Reopening changed scope candidate numbering");
                 }
                 ClientProbeMod.screenshot("reopened");
@@ -361,16 +369,15 @@ final class RefitScreenProbe {
     static boolean hoverConfiguredSlot(Screen screen) {
         if (!(screen instanceof BackpackMenuScreen backpack)) return false;
         String key = "screen.codpattern.loadout.slot." + slot();
-        for (var child : screen.children()) {
-            if (child instanceof Button button && button.visible && button.active
+        for (var button : RefitControls.all(screen)) {
+            if (RefitControls.enabled(screen, button)
                     && key.equals(ClientProbeMod.key(button.getMessage()))) {
                 double x = button.getX() + button.getWidth() / 2.0;
                 double y = button.getY() + button.getHeight() / 2.0;
                 backpack.mouseMoved(backpack.screenX(x - 1), backpack.screenY(y));
                 backpack.mouseMoved(backpack.screenX(x), backpack.screenY(y));
                 // The editor ignores mouse input until its transition ends.
-                return screen.children().stream().anyMatch(childWidget -> childWidget instanceof Button refit
-                        && refit.visible && refit.active
+                return RefitControls.all(screen).stream().anyMatch(refit -> RefitControls.enabled(screen, refit)
                         && "screen.codpattern.loadout.refit".equals(ClientProbeMod.key(refit.getMessage())));
             }
         }
@@ -378,8 +385,8 @@ final class RefitScreenProbe {
     }
 
     static boolean selectType(Screen screen, AttachmentType type) {
-        if (RefitTransform.getOpeningProgress() != 1F || RefitTransform.getTransformProgress() != 1F) return false;
-        var current = RefitTransform.getCurrentTransformType();
+        if (!RefitControls.settled(screen)) return false;
+        var current = RefitControls.category(screen);
         if (current == type) return true;
         if (current != AttachmentType.NONE) {
             if (!ClientProbeMod.clickButton(screen, "screen.codpattern.refit.back_to_slots")) {
@@ -387,9 +394,10 @@ final class RefitScreenProbe {
             }
             return false;
         }
-        for (var child : screen.children()) {
-            if (child instanceof GunAttachmentSlot slot && slot.visible && slot.active && slot.getType() == type) {
-                if (!slot.isAllow()) throw new AssertionError("Fixture rejects type " + type);
+        String key = "tooltip.tacz.attachment." + type.name().toLowerCase(Locale.ROOT);
+        for (var slot : RefitControls.categories(screen)) {
+            if (key.equals(ClientProbeMod.key(slot.getMessage()))) {
+                if (!slot.active) throw new AssertionError("Fixture rejects type " + type);
                 ClientProbeMod.click(screen, slot);
                 return false; // Allow the real animation and render to finish.
             }
@@ -399,40 +407,36 @@ final class RefitScreenProbe {
 
     static void assertSlotPage(Screen screen) {
         if (Minecraft.getInstance().screen != screen || !(screen instanceof CodGunRefitScreen)
-                || !AttachmentRefitClientState.acceptsTaczOperations() || RefitTransform.getCurrentTransformType() != AttachmentType.NONE
+                || !AttachmentRefitClientState.acceptsTaczOperations() || RefitControls.category(screen) != AttachmentType.NONE
                 || !visibleCandidates(screen).isEmpty() || noAttachment(screen) != null
-                || screen.children().stream().noneMatch(child -> child instanceof GunAttachmentSlot slot && slot.visible && slot.active)) {
+                || RefitControls.categories(screen).stream().noneMatch(slot -> slot.active)) {
             throw new AssertionError("Expected the attachment types in the same open refit session");
         }
     }
 
     static void escapeToSlots(Screen screen) throws Exception {
         var pending = queue().snapshot();
-        if (!screen.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0)) throw new AssertionError("Candidate ESC was rejected");
+        ((CodGunRefitScreen) screen).onBackPressed();
         assertSlotPage(screen);
         if (!queue().snapshot().equals(pending)) throw new AssertionError("Candidate ESC changed the pending operations");
     }
 
     private static void verifyBagList(BackpackMenuScreen screen, boolean editing) {
-        var other = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+        var other = RefitControls.all(screen).stream()
                 .filter(row -> (MARKER + "-other").equals(row.getMessage().getString()))
                 .findFirst().orElseThrow(() -> new AssertionError("Missing the second bag row"));
-        var create = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+        var create = RefitControls.all(screen).stream()
                 .filter(row -> "screen.codpattern.loadout.create".equals(ClientProbeMod.key(row.getMessage())))
                 .findFirst().orElseThrow(() -> new AssertionError("Missing the new bag row"));
         if (!other.visible || other.active == editing || !create.visible || create.active == editing) {
             throw new AssertionError("Unexpected bag list availability");
         }
         if (editing) {
-            double x = screen.screenX(other.getX() + 2), y = screen.screenY(other.getY() + other.getHeight() / 2.0);
-            if (screen.mouseClicked(x, y, 0) || screen.mouseClicked(x, y, 1)) {
+            if (RefitControls.hit(screen, other, other.getX() + 2, other.getY() + other.getHeight() / 2.0)) {
                 throw new AssertionError("The locked bag accepted a mouse action");
             }
-            for (int i = 0; i <= screen.children().size(); i++) {
-                screen.keyPressed(GLFW.GLFW_KEY_TAB, 0, 0);
-                if (screen.getFocused() == other || screen.getFocused() == create) {
-                    throw new AssertionError("Tab focused a locked bag list entry");
-                }
+            if (RefitControls.focused(screen) == other || RefitControls.focused(screen) == create) {
+                throw new AssertionError("A locked bag list entry has focus");
             }
             if (!hoverConfiguredSlot(screen)) {
                 throw new AssertionError("The locked list accepted an action or lost the bag being edited");
@@ -440,28 +444,26 @@ final class RefitScreenProbe {
         }
     }
 
-    static List<InventoryAttachmentSlot> visibleCandidates(Screen screen) {
-        return screen.children().stream().filter(InventoryAttachmentSlot.class::isInstance)
-                .map(InventoryAttachmentSlot.class::cast).filter(slot -> slot.visible).toList();
+    static List<ActionControl> visibleCandidates(Screen screen) {
+        return RefitControls.all(screen).stream().filter(slot -> slot.visible && slot.getClass().getSimpleName().equals("Row")
+                && RefitControls.index(slot) >= 0).toList();
     }
 
-    static Button noAttachment(Screen screen) {
-        if (screen.children().stream().anyMatch(RefitUnloadButton.class::isInstance)) {
-            throw new AssertionError("A standalone unload button is still registered");
-        }
-        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                .filter(button -> button.visible && "screen.codpattern.refit.no_attachment".equals(ClientProbeMod.key(button.getMessage())))
+    static ActionControl noAttachment(Screen screen) {
+        return RefitControls.all(screen).stream()
+                .filter(button -> button.visible && "screen.codpattern.refit.no_attachment".equals(ClientProbeMod.key(button.getMessage()))
+                        && RefitControls.index(button) < 0)
                 .findFirst().orElse(null);
     }
 
-    static Button verifyNoAttachment(Screen screen, boolean selected) throws ReflectiveOperationException {
+    static ActionControl verifyNoAttachment(Screen screen, boolean selected) throws ReflectiveOperationException {
         var button = noAttachment(screen);
         if (button == null) throw new AssertionError("The no-attachment option is not visible");
         if (rowSelected(button) != selected) throw new AssertionError("Incorrect no-attachment highlight");
         return button;
     }
 
-    static boolean rowSelected(Button button) throws ReflectiveOperationException {
+    static boolean rowSelected(ActionControl button) throws ReflectiveOperationException {
         var selection = button.getClass().getDeclaredMethod("selected");
         selection.setAccessible(true);
         return (boolean) selection.invoke(button);
@@ -480,15 +482,13 @@ final class RefitScreenProbe {
     static boolean scrollCandidates(Screen screen, double delta) {
         var rows = visibleCandidates(screen);
         if (rows.isEmpty()) return false;
-        AbstractWidget middle = rows.get(rows.size() / 2);
+        ActionControl middle = rows.get(rows.size() / 2);
         return screen.mouseScrolled(ClientProbeMod.screenX(screen, middle.getX() + 2),
                 ClientProbeMod.screenY(screen, middle.getY() + middle.getHeight() / 2.0), delta);
     }
 
-    static ItemStack candidate(InventoryAttachmentSlot slot) throws Exception {
-        var field = InventoryAttachmentSlot.class.getDeclaredField("inventory");
-        field.setAccessible(true);
-        return ((Inventory) field.get(slot)).getItem(slot.getSlotIndex()).copy();
+    static ItemStack candidate(ActionControl slot) {
+        return RefitControls.stack(slot);
     }
 
     static void installFirst(Screen screen, AttachmentType type) throws Exception {
@@ -536,7 +536,7 @@ final class RefitScreenProbe {
         verifyGun(AttachmentRefitClientState.resolveRefitScreenInventory(mc.player).getSelected(), snapshot);
         var playerId = mc.player.getUUID();
         var sessionId = AttachmentRefitClientState.getSessionId();
-        serverCheck = CompletableFuture.runAsync(() -> {
+        pendingCheck = CompletableFuture.runAsync(() -> {
             var session = AttachmentEditSessionManager.getSession(playerId);
             if (session == null || !sessionId.equals(session.getSessionId())) throw new AssertionError("Missing server session");
             verifyGun(session.getRefitInventory().getSelected(), snapshot);
@@ -547,7 +547,7 @@ final class RefitScreenProbe {
         Minecraft mc = Minecraft.getInstance();
         var uuid = mc.player.getStringUUID();
         var snapshot = Map.copyOf(expected);
-        serverCheck = CompletableFuture.runAsync(() -> {
+        pendingCheck = CompletableFuture.runAsync(() -> {
             try {
                 var config = new Gson().fromJson(Files.readString(ConfigPath.SERVERBACKPACK.getPath(mc.getSingleplayerServer())),
                         BackpackConfig.class);

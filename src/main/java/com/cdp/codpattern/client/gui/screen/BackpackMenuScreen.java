@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.screen;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.backpack.service.BackpackNamespaceFilter;
 import com.cdp.codpattern.client.gui.BackNavigation;
@@ -27,8 +28,6 @@ import com.cdp.codpattern.network.SelectBackpackPacket;
 import net.minecraft.Util;
 import net.minecraft.client.InputType;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -59,17 +58,17 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     private boolean editing;
     private int bagId;
     private BackpackSlot previewSlot = BackpackSlot.PRIMARY;
-    private final Map<Integer, Button> bagButtons = new LinkedHashMap<>();
-    private final EnumMap<BackpackSlot, Button> slotButtons = new EnumMap<>(BackpackSlot.class);
+    private final Map<Integer, ActionControl> bagButtons = new LinkedHashMap<>();
+    private final EnumMap<BackpackSlot, ActionControl> slotButtons = new EnumMap<>(BackpackSlot.class);
     private final EnumMap<BackpackSlot, ItemStack> equipment = new EnumMap<>(BackpackSlot.class);
     private final BackpackContextMenuCoordinator context = new BackpackContextMenuCoordinator();
     private boolean overGunCard;
     private int editOwner;
-    private Button editButton;
-    private Button createButton;
-    private Button refitButton;
+    private ActionControl editButton;
+    private ActionControl createButton;
+    private ActionControl refitButton;
     private int refitSlotWidth;
-    private Button backButton;
+    private ActionControl backButton;
     private double lastX, lastY;
     private boolean keyboardFocus;
     private boolean requestedData;
@@ -143,8 +142,8 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
     private void buildControls() {
         int previousScroll = scrollOffset;
         scrollOffset = 0;
-        setFocused(null);
-        clearWidgets();
+        focusControl(null);
+        clearControls();
         bagButtons.clear();
         slotButtons.clear();
         equipment.clear();
@@ -185,14 +184,14 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         captionY = pageHeight - footerSpace - px(4) - captionHeight();
 
         if (editing && !slotButtons.isEmpty()) {
-            backButton = addWidget(BackNavigation.loadoutButton(backBounds, this::onClose));
+            backButton = addInput(BackNavigation.loadoutButton(backBounds, this::onClose));
             refitSlotWidth = refitWidth();
-            refitButton = addRenderableWidget(insetButton(0, 0, refitSlotWidth, REFIT_HEIGHT,
+            refitButton = addControl(insetButton(0, 0, refitSlotWidth, REFIT_HEIGHT,
                     label("refit"), this::openRefit, this::drawRefit));
         }
         scrollTo(previousScroll);
         if (minecraft.getLastInputType().isKeyboard()) {
-            setFocused(editing ? slotButtons.get(previewSlot) : bagButtons.get(bagId));
+            focusControl(editing ? slotButtons.get(previewSlot) : bagButtons.get(bagId));
         }
         positionActions();
     }
@@ -206,7 +205,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         return Math.max(lineHeight(1f) + 6, textWidth(REFIT_KEY, 1f) + 8);
     }
 
-    private static void placeButton(Button button, ScreenRectangle frame) {
+    private static void placeButton(ActionControl button, ScreenRectangle frame) {
         button.setPosition(frame.left(), frame.top());
         button.setWidth(frame.width());
         button.setHeight(frame.height());
@@ -218,14 +217,14 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         for (int id : data.getBackpacks_MAP().keySet().stream().sorted().toList()) {
             Component name = BackpackNameHelper.displayNameComponent(data.getBackpacks_MAP().get(id), id);
             Component number = Component.literal(String.format(Locale.ROOT, "%02d", id));
-            Button button = BackpackUi.cardButton(margin, y, bagWidth, h, name, () -> selectAndClose(id),
+            ActionControl button = BackpackUi.cardButton(margin, y, bagWidth, h, name, () -> selectAndClose(id),
                     (g, b) -> drawBag(g, b, id, number));
             button.active = !editing;
-            bagButtons.put(id, addRenderableWidget(button));
+            bagButtons.put(id, addControl(button));
             y += h + px(2);
         }
         if (!editing) {
-            editButton = addRenderableWidget(insetButton(margin + bagWidth - editWidth, rowsY, editWidth,
+            editButton = addControl(insetButton(margin + bagWidth - editWidth, rowsY, editWidth,
                     h, label("edit"), () -> edit(editOwner), (g, b) -> {
                         float light = actionFace(g, b, highlighted(b));
                         centered(g, b.getMessage(), b, editWidth, LoadoutFeedback.mix(light, INFO, INK));
@@ -233,7 +232,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         }
         if (data.getBackpackCount() < BackpackConfig.MAX_BACKPACKS) {
             var create = label("create");
-            createButton = addRenderableWidget(BackpackUi.cardButton(margin, y + px(3), bagWidth, px(21),
+            createButton = addControl(BackpackUi.cardButton(margin, y + px(3), bagWidth, px(21),
                     create, this::createBag, this::drawCreate));
             createButton.active = !editing;
             y += px(24);
@@ -249,10 +248,10 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             var row = LoadoutScale.cardBounds(gearX, y, gearWidth, h);
             int w = loadoutCardWidth(row.width(), slot);
             int x = slot == BackpackSlot.ITEM2 ? row.right() - w : row.left();
-            Button b = BackpackUi.button(x, row.top(), w, row.height(), slotLabel(slot), () -> pick(slot),
+            ActionControl b = BackpackUi.button(x, row.top(), w, row.height(), slotLabel(slot), () -> pick(slot),
                     (g, widget) -> drawSlot(g, widget, slot));
             b.active = editing;
-            slotButtons.put(slot, addRenderableWidget(b));
+            slotButtons.put(slot, addControl(b));
             if (slot != BackpackSlot.ITEM1) y += h + LOADOUT_CARD_GAP;
         }
         refreshEquipment();
@@ -340,14 +339,14 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         headingY += dy;
         rowsY = top;
         int y = top;
-        for (Button button : bagButtons.values()) {
+        for (ActionControl button : bagButtons.values()) {
             placeButton(button, LoadoutScale.cardBounds(margin, y, width, rowHeight));
             y += rowHeight + px(2);
         }
         if (createButton != null) {
             placeButton(createButton, LoadoutScale.cardBounds(margin, y + px(3), width, px(21)));
         }
-        for (Button button : slotButtons.values()) {
+        for (ActionControl button : slotButtons.values()) {
             button.setPosition(button.getX() + dx, button.getY() + dy);
         }
     }
@@ -361,7 +360,6 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
                 Math.round(Mth.lerp(eased, (float) slide.from.rowHeight, slide.to.rowHeight)));
         if (t >= 1f) {
             transition = null;
-            setDragging(false);
             if (!keyboardFocus) {
                 lastX = pointerCanvasX();
                 lastY = pointerCanvasY();
@@ -411,14 +409,14 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
                 AttachmentConfigButton.open(bagId, previewSlot.key(), id, this));
     }
 
-    private void centered(GuiGraphics g, Component name, Button b, int slotWidth, int color) {
+    private void centered(GuiGraphics g, Component name, ActionControl b, int slotWidth, int color) {
         int left = b.getX() - (slotWidth - b.getWidth()) / 2;
         int x = left + Math.max(0, (slotWidth - textWidth(name, 1f)) / 2);
         int y = b.getY() + (b.getHeight() - lineHeight(1f)) / 2;
         text(g, name, x, y, left + slotWidth - x, 1f, color);
     }
 
-    private boolean highlighted(Button b) {
+    private boolean highlighted(ActionControl b) {
         return keyboardFocus ? b.isFocused() : b.isHovered();
     }
 
@@ -426,7 +424,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         return (Math.round((color >>> 24) * READ_ONLY_OPACITY) << 24) | (color & 0xFFFFFF);
     }
 
-    private void drawCreate(GuiGraphics g, Button b) {
+    private void drawCreate(GuiGraphics g, ActionControl b) {
         boolean compact = compactBags();
         float light = b.active ? actionFace(g, b, highlighted(b)) : 0f;
         int mark = b.active ? LoadoutFeedback.mix(light, INFO, INK) : readOnly(READ_ONLY_INK);
@@ -440,7 +438,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
                 b.getWidth() - inset - 4, 1f, b.active ? LoadoutFeedback.mix(light, 0xFFD5E3F4, INK) : mark);
     }
 
-    private void drawBag(GuiGraphics g, Button b, int id, Component number) {
+    private void drawBag(GuiGraphics g, ActionControl b, int id, Component number) {
         int x = b.getX(), y = b.getY(), h = b.getHeight();
         boolean deployed = id == data.getSelectedBackpack();
         int ink = INK;
@@ -485,7 +483,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         if (deployed) checkedLabel(g, label("deployed"), left, top + nameHeight + px(1), remaining);
     }
 
-    private void drawSlot(GuiGraphics g, Button b, BackpackSlot slot) {
+    private void drawSlot(GuiGraphics g, ActionControl b, BackpackSlot slot) {
         var frame = b.getRectangle();
         int w = loadoutCardWidth(gearWidth, slot), h = loadoutCardHeight(slot);
         // Keep the old artwork size and center it in the shorter frame. Text fits the new edges.
@@ -559,7 +557,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         LoadoutPlate.slotMark(g, x, y, 4, editing, ink);
     }
 
-    private void drawRefit(GuiGraphics g, Button b) {
+    private void drawRefit(GuiGraphics g, ActionControl b) {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
         float light = actionFace(g, b, highlighted(b), LoadoutPlate.Tone.REFIT);
         int iconInk = LoadoutFeedback.mix(light, AMBER, 0xFFFFE3AE);
@@ -593,7 +591,6 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             drawPage(g, x, y, partialTick);
         }
         if (backButton != null && compactBags()) backButton.render(g, x, y, partialTick);
-        context.render(g, mouseX, mouseY, partialTick);
     }
 
     private void drawPage(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
@@ -629,7 +626,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         return editing && slot.isGunSlot() && TaczGatewayProvider.gateway().isGun(equipment.get(slot));
     }
 
-    private boolean inRefitHoverArea(BackpackSlot slot, Button card, double x, double y) {
+    private boolean inRefitHoverArea(BackpackSlot slot, ActionControl card, double x, double y) {
         if (!canRefit(slot)) return false;
         var action = refitBounds(slot, card);
         // Keep the path from the gun to its action traversable without activating the adjacent margins.
@@ -637,24 +634,24 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
                 && y >= action.top() && y < action.bottom();
     }
 
-    private ScreenRectangle refitBounds(BackpackSlot slot, Button card) {
+    private ScreenRectangle refitBounds(BackpackSlot slot, ActionControl card) {
         int top = card.getY() - (loadoutCardHeight(slot) - card.getHeight()) / 2;
         return LoadoutScale.buttonBounds(card.getX() + card.getWidth() + gap, top, refitSlotWidth, REFIT_HEIGHT);
     }
 
     private void positionActions() {
         if (editButton != null) {
-            Button owner = bagButtons.get(editOwner);
+            ActionControl owner = bagButtons.get(editOwner);
             editButton.visible = owner != null;
             if (owner != null) {
                 editButton.setPosition(owner.getX() + owner.getWidth() - editButton.getWidth(), owner.getY());
             }
         }
         if (refitButton != null) {
-            boolean focused = keyboardFocus && (getFocused() == slotButtons.get(previewSlot) || getFocused() == refitButton);
+            boolean focused = keyboardFocus && (focusedControl() == slotButtons.get(previewSlot) || focusedControl() == refitButton);
             refitButton.visible = !isTransitioning() && (overGunCard || focused) && canRefit(previewSlot);
             if (refitButton.visible) {
-                Button owner = slotButtons.get(previewSlot);
+                ActionControl owner = slotButtons.get(previewSlot);
                 placeButton(refitButton, refitBounds(previewSlot, owner));
             }
         }
@@ -703,8 +700,11 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         lastX = x;
         lastY = y;
         keyboardFocus = false;
-        if (context.handleMenuClick(x, y, button)) return true;
-        if (backButton != null && y >= contentBottom()) return backButton.mouseClicked(x, y, button);
+        if (context.isVisible()) {
+            if (button != 0 || !context.contains(x, y)) context.hide();
+            return false;
+        }
+        if (backButton != null && y >= contentBottom()) return false;
         if (!editing && button == 1) {
             for (var entry : bagButtons.entrySet()) {
                 if (entry.getValue().isMouseOver(x, y)) {
@@ -715,11 +715,25 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
                 }
             }
         }
-        // The edit control is drawn on top of the right-hand edge of the bag button.
-        if (editButton != null && editButton.mouseClicked(x, y, button)) return true;
-        boolean handled = super.canvasMouseClicked(x, y, button);
-        if (getFocused() != null && !children().contains(getFocused())) setFocused(null);
-        return handled;
+        return false;
+    }
+
+    @Override
+    protected boolean acceptsInput(ActionControl control) {
+        return !isTransitioning();
+    }
+
+    @Override
+    protected java.util.List<ActionControl> inputControls() {
+        return context.isVisible() ? context.actions() : controls();
+    }
+
+    @Override
+    protected ScreenRectangle hitBounds(ActionControl control) {
+        var bounds = control.getRectangle();
+        if (backButton == null || control == backButton) return bounds;
+        return new ScreenRectangle(bounds.left(), bounds.top(), bounds.width(),
+                Math.max(0, Math.min(bounds.bottom(), contentBottom()) - bounds.top()));
     }
 
     private void hideActions() {
@@ -747,8 +761,8 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         rowsY += delta;
         stageY += delta;
         captionY += delta;
-        for (var child : children()) {
-            if (child != backButton && child instanceof AbstractWidget widget) widget.setY(widget.getY() + delta);
+        for (var child : controls()) {
+            if (child != backButton) child.setY(child.getY() + delta);
         }
     }
 
@@ -756,7 +770,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         return backButton == null ? canvasHeight : footerTop - px(4);
     }
 
-    private void reveal(AbstractWidget b) {
+    private void reveal(ActionControl b) {
         if (b == null || b == backButton) return;
         if (b.getY() < 0) scrollTo(scrollOffset + b.getY() - px(3));
         else if (b.getY() + b.getHeight() > contentBottom())
@@ -781,7 +795,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             else onClose();
             return true;
         }
-        if (context.isVisible()) return true;
+        if (context.isVisible()) return super.keyPressed(key, scanCode, modifiers);
         boolean enterEditor = key == GLFW.GLFW_KEY_D && !editing && bagButtons.containsKey(bagId);
         boolean leaveEditor = key == GLFW.GLFW_KEY_A && editing;
         if (modifiers == 0 && (enterEditor || leaveEditor)) {
@@ -790,7 +804,7 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             return true;
         }
         if (key == GLFW.GLFW_KEY_R && modifiers == 0 && refitButton != null && canRefit(previewSlot)
-                && (refitButton.visible || (keyboardFocus && getFocused() == slotButtons.get(previewSlot)))) {
+                && (refitButton.visible || (keyboardFocus && focusedControl() == slotButtons.get(previewSlot)))) {
             openRefit();
             return true;
         }
@@ -799,47 +813,49 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
         if (editing && navigateSlots(key)) return true;
         if (!editing && navigate && editButton != null) {
             boolean forwardTab = key == GLFW.GLFW_KEY_TAB && !hasShiftDown();
-            if (getFocused() == editButton) {
-                setFocused(bagButtons.get(editOwner));
+            if (focusedControl() == editButton) {
+                focusControl(bagButtons.get(editOwner));
                 if (key == GLFW.GLFW_KEY_LEFT || (key == GLFW.GLFW_KEY_TAB && !forwardTab)) return true;
                 hideActions();
             } else if (forwardTab || key == GLFW.GLFW_KEY_RIGHT) {
                 for (var entry : bagButtons.entrySet()) {
-                    if (getFocused() == entry.getValue()) {
+                    if (focusedControl() == entry.getValue()) {
                         previewBag(entry.getKey());
-                        setFocused(editButton);
+                        focusControl(editButton);
                         reveal(editButton);
                         return true;
                     }
                 }
             }
         }
-        var previousFocus = getFocused();
-        boolean handled = super.keyPressed(key, scanCode, modifiers);
-        if (navigate && getFocused() instanceof AbstractWidget focused) {
-            reveal(focused);
-            if (focused == editButton || focused == refitButton) return true;
-            hideActions();
-            if (!editing) {
-                bagButtons.forEach((id, b) -> { if (focused == b) previewBag(id); });
-            } else {
-                slotButtons.forEach((slot, b) -> {
-                    if (focused == b) {
-                        previewSlot = slot;
-                        overGunCard = slot.isGunSlot();
-                        positionActions();
-                    }
-                });
-            }
+        return super.keyPressed(key, scanCode, modifiers);
+    }
+
+    @Override
+    public void focusControl(ActionControl focused) {
+        super.focusControl(focused);
+        if (!keyboardFocus || focused == null || context.isVisible()) return;
+        reveal(focused);
+        if (focused == editButton || focused == refitButton) return;
+        hideActions();
+        if (!editing) {
+            bagButtons.forEach((id, b) -> { if (focused == b) previewBag(id); });
+        } else {
+            slotButtons.forEach((slot, b) -> {
+                if (focused == b) {
+                    previewSlot = slot;
+                    overGunCard = slot.isGunSlot();
+                    positionActions();
+                }
+            });
         }
-        return handled || (navigate && getFocused() != previousFocus);
     }
 
     private boolean navigateSlots(int key) {
         // Up/down follows all five slots in loadout order. The equipment pair also accepts left/right.
         for (var entry : slotButtons.entrySet()) {
             BackpackSlot current = entry.getKey();
-            if (getFocused() != entry.getValue() && !(getFocused() == refitButton && current == previewSlot)) continue;
+            if (focusedControl() != entry.getValue() && !(focusedControl() == refitButton && current == previewSlot)) continue;
             BackpackSlot[] slots = BackpackSlot.values();
             BackpackSlot next = switch (key) {
                 case GLFW.GLFW_KEY_UP -> slots[Math.max(0, current.ordinal() - 1)];
@@ -850,8 +866,8 @@ public class BackpackMenuScreen extends BackpackCanvasScreen {
             };
             if (next == null) return false;
             previewSlot = next;
-            Button target = slotButtons.get(next);
-            setFocused(target);
+            ActionControl target = slotButtons.get(next);
+            focusControl(target);
             reveal(target);
             overGunCard = next.isGunSlot();
             positionActions();

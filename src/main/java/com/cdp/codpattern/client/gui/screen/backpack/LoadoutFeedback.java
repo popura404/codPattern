@@ -1,18 +1,18 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 
 import java.util.WeakHashMap;
 
-/** Paint-only feedback shared with TaCZ widgets, whose instances are owned by the native screen. */
+/** Shared animation state for the loadout, weapon picker and attachment controls. */
 public final class LoadoutFeedback {
-    private static final WeakHashMap<AbstractWidget, LoadoutFeedback> STATES = new WeakHashMap<>();
+    private static final WeakHashMap<ActionControl, LoadoutFeedback> STATES = new WeakHashMap<>();
     private static final int HOVER_IN_MS = 145;
     private static final int HOVER_OUT_MS = 100;
     private static final int SWEEP_MS = 225;
@@ -26,7 +26,7 @@ public final class LoadoutFeedback {
 
     private LoadoutFeedback() {}
 
-    public static LoadoutFeedback update(AbstractWidget widget, boolean highlighted, boolean hot) {
+    public static LoadoutFeedback update(ActionControl widget, boolean highlighted, boolean hot) {
         LoadoutFeedback state = STATES.computeIfAbsent(widget, key -> new LoadoutFeedback());
         long now = Util.getMillis();
         boolean first = state.updatedAt == 0;
@@ -63,11 +63,11 @@ public final class LoadoutFeedback {
         return t * (1.55f - .55f * t);
     }
 
-    static void pressed(AbstractWidget widget) {
+    static void pressed(ActionControl widget) {
         STATES.computeIfAbsent(widget, key -> new LoadoutFeedback()).pressedUntil = Util.getMillis() + PRESS_MS;
     }
 
-    static void drawPress(GuiGraphics g, AbstractWidget widget) {
+    static void drawPress(GuiGraphics g, ActionControl widget) {
         LoadoutFeedback state = STATES.get(widget);
         if (state == null || state.pressedUntil == 0 || !widget.active) return;
         long remaining = state.pressedUntil - Util.getMillis();
@@ -79,17 +79,17 @@ public final class LoadoutFeedback {
                 remaining / (float) PRESS_MS);
     }
 
-    public static boolean hot(AbstractWidget widget) {
+    public static boolean hot(ActionControl widget) {
         return hot(widget, widget.isHovered());
     }
 
     /** Slots painted in a native coordinate system supply their own hit test. */
-    public static boolean hot(AbstractWidget widget, boolean pointerOver) {
+    public static boolean hot(ActionControl widget, boolean pointerOver) {
         return widget.active && (Minecraft.getInstance().getLastInputType().isKeyboard()
                 ? widget.isFocused() : pointerOver);
     }
 
-    public static boolean keyboardFocus(AbstractWidget widget) {
+    public static boolean keyboardFocus(ActionControl widget) {
         return widget.active && widget.isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
     }
 

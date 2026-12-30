@@ -1,5 +1,6 @@
 package refit.clienttest;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.client.refit.AttachmentRefitClientState;
 import com.cdp.codpattern.compat.tacz.client.CodGunRefitScreen;
 import com.cdp.codpattern.config.path.ConfigPath;
@@ -9,7 +10,6 @@ import com.cdp.codpattern.core.refit.AttachmentEditSessionManager;
 import com.mojang.logging.LogUtils;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.attachment.AttachmentType;
-import com.tacz.guns.client.gui.components.refit.InventoryAttachmentSlot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -60,7 +60,7 @@ final class HotFilterProbe {
                 originalCatalog = AttachmentRefitClientState.getAttachmentCandidates();
                 beforeInstall = Map.copyOf(RefitScreenProbe.expected);
                 var candidates = RefitScreenProbe.visibleCandidates(screen);
-                InventoryAttachmentSlot selected = null;
+                ActionControl selected = null;
                 for (var button : candidates) {
                     ItemStack item = RefitScreenProbe.candidate(button);
                     String id = RefitScreenProbe.attachmentId(item);
@@ -72,7 +72,7 @@ final class HotFilterProbe {
                     }
                 }
                 if (selected == null) throw new AssertionError("No uninstalled scope candidate for the blacklist probe");
-                candidateSlot = selected.getSlotIndex();
+                candidateSlot = RefitControls.index(selected);
                 candidateIndex = candidateSlot - FIRST_CANDIDATE_SLOT;
                 if (candidateIndex < 0 || candidateIndex >= originalCatalog.size()
                         || !sameStack(originalCatalog.get(candidateIndex), originalCandidate)) {
@@ -118,9 +118,9 @@ final class HotFilterProbe {
                 if (catalog.size() != originalCatalog.size()) throw new AssertionError("Unban changed catalog length");
                 if (catalog.get(candidateIndex).isEmpty()) return;
                 assertCatalog(catalog, false);
-                InventoryAttachmentSlot restored = null;
+                ActionControl restored = null;
                 for (var button : RefitScreenProbe.visibleCandidates(screen)) {
-                    if (button.getSlotIndex() == candidateSlot) {
+                    if (RefitControls.index(button) == candidateSlot) {
                         if (!sameStack(RefitScreenProbe.candidate(button), originalCandidate)) {
                             throw new AssertionError("Restored button points at a different candidate");
                         }
@@ -165,7 +165,7 @@ final class HotFilterProbe {
         if (!catalog.get(candidateIndex).isEmpty()) return false;
         assertCatalog(catalog, true);
         for (var button : RefitScreenProbe.visibleCandidates(screen)) {
-            if (button.getSlotIndex() == candidateSlot
+            if (RefitControls.index(button) == candidateSlot
                     || candidateId.equals(RefitScreenProbe.attachmentId(RefitScreenProbe.candidate(button)))) {
                 return false;
             }

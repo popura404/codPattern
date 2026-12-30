@@ -1,15 +1,15 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
+import com.cdp.codpattern.client.gui.modern.ActionScreen;
 import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
 /** A full-window canvas with the same equipment and type scale as the 1080p / GUI-2 design. */
-public abstract class BackpackCanvasScreen extends Screen {
+public abstract class BackpackCanvasScreen extends ActionScreen {
     private static final int REFERENCE_WIDTH = 960;
     private static final int REFERENCE_HEIGHT = 540;
     protected int canvasWidth;
@@ -61,8 +61,16 @@ public abstract class BackpackCanvasScreen extends Screen {
         canvasHeight = view.height;
     }
 
-    public Screen getPreviousScreen() {
-        return null;
+    @Override
+    protected double physicalX(double x) {
+        var view = Viewport.current();
+        return LoadoutScale.toWindow(x * view.zoom, view.pixelWidth);
+    }
+
+    @Override
+    protected double physicalY(double y) {
+        var view = Viewport.current();
+        return LoadoutScale.toWindow(y * view.zoom, view.pixelHeight);
     }
 
     private boolean inside(double x, double y) {
@@ -110,6 +118,7 @@ public abstract class BackpackCanvasScreen extends Screen {
         } finally {
             pose.popPose();
         }
+        presentControls(g, mouseX, mouseY, partialTick);
     }
 
     protected abstract void renderCanvas(GuiGraphics g, int x, int y, float partialTick);
@@ -119,7 +128,7 @@ public abstract class BackpackCanvasScreen extends Screen {
     }
 
     protected final void renderCanvasWidgets(GuiGraphics g, int x, int y, float partialTick) {
-        super.render(g, x, y, partialTick);
+        paintControls(g, x, y, partialTick);
     }
 
     protected final void renderCanvasClipped(GuiGraphics g, int left, int top, int right, int bottom,
@@ -129,6 +138,7 @@ public abstract class BackpackCanvasScreen extends Screen {
 
     @Override
     public final void mouseMoved(double x, double y) {
+        super.mouseMoved(x, y);
         if (isTransitioning()) return;
         Viewport view = Viewport.current();
         double canvasX = view.canvasX(x), canvasY = view.canvasY(y);
@@ -137,7 +147,6 @@ public abstract class BackpackCanvasScreen extends Screen {
     }
 
     protected void canvasMouseMoved(double x, double y) {
-        super.mouseMoved(x, y);
     }
 
     @Override
@@ -153,22 +162,6 @@ public abstract class BackpackCanvasScreen extends Screen {
     }
 
     @Override
-    public final boolean mouseReleased(double x, double y, int button) {
-        if (isTransitioning()) {
-            setDragging(false);
-            return true;
-        }
-        Viewport view = Viewport.current();
-        double canvasX = view.canvasX(x), canvasY = view.canvasY(y);
-        return inside(canvasX, canvasY) ? canvasMouseReleased(canvasX, canvasY, button)
-                : canvasMouseReleased(-1, -1, button);
-    }
-
-    protected boolean canvasMouseReleased(double x, double y, int button) {
-        return super.mouseReleased(x, y, button);
-    }
-
-    @Override
     public final boolean mouseScrolled(double x, double y, double delta) {
         if (isTransitioning()) return true;
         Viewport view = Viewport.current();
@@ -178,18 +171,5 @@ public abstract class BackpackCanvasScreen extends Screen {
 
     protected boolean canvasMouseScrolled(double x, double y, double delta) {
         return super.mouseScrolled(x, y, delta);
-    }
-
-    @Override
-    public final boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        if (isTransitioning()) return true;
-        Viewport view = Viewport.current();
-        return canvasMouseDragged(view.canvasX(x), view.canvasY(y), button,
-                dx * view.mouseUnitX / (view.zoom * LoadoutScale.FACTOR),
-                dy * view.mouseUnitY / (view.zoom * LoadoutScale.FACTOR));
-    }
-
-    protected boolean canvasMouseDragged(double x, double y, int button, double dx, double dy) {
-        return super.mouseDragged(x, y, button, dx, dy);
     }
 }

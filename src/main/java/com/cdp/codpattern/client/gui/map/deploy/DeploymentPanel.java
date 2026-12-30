@@ -4,19 +4,17 @@ import com.cdp.codpattern.app.match.deployment.DeploymentSchema.Action;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentProblem;
 import com.cdp.codpattern.client.gui.map.shared.MapCatalogController;
-import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
 import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.input.MapToolKeyMappings;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.Locale;
 import java.util.List;
@@ -35,7 +33,7 @@ final class DeploymentPanel {
     private final DeploymentHud hud;
     private final Font font;
     private final Runnable close;
-    private final EditBox search;
+    private final EditModel search;
     private final AreaForm form;
     private final DeploymentReview review;
     private final PointOptions pointOptions;
@@ -66,11 +64,11 @@ final class DeploymentPanel {
         this.catalog = workspace.catalog();
         this.font = font;
         this.close = close;
-        form = new AreaForm(font, workspace);
-        hud = new DeploymentHud(font);
+        form = new AreaForm(workspace);
+        hud = new DeploymentHud();
         review = new DeploymentReview(workspace, viewport, hud);
-        pointOptions = new PointOptions(font, workspace, viewport, review, hud);
-        elementOptions = new ElementOptions(font, workspace, viewport, review, hud);
+        pointOptions = new PointOptions(workspace, viewport, review, hud);
+        elementOptions = new ElementOptions(workspace, viewport, review, hud);
         review.onProblem((id, field) -> {
             var current = workspace.elements();
             if (current == null) return;
@@ -82,9 +80,7 @@ final class DeploymentPanel {
             if (current.selected().anchors().containsKey(field)) viewport.anchor(field);
             viewport.focus();
         });
-        search = new CanvasEditBox(font, 10, 66, MENU_WIDTH - 20, 20, Component.literal(admin("search")));
-        search.setMaxLength(100);
-        search.setResponder(value -> {
+        search = new EditModel(FieldId.SEARCH, 100, value -> {
             catalog.search(value);
             offset = 0;
             dirty = true;
@@ -114,34 +110,37 @@ final class DeploymentPanel {
         hidden = !hidden;
         layout();
     }
-    void changed() { dirty = true; coordinates = null; }
+    void changed() { dirty = true; coordinates = null; hud.invalidate(); }
     void tick() {
-        if (search.isFocused()) search.tick();
-        form.tick();
-        pointOptions.tick();
-        elementOptions.tick();
         dirty |= review.tick();
         if (!hidden && navigation) navigator.tick(Minecraft.getInstance().level, viewport.position());
     }
     void close() { elementOptions.hide(); review.dismiss(); navigator.close(); }
-    boolean typing() { return search.isFocused() || form.typing() || pointOptions.typing() || elementOptions.typing(); }
+    boolean typing() { return search.focused() || form.typing() || pointOptions.typing() || elementOptions.typing(); }
     boolean capturing() { return review.active() || menu != null || resize != 0 || typing(); }
-    void key(int key, int scanCode, int modifiers) {
-        if (elementOptions.typing()) {
-            elementOptions.key(key, scanCode, modifiers);
-            dirty = true;
-        } else if (form.typing()) form.key(key, scanCode, modifiers);
-        else if (pointOptions.typing()) {
-            pointOptions.key(key, scanCode, modifiers);
-            dirty = true;
-        } else search.keyPressed(key, scanCode, modifiers);
+    boolean commitKey(int key) {
+        boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
+        if (elementOptions.typing() && (enter || key == GLFW.GLFW_KEY_TAB)) elementOptions.commit();
+        else if (pointOptions.typing() && enter) pointOptions.commit();
+        else return key == GLFW.GLFW_KEY_TAB;
+        dirty = true;
+        return true;
     }
-    boolean character(char character, int modifiers) {
-        return elementOptions.character(character, modifiers) || pointOptions.character(character, modifiers)
-                || form.character(character, modifiers) || search.isFocused() && search.charTyped(character, modifiers);
+    void accept(Input input) {
+        if (hidden || workspace.writing()) return;
+        if (dirty || form.changed() || displayed != workspace.snapshot() || selected != workspace.selected()
+                || changedElements()) build();
+        if (input instanceof Click click && typing()) {
+            if (!hud.current(click)) return;
+            dirty = true;
+            if (!elementOptions.commit() || !pointOptions.commit()) return;
+            form.blur();
+            search.focus(false);
+        }
+        if (hud.accept(input)) dirty = true;
     }
     private void dismiss() {
-        search.setFocused(false);
+        search.focus(false);
         form.blur();
         pointOptions.blur();
         elementOptions.blur();
@@ -157,7 +156,7 @@ final class DeploymentPanel {
         else if (elementOptions.typing()) elementOptions.blur();
         else if (pointOptions.typing()) pointOptions.blur();
         else if (form.typing()) form.blur();
-        else if (search.isFocused()) search.setFocused(false);
+        else if (search.focused()) search.focus(false);
         else if (modes) modes = false;
         else if (menu != null) dismiss();
         else if (resize != 0) cancel();
@@ -193,11 +192,7 @@ final class DeploymentPanel {
         boolean modal = review.active();
         if (dirty || form.changed() || displayed != workspace.snapshot() || selected != workspace.selected() || changedElements()) build();
         if (modal && !review.active()) return true;
-        if (review.active()) {
-            if (button == 0) hud.click(x, y);
-            dirty = true;
-            return true;
-        }
+        if (review.active()) return true;
         if (elementOptions.typing()) {
             dirty = true;
             if (elementOptions.click(x, y, button)) return true;
@@ -206,15 +201,13 @@ final class DeploymentPanel {
         if (pointOptions.typing()) dirty = true;
         if (menu == null && tools && pointOptions.click(x, y, button)) return true;
         if (menu == null && tools && form.click(x, y, button)) return true;
-        if (menu == Menu.MAPS && !modes && search.isMouseOver(x, y)) {
-            search.setFocused(true);
-            search.mouseClicked(x, y, button);
+        if (menu == Menu.MAPS && !modes && search.contains(x, y)) {
+            search.focus(true);
             return true;
         }
-        search.setFocused(false);
+        search.focus(false);
         if (menu != null) {
-            if (button != 0 || !hud.click(x, y)) dismiss();
-            dirty = true;
+            if (button != 0 || !hud.covers(x, y)) dismiss();
             return true;
         }
         if (button != 0) return editing || covers(x, y);
@@ -223,9 +216,7 @@ final class DeploymentPanel {
             navigator.locate(viewport, x, y);
             return true;
         }
-        boolean used = hud.click(x, y);
-        dirty |= used;
-        return used || editing || covers(x, y);
+        return editing || covers(x, y) || hud.covers(x, y);
     }
 
     boolean covers(double x, double y) {
@@ -256,18 +247,18 @@ final class DeploymentPanel {
         return true;
     }
 
-    void render(GuiGraphics graphics, int mx, int my, float partial) {
-        if (hidden) return;
+    void render(GuiGraphics graphics, DeploymentFragment fragment, float zoom) {
+        if (hidden) {
+            hud.publish(fragment, zoom, width, height, true, "", false);
+            return;
+        }
         if (dirty || form.changed() || changedElements() || displayed != workspace.snapshot() || displayedKind != workspace.kind()
                 || !workspace.team().equals(displayedTeam) || activeMode != viewport.mode() || !viewport.tool().equals(activeTool) || selected != workspace.selected())
             build();
-        hud.render(graphics, mx, my, width, height);
-        if (review.active()) return;
-        if (tools && menu == null) pointOptions.render(graphics, mx, my, partial);
-        if (tools && menu == null) elementOptions.render(graphics, mx, my, partial);
-        if (menu == Menu.MAPS && !modes) search.render(graphics, mx, my, partial);
-        if (tools && menu == null && (workspace.creation() != null || workspace.resizing()))
-            form.render(graphics, mx, my, partial);
+        if (review.active()) {
+            hud.publish(fragment, zoom, width, height, false, "", !workspace.writing());
+            return;
+        }
         if (navigation) navigator.render(graphics, font, viewport, workspace.snapshot());
         var location = viewport.position();
         var hover = viewport.hovered();
@@ -283,7 +274,7 @@ final class DeploymentPanel {
             coordinates = "X " + px + "   Y " + py + "   Z " + pz + "    ·    " + t("speed", rate / 10.0);
         }
         var ui = UiCanvas.of(graphics);
-        ui.drawString(font, coordinates, width - 10 - font.width(coordinates), height - 15, WHITE, false);
+        hud.publish(fragment, zoom, width, height, false, coordinates, !workspace.writing());
         if (menu == null) {
             String hint = viewport.hint();
             if (hint != null && !hint.isEmpty()) {
@@ -336,7 +327,7 @@ final class DeploymentPanel {
         displayedKind = workspace.kind();
         selected = workspace.selected();
         form.sync();
-        if (!catalog.search().equals(search.getValue())) search.setValue(catalog.search());
+        search.sync(catalog.search());
         hud.clear();
         hud.panel(0, 0, width, TOP, BAR);
         hud.panel(9, 10, 4, 12, GOLD);
@@ -598,7 +589,7 @@ final class DeploymentPanel {
                     () -> menu = Menu.CREATE);
         }
         if (modes) hud.text(10, 70, MENU_WIDTH - 20, admin("choose_mode"), GOLD);
-        else search.setHint(Component.literal(admin("search")));
+        else hud.editor(search, 10, 66, MENU_WIDTH - 20, 20, admin("search"), WHITE, true);
         int count = modes ? catalog.modes().size() + 1 : catalog.visible().size();
         int visible = workspace.creation() == null ? VISIBLE_MAPS - 1 : VISIBLE_MAPS;
         offset = Mth.clamp(offset, 0, Math.max(0, count - visible));

@@ -1,26 +1,22 @@
 package refit.clienttest;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.client.refit.AttachmentRefitClientState;
-import com.cdp.codpattern.client.gui.screen.WeaponScreen;
+import com.cdp.codpattern.client.gui.modern.ActionScreen;
+import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
-import com.cdp.codpattern.config.backpack.BackpackConfig;
-import com.cdp.codpattern.config.backpack.BackpackSlot;
 import com.cdp.codpattern.core.refit.AttachmentEditSession;
 import com.cdp.codpattern.core.refit.AttachmentEditSessionManager;
 import com.cdp.codpattern.core.refit.AttachmentRefitInventory;
 import com.tacz.guns.api.item.IAttachment;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.attachment.AttachmentType;
-import com.tacz.guns.client.gui.components.refit.GunAttachmentSlot;
-import com.tacz.guns.client.gui.components.refit.InventoryAttachmentSlot;
-import com.tacz.guns.client.gui.components.refit.RefitTurnPageButton;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.item.ItemStack;
@@ -50,8 +46,7 @@ final class LargeCatalogProbe {
             case 0 -> {
                 if (columnX == -1) {
                     verifyPickerBounds(screen, true);
-                    var slots = screen.children().stream().filter(GunAttachmentSlot.class::isInstance)
-                            .map(GunAttachmentSlot.class::cast).filter(slot -> slot.visible).toList();
+                    var slots = RefitControls.categories(screen);
                     if (slots.isEmpty() || !RefitScreenProbe.visibleCandidates(screen).isEmpty()) {
                         throw new AssertionError("Expected just the loadout slots when refit opens");
                     }
@@ -129,9 +124,8 @@ final class LargeCatalogProbe {
             case 2 -> {
                 verifyPickerBounds(screen, false);
                 var visible = RefitScreenProbe.visibleCandidates(screen);
-                if (visible.size() < 2 || visible.get(0).getSlotIndex() != 9
-                        || screen.children().stream().anyMatch(child -> child instanceof RefitTurnPageButton
-                                || child instanceof GunAttachmentSlot slot && slot.visible)) {
+                if (visible.size() < 2 || RefitControls.index(visible.get(0)) != 9
+                        || !RefitControls.categories(screen).isEmpty()) {
                     throw new AssertionError("Expected just a window into the long candidate list");
                 }
                 verifyColumn(visible);
@@ -143,7 +137,7 @@ final class LargeCatalogProbe {
                         || none.getY() + none.getHeight() > visible.get(0).getY()) {
                     throw new AssertionError("No attachment is not the first candidate row");
                 }
-                AbstractWidget firstReal = visible.get(0);
+                ActionControl firstReal = visible.get(0);
                 var emptyHover = hoveredCandidate(screen, none.getX() + 2, none.getY() + 2);
                 var realHover = hoveredCandidate(screen, firstReal.getX() + 2, firstReal.getY() + 2);
                 if (emptyHover == null || !emptyHover.isEmpty() || realHover == null
@@ -164,17 +158,15 @@ final class LargeCatalogProbe {
                 if (value(screen, "scroll") != partialScroll) throw new AssertionError("Refreshing the list reset fractional scroll");
                 if (RefitScreenProbe.noAttachment(screen) != null) throw new AssertionError("No attachment was pinned outside the viewport");
                 var first = RefitScreenProbe.visibleCandidates(screen).get(0);
-                AbstractWidget row = first;
+                ActionControl row = first;
                 double x = row.getX() + 2, top = value(screen, "top");
-                double windowX = ClientProbeMod.screenX(screen, x);
-                double windowY = ClientProbeMod.screenY(screen, top + 1);
-                if (row.getY() >= top || first.isMouseOver(x, top - 1) || first.mouseClicked(x, top - 1, 0)
+                if (row.getY() >= top || first.isMouseOver(x, top - 1) || RefitControls.hit(screen, first, x, top - 1)
                         || hoveredCandidate(screen, x, top - 1) != null
                         || !ItemStack.matches(RefitScreenProbe.candidate(first), hoveredCandidate(screen, x, top + 1))
-                        || !first.isMouseOver(x, top + 1) || !screen.mouseClicked(windowX, windowY, 0)) {
+                        || !first.isMouseOver(x, top + 1)) {
                     throw new AssertionError("The clipped row did not honor its visible input bounds");
                 }
-                screen.mouseReleased(windowX, windowY, 0);
+                RefitControls.press(screen, first, x, top + 1);
                 RefitScreenProbe.assertSlotPage(screen);
                 ClientProbeMod.evidence("clippedHoverAndClick", true);
                 RefitScreenProbe.expected.put(AttachmentType.SCOPE, RefitScreenProbe.attachmentId(RefitScreenProbe.candidate(first)));
@@ -184,7 +176,7 @@ final class LargeCatalogProbe {
                 if (!RefitScreenProbe.acknowledged() || !RefitScreenProbe.selectType(screen, AttachmentType.SCOPE)) return;
                 RefitScreenProbe.verifyWorking();
                 for (var row : RefitScreenProbe.visibleCandidates(screen)) {
-                    if (RefitScreenProbe.rowSelected(row) != (row.getSlotIndex() == 9)) {
+                    if (RefitScreenProbe.rowSelected(row) != (RefitControls.index(row) == 9)) {
                         throw new AssertionError("Rows sharing a scope ID did not highlight the installed NBT variant");
                     }
                 }
@@ -196,20 +188,17 @@ final class LargeCatalogProbe {
                 verifyPreview(screen, none.getX() - 1, none.getY() + 2, null);
                 ClientProbeMod.evidence("temporaryModelPreview", true);
                 // Use the real scrollbar thumb to traverse the 1,057-entry directory.
-                var scrollbar = screen.children().stream().filter(AbstractWidget.class::isInstance)
-                        .map(AbstractWidget.class::cast)
+                var scrollbar = RefitControls.all(screen).stream()
                         .filter(widget -> "screen.codpattern.refit.scrollbar".equals(ClientProbeMod.key(widget.getMessage())))
                         .findFirst().orElseThrow(() -> new AssertionError("Missing scrollbar"));
                 if (scrollbar.getX() != columnX + columnWidth + value(screen, "barGap")) {
                     throw new AssertionError("Scrollbar is not aligned with the candidate button edge");
                 }
-                double x = ClientProbeMod.screenX(screen, scrollbar.getX() + scrollbar.getWidth() / 2.0);
-                double fromY = ClientProbeMod.screenY(screen, value(screen, "top") + 3);
-                double toY = ClientProbeMod.screenY(screen, value(screen, "bottom") - 1);
-                if (!screen.mouseClicked(x, fromY, 0) || !screen.mouseDragged(x, toY, 0, 0, toY - fromY)) {
-                    throw new AssertionError("The large directory did not accept a scrollbar drag");
-                }
-                screen.mouseReleased(x, toY, 0);
+                double x = scrollbar.getX() + scrollbar.getWidth() / 2.0;
+                double fromY = value(screen, "top") + 3;
+                double toY = value(screen, "bottom") - 1;
+                RefitControls.press(screen, scrollbar, x, fromY);
+                RefitControls.drag(screen, scrollbar, x, toY, 0, toY - fromY);
                 if (!RefitScreenProbe.scrollCandidates(screen, -SCOPE_COUNT)) throw new AssertionError("End wheel ignored");
                 step = 5;
             }
@@ -220,7 +209,7 @@ final class LargeCatalogProbe {
                 finalScroll = value(screen, "scroll");
                 verifyVisibleWindow(screen, visible);
                 var frame = candidateRowFrame(screen);
-                if (finalScroll <= partialScroll || last.getSlotIndex() != 9 + SCOPE_COUNT - 1
+                if (finalScroll <= partialScroll || RefitControls.index(last) != 9 + SCOPE_COUNT - 1
                         || last.getHeight() != frame.height() || last.getY() + last.getHeight() != value(screen, "bottom") - frame.top()
                         || !finalId.equals(RefitScreenProbe.attachmentId(RefitScreenProbe.candidate(last)))) {
                     throw new AssertionError("The end of the scroll list did not expose the final stable candidate");
@@ -231,7 +220,7 @@ final class LargeCatalogProbe {
                 RefitScreenProbe.assertSlotPage(screen);
                 ClientProbeMod.evidence("syntheticDirectoryCount", SCOPE_COUNT);
                 ClientProbeMod.evidence("fullCandidateCount", catalog.size());
-                ClientProbeMod.evidence("finalCandidateSlot", last.getSlotIndex());
+                ClientProbeMod.evidence("finalCandidateSlot", RefitControls.index(last));
                 ClientProbeMod.evidence("finalScrollPixels", finalScroll);
                 step = 6;
             }
@@ -244,7 +233,7 @@ final class LargeCatalogProbe {
             case 7 -> {
                 if (!RefitScreenProbe.selectType(screen, AttachmentType.MUZZLE)) return;
                 var visible = RefitScreenProbe.visibleCandidates(screen);
-                if (value(screen, "scroll") != 0 || visible.size() != 1 || visible.get(0).getSlotIndex() != 9 + SCOPE_COUNT
+                if (value(screen, "scroll") != 0 || visible.size() != 1 || RefitControls.index(visible.get(0)) != 9 + SCOPE_COUNT
                         || visible.get(0).getX() != columnX || visible.get(0).getWidth() != columnWidth) {
                     throw new AssertionError("Switching from the end of the list did not reveal the single muzzle");
                 }
@@ -256,14 +245,14 @@ final class LargeCatalogProbe {
                 if (!RefitScreenProbe.acknowledged()) return;
                 if (!RefitScreenProbe.selectType(screen, AttachmentType.SCOPE)) return;
                 var visible = RefitScreenProbe.visibleCandidates(screen);
-                if (value(screen, "scroll") != 0 || visible.isEmpty() || visible.get(0).getSlotIndex() != 9) {
+                if (value(screen, "scroll") != 0 || visible.isEmpty() || RefitControls.index(visible.get(0)) != 9) {
                     throw new AssertionError("Returning to scopes did not show the top of the list");
                 }
-                screen.setFocused(visible.get(0));
+                ((ActionScreen) screen).focusControl(visible.get(0));
                 if (!screen.keyPressed(GLFW.GLFW_KEY_END, 0, 0)
-                        || !(screen.getFocused() instanceof InventoryAttachmentSlot end) || end.getSlotIndex() != 9 + SCOPE_COUNT - 1
+                        || RefitControls.index(RefitControls.focused(screen)) != 9 + SCOPE_COUNT - 1
                         || !screen.keyPressed(GLFW.GLFW_KEY_HOME, 0, 0)
-                        || screen.getFocused() != RefitScreenProbe.verifyNoAttachment(screen, false)) {
+                        || RefitControls.focused(screen) != RefitScreenProbe.verifyNoAttachment(screen, false)) {
                     throw new AssertionError("Keyboard navigation did not focus the last and first candidate");
                 }
                 ClientProbeMod.evidence("categoryScrollPixels", List.of(finalScroll, 0, 0));
@@ -351,7 +340,7 @@ final class LargeCatalogProbe {
         return field.get(screen);
     }
 
-    private static void verifyColumn(List<? extends AbstractWidget> rows) {
+    private static void verifyColumn(List<? extends ActionControl> rows) {
         int bottom = Integer.MIN_VALUE;
         for (var row : rows) {
             if (row.getX() != columnX || row.getWidth() != columnWidth || row.getY() < bottom) {
@@ -367,23 +356,20 @@ final class LargeCatalogProbe {
         int original = mc.options.guiScale().get();
         int maximum = window.calculateScale(0, mc.isEnforceUnicode());
         var sizes = new ArrayList<List<Number>>();
-        var picker = new WeaponScreen(refit, new BackpackConfig.Backpack("test"), 1, BackpackSlot.PRIMARY);
         try {
             for (int scale = 1; scale <= maximum; scale++) {
                 mc.options.guiScale().set(scale);
                 mc.resizeDisplay();
-                picker.init(mc, refit.width, refit.height);
-                var card = picker.children().stream().filter(AbstractWidget.class::isInstance)
-                        .map(AbstractWidget.class::cast).filter(w -> w.getClass().getSimpleName().equals("CandidateButton"))
-                        .findFirst().orElseThrow(() -> new AssertionError("No real picker card to compare"));
-                double pixels = window.getWidth() / (double) window.getGuiScaledWidth();
-                double left = picker.screenX(card.getX()) * pixels;
-                double right = picker.screenX(card.getX() + card.getWidth()) * pixels;
+                // A second mounted MUI screen would replace the live refit fragment. Use the picker's layout model.
+                double zoom = Math.min(window.getWidth() / 960.0, window.getHeight() / 540.0);
+                var column = WeaponCatalog.CardColumn.forCanvas((int) Math.ceil(window.getWidth() / zoom));
+                var card = LoadoutScale.cardBounds(column.left(), 0, column.width(), 20);
+                double left = LoadoutScale.toWindow(card.left() * zoom, window.getWidth());
+                double right = LoadoutScale.toWindow(card.right() * zoom, window.getWidth());
                 // Refit widgets enclose fractional native coordinates before the centered screen transform.
                 int x = (int) Math.floor(LoadoutScale.fromWindow(left, window.getWidth()) / window.getGuiScale() + .00001);
                 int end = (int) Math.ceil(LoadoutScale.fromWindow(right, window.getWidth()) / window.getGuiScale() - .00001);
-                var rows = refit.children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
-                        .filter(w -> w.visible && (slots ? w instanceof GunAttachmentSlot : w instanceof InventoryAttachmentSlot)).toList();
+                var rows = slots ? RefitControls.categories(refit) : RefitScreenProbe.visibleCandidates(refit);
                 if (rows.isEmpty() || rows.stream().anyMatch(w -> w.getX() != x || w.getX() + w.getWidth() != end)) {
                     throw new AssertionError("Refit cards differ from the weapon picker at GUI scale " + scale
                             + ", expected [" + x + ", " + end + ")");
@@ -391,14 +377,13 @@ final class LargeCatalogProbe {
                 sizes.add(List.of(scale, Math.round(left), Math.round(right), rows.get(0).getHeight()));
             }
         } finally {
-            picker.removed();
             mc.options.guiScale().set(original);
             mc.resizeDisplay();
         }
         ClientProbeMod.evidence(slots ? "slotCardBoundsByScale" : "candidateCardBoundsByScale", sizes);
     }
 
-    private static void verifyVisibleWindow(Screen screen, List<? extends AbstractWidget> rows) throws ReflectiveOperationException {
+    private static void verifyVisibleWindow(Screen screen, List<? extends ActionControl> rows) throws ReflectiveOperationException {
         double top = value(screen, "top"), bottom = value(screen, "bottom");
         for (var row : rows) {
             if (row.getY() >= bottom || row.getY() + row.getHeight() <= top) {

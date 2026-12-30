@@ -4,6 +4,9 @@ package com.cdp.codpattern.client;
 public final class PlayerHealthBar {
     enum Target { LOCAL, TEAMMATE, ENEMY }
 
+    public static final int TRAIL_COLOR = 0xFFFFFFFF;
+    private static final double FULL_SIZE_DISTANCE = 8;
+    private static final double MIN_SIZE_DISTANCE = 64;
     private static final int TEAMMATE_TICKS = 3;
     private static final int HOLD_TICKS = 3;
     private static final int SHRINK_TICKS = 8;
@@ -31,6 +34,12 @@ public final class PlayerHealthBar {
 
     public static float fraction(float health, float maximum) {
         return Math.max(0f, Math.min(1f, health / Math.max(1f, maximum)));
+    }
+
+    /** Smoothly reduce the bar between 8 and 64 blocks, including at both distance thresholds. */
+    public static float distanceScale(double distance) {
+        double t = Math.max(0, Math.min(1, (distance - FULL_SIZE_DISTANCE) / (MIN_SIZE_DISTANCE - FULL_SIZE_DISTANCE)));
+        return (float) (1 - .25 * t * t * (3 - 2 * t));
     }
 
     void tick(float health, float maximum) {

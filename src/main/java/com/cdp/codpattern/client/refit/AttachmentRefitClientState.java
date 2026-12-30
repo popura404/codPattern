@@ -2,7 +2,6 @@ package com.cdp.codpattern.client.refit;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.client.gui.screen.BackpackMenuScreen;
-import com.cdp.codpattern.client.gui.screen.WeaponMenuScreen;
 import com.cdp.codpattern.compat.tacz.TaczGatewayProvider;
 import com.cdp.codpattern.compat.tacz.client.CodGunRefitScreen;
 import com.cdp.codpattern.config.backpack.BackpackSlot;
@@ -129,7 +128,7 @@ public final class AttachmentRefitClientState {
             return;
         }
         if (parentScreen != null && mc.screen != parentScreen
-                && !(mc.screen instanceof WeaponMenuScreen) && !(mc.screen instanceof BackpackMenuScreen)) {
+                && !(mc.screen instanceof BackpackMenuScreen)) {
             cancelSession();
             return;
         }
@@ -298,9 +297,7 @@ public final class AttachmentRefitClientState {
     private static void refreshScreen() {
         Minecraft mc = Minecraft.getInstance();
         if (activeSession && !operations.isClosing() && mc.screen instanceof CodGunRefitScreen refitScreen) {
-            refitScreen.setFocused(null);
-            refitScreen.setDragging(false);
-            refitScreen.init();
+            refitScreen.rebuild();
         }
     }
 

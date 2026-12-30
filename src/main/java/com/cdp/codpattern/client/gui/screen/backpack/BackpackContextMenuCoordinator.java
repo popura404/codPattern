@@ -1,89 +1,45 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
-import com.cdp.codpattern.client.gui.CodTheme;
-import com.cdp.codpattern.client.gui.refit.BackpackContextMenu;
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.client.gui.screen.BackpackMenuScreen;
 import com.cdp.codpattern.client.gui.screen.RenameBackpackScreen;
+import com.cdp.codpattern.client.gui.screen.match.LobbySounds;
 import com.cdp.codpattern.config.backpack.BackpackNameHelper;
 import com.cdp.codpattern.network.CloneBackpackPacket;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 
+import java.util.List;
 import java.util.function.IntConsumer;
 
 public final class BackpackContextMenuCoordinator {
-    private final BackpackContextMenu contextMenu = new BackpackContextMenu();
+    private static final int WIDTH = 108, ROW = 24;
+    private List<ActionControl> actions = List.of();
 
-    public boolean handleMenuClick(double mouseX, double mouseY, int button) {
-        if (!contextMenu.isVisible()) {
-            return false;
-        }
-        boolean handled = contextMenu.mouseClicked(mouseX, mouseY, button);
-        if (handled) {
-            return true;
-        }
-        contextMenu.hide();
-        return true;
-    }
+    public List<ActionControl> actions() { return actions; }
+    public boolean isVisible() { return !actions.isEmpty(); }
+    public boolean contains(double x, double y) { return actions.stream().anyMatch(a -> a.isMouseOver(x, y)); }
+    public void hide() { actions = List.of(); }
 
-    public boolean isVisible() {
-        return contextMenu.isVisible();
-    }
-
-    public boolean isMouseOver(int mouseX, int mouseY) {
-        return contextMenu.isVisible() && contextMenu.isMouseOver(mouseX, mouseY);
-    }
-
-    public void show(BackpackMenuScreen parent,
-            int backpackId,
-            String bagName,
-            int mouseX,
-            int mouseY,
-            int screenWidth,
-            int screenHeight,
-            Runnable beforeShow,
-            IntConsumer onDeleteClick) {
+    public void show(BackpackMenuScreen parent, int id, String name, int mouseX, int mouseY, int width, int height,
+                     Runnable beforeShow, IntConsumer delete) {
         beforeShow.run();
-        contextMenu.clearItems();
-
-        contextMenu.addItem(Component.translatable("screen.codpattern.backpack.context.rename"), () -> Minecraft.getInstance().setScreen(
-                new RenameBackpackScreen(
-                        parent,
-                        backpackId,
-                        BackpackNameHelper.isGeneratedName(bagName) ? "" : bagName)));
-        contextMenu.addItem(Component.translatable("screen.codpattern.backpack.context.clone"),
-                () -> ModNetworkChannel.sendToServer(new CloneBackpackPacket(backpackId)));
-        contextMenu.addItem(Component.translatable("screen.codpattern.backpack.context.delete"),
-                () -> onDeleteClick.accept(backpackId), CodTheme.TEXT_DANGER, CodTheme.TEXT_DANGER);
-
-        contextMenu.show(mouseX, mouseY, screenWidth, screenHeight);
-        playOpenSound();
+        parent.focusControl(null);
+        int x = Math.min(mouseX, width - WIDTH);
+        int y = Math.min(mouseY, height - ROW * 3);
+        actions = List.of(
+                row(x, y, "rename", BackpackUi.INK, () -> Minecraft.getInstance().setScreen(
+                        new RenameBackpackScreen(parent, id, BackpackNameHelper.isGeneratedName(name) ? "" : name))),
+                row(x, y + ROW, "clone", BackpackUi.INK, () -> ModNetworkChannel.sendToServer(new CloneBackpackPacket(id))),
+                row(x, y + ROW * 2, "delete", 0xFFFFA39A, () -> delete.accept(id)));
+        LobbySounds.select();
     }
 
-    public void hide() {
-        contextMenu.hide();
-    }
-
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (contextMenu.isVisible()) {
-            contextMenu.render(graphics, mouseX, mouseY, partialTick);
-        }
-    }
-
-    private static void playOpenSound() {
-        Minecraft.getInstance().execute(() -> {
-            if (Minecraft.getInstance().player != null) {
-                Minecraft.getInstance().player.playNotifySound(
-                        SoundEvents.BAMBOO_WOOD_BUTTON_CLICK_ON,
-                        SoundSource.PLAYERS,
-                        0.5f,
-                        1.3f
-                );
-            }
-        });
+    private ActionControl row(int x, int y, String key, int color, Runnable action) {
+        return new ActionControl(x, y, WIDTH, ROW, Component.translatable("screen.codpattern.backpack.context." + key),
+                b -> { hide(); action.run(); }) {
+            @Override public int textColor() { return color; }
+        };
     }
 }

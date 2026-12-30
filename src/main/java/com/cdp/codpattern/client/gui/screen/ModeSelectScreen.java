@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.gui.screen;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
+import com.cdp.codpattern.client.gui.modern.ActionScreen;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ClientModePresentationRegistry;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
@@ -17,7 +19,6 @@ import com.cdp.codpattern.client.gui.screen.match.ModeSelectButton;
 import net.minecraft.Util;
 import net.minecraft.client.InputType;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -29,7 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-public class ModeSelectScreen extends Screen {
+public class ModeSelectScreen extends ActionScreen {
     private static final int CROSS_FADE_MS = 220;
     private static final Component HEADER = Component.translatable("screen.codpattern.mode_select.header");
 
@@ -64,7 +65,7 @@ public class ModeSelectScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        clearWidgets();
+        clearControls();
         rows.clear();
         captions.clear();
         pointedRow = null;
@@ -103,7 +104,7 @@ public class ModeSelectScreen extends Screen {
             listBottom = Math.min(listBottom,
                     caption.firstLineOverlapping(menuRight, captionRight, captionBottom) - CONTENT_GAP);
             captions.add(caption);
-            rows.add(addRenderableWidget(new ModeSelectButton(
+            rows.add(addControl(new ModeSelectButton(
                     new ScreenRectangle(menuX, listY, menuWidth, ROW_HEIGHT), mode,
                     ModePreviewPanel.accentColor(mode.gameType()),
                     button -> pressMode((ModeSelectButton) button))));
@@ -113,12 +114,23 @@ public class ModeSelectScreen extends Screen {
         previewIndex = Mth.clamp(previewIndex, 0, Math.max(0, rows.size() - 1));
         previousIndex = -1;
         moveWindowToPreview(previewIndex);
-        backButton = addRenderableWidget(new LobbyBackButton(backBounds, button -> onClose()));
+        if (rows.size() > visibleCount) {
+            int track = menuX + menuWidth;
+            addInput(new ActionControl(LobbyCanvas.toGui(track), LobbyCanvas.toGui(listY),
+                    LobbyCanvas.toGui(SCROLL_HIT_WIDTH), LobbyCanvas.toGui(listHeight()), HEADER, b -> {}) {
+                @Override public boolean focusable() { return false; }
+                @Override public void onClick(double x, double y) {
+                    int slot = (int) ((LobbyCanvas.toReference(y) - listY) * rows.size() / listHeight());
+                    scrollTo(slot - visibleCount / 2, x, y);
+                }
+            });
+        }
+        backButton = addControl(new LobbyBackButton(backBounds, button -> onClose()));
         if (!rows.isEmpty()) {
             startCaption(Util.getMillis());
         }
         if (!rows.isEmpty() && minecraft.getLastInputType().isKeyboard()) {
-            setFocused(rows.get(previewIndex));
+            focusControl(rows.get(previewIndex));
         }
         checkInitialHover = true;
     }
@@ -167,8 +179,8 @@ public class ModeSelectScreen extends Screen {
             row.active = row.visible;
             if (row.visible) {
                 row.setLobbyY(listY + slot * (ROW_HEIGHT + ROW_GAP));
-            } else if (getFocused() == row) {
-                setFocused(null);
+            } else if (focusedControl() == row) {
+                focusControl(null);
             }
         }
     }
@@ -183,7 +195,7 @@ public class ModeSelectScreen extends Screen {
         }
 
         refreshJoinedMode();
-        GuiEventListener engaged = minecraft.getLastInputType().isKeyboard() ? getFocused() : pointedRow;
+        ActionControl engaged = minecraft.getLastInputType().isKeyboard() ? focusedControl() : pointedRow;
         if (pressedRow != null) {
             engaged = pressedRow;
         }
@@ -261,8 +273,8 @@ public class ModeSelectScreen extends Screen {
         for (ModeSelectButton row : rows) {
             if (row.isMouseOver(mouseX, mouseY)) {
                 pointedRow = row;
-                if (getFocused() != row) {
-                    setFocused(row);
+                if (focusedControl() != row) {
+                    focusControl(row);
                 }
                 return;
             }
@@ -273,7 +285,7 @@ public class ModeSelectScreen extends Screen {
         positionRows(offset);
         previewUnderPointer(mouseX, mouseY);
         if (!rows.get(previewIndex).visible) {
-            setFocused(rows.get(Mth.clamp(previewIndex, firstVisible, firstVisible + visibleCount - 1)));
+            focusControl(rows.get(Mth.clamp(previewIndex, firstVisible, firstVisible + visibleCount - 1)));
         }
     }
 
@@ -294,20 +306,8 @@ public class ModeSelectScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (pressedRow != null) {
-            return true;
-        }
-        int trackX = menuX + menuWidth;
-        double x = LobbyCanvas.toReference(mouseX);
-        double y = LobbyCanvas.toReference(mouseY);
-        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && rows.size() > visibleCount
-                && x >= trackX && x < trackX + SCROLL_HIT_WIDTH && y >= listY && y < listY + listHeight()) {
-            int slot = (int) ((y - listY) * rows.size() / listHeight());
-            scrollTo(slot - visibleCount / 2, mouseX, mouseY);
-            return true;
-        }
-        return super.mouseClicked(mouseX, mouseY, button);
+    protected boolean acceptsInput(ActionControl control) {
+        return pressedRow == null;
     }
 
     @Override
@@ -320,23 +320,23 @@ public class ModeSelectScreen extends Screen {
             return true;
         }
         if (!rows.isEmpty() && (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN)) {
-            int index = getFocused() instanceof ModeSelectButton
+            int index = focusedControl() instanceof ModeSelectButton
                     ? previewIndex + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1) : previewIndex;
             index = Mth.clamp(index, 0, rows.size() - 1);
             moveWindowToPreview(index);
-            setFocused(rows.get(index));
+            focusControl(rows.get(index));
             return true;
         }
-        if (!rows.isEmpty() && getFocused() == null
+        if (!rows.isEmpty() && focusedControl() == null
                 && (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER)) {
-            setFocused(rows.get(previewIndex));
+            focusControl(rows.get(previewIndex));
         }
         return super.keyPressed(key, scanCode, modifiers);
     }
 
     @Override
-    public void setFocused(GuiEventListener listener) {
-        super.setFocused(listener);
+    public void focusControl(ActionControl listener) {
+        super.focusControl(listener);
         if (listener instanceof ModeSelectButton row) {
             int index = rows.indexOf(row);
             if (index >= 0 && index != previewIndex) {

@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.screen;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.client.gui.BackNavigation;
 import com.cdp.codpattern.client.gui.modern.UiCanvas;
@@ -20,8 +21,6 @@ import com.cdp.codpattern.network.UpdateWeaponPacket;
 import net.minecraft.Util;
 import net.minecraft.client.InputType;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -77,10 +76,6 @@ public class WeaponScreen extends BackpackCanvasScreen {
         this.slot = slot;
     }
 
-    public WeaponScreen(WeaponMenuScreen parent, BackpackConfig.Backpack backpack, Integer bagId, String slot) {
-        this(parent, backpack, bagId, BackpackSlot.fromMenuKey(slot));
-    }
-
     @Override
     protected void init() {
         super.init();
@@ -103,7 +98,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
         var backBounds = BackNavigation.loadoutBounds(canvasWidth, canvasHeight);
         listBottom = backBounds.top() - px(4);
         chooseCategory(category);
-        addRenderableWidget(BackNavigation.loadoutButton(backBounds, this::onClose));
+        addControl(BackNavigation.loadoutButton(backBounds, this::onClose));
     }
 
     private void loadCatalog() {
@@ -137,12 +132,12 @@ public class WeaponScreen extends BackpackCanvasScreen {
         int index = 0;
         for (String tab : catalog.keySet()) {
             var cell = header.tabBounds(index++);
-            addRenderableWidget(BackpackUi.insetButton(cell.left(), cell.top(), cell.width(), cell.height(), categoryName(tab),
+            addControl(BackpackUi.insetButton(cell.left(), cell.top(), cell.width(), cell.height(), categoryName(tab),
                     () -> chooseCategory(tab), (g, b) -> drawCategoryTab(g, b, cell.width(), category.equals(tab))));
         }
     }
 
-    private void drawCategoryTab(GuiGraphics g, Button b, int cellWidth, boolean selected) {
+    private void drawCategoryTab(GuiGraphics g, ActionControl b, int cellWidth, boolean selected) {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
         boolean hot = LoadoutFeedback.hot(b);
         BackpackUi.choiceFace(g, b, x, y, w, h, b.active, selected, hot);
@@ -166,8 +161,8 @@ public class WeaponScreen extends BackpackCanvasScreen {
             }
         }
         preview = Math.max(0, equippedIndex);
-        if (getFocused() instanceof CandidateButton) setFocused(null);
-        rows.forEach(this::removeWidget);
+        if (focusedControl() instanceof CandidateButton) focusControl(null);
+        rows.forEach(this::removeControl);
         rows.clear();
         scrollPosition = 0;
         showPreviewRow();
@@ -187,7 +182,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
         int bottom = top + rowHeight;
         snapScroll(Mth.clamp(scrollPosition, bottom - (listBottom - listY), top));
         if (!rows.isEmpty() && minecraft.getLastInputType().isKeyboard()) {
-            setFocused(rows.get(preview - rows.get(0).index));
+            focusControl(rows.get(preview - rows.get(0).index));
         }
     }
 
@@ -219,11 +214,11 @@ public class WeaponScreen extends BackpackCanvasScreen {
         int first = Math.min(candidates.size(), (pixels + LOADOUT_CARD_GAP) / step);
         int end = Math.min(candidates.size(), Mth.positiveCeilDiv(pixels + listBottom - listY, step));
         if (rows.size() != end - first || (!rows.isEmpty() && rows.get(0).index != first)) {
-            if (getFocused() instanceof CandidateButton) setFocused(null);
-            rows.forEach(this::removeWidget);
+            if (focusedControl() instanceof CandidateButton) focusControl(null);
+            rows.forEach(this::removeControl);
             rows.clear();
             for (int index = first; index < end; index++) {
-                rows.add(addWidget(new CandidateButton(index, listY + index * step - pixels)));
+                rows.add(addInput(new CandidateButton(index, listY + index * step - pixels)));
             }
         } else {
             for (CandidateButton row : rows) {
@@ -232,13 +227,13 @@ public class WeaponScreen extends BackpackCanvasScreen {
         }
     }
 
-    private final class CandidateButton extends Button {
+    private final class CandidateButton extends ActionControl {
         private final int index;
 
         private CandidateButton(int index, int y) {
             super(cardBounds.left(), y + cardBounds.top(), cardBounds.width(), cardBounds.height(),
                     BackpackEquipmentRenderer.displayName(candidates.get(index)),
-                    button -> equip(candidates.get(index)), DEFAULT_NARRATION);
+                    button -> equip(candidates.get(index)));
             this.index = index;
         }
 
@@ -248,8 +243,10 @@ public class WeaponScreen extends BackpackCanvasScreen {
         }
 
         @Override
-        protected boolean clicked(double x, double y) {
-            return isMouseOver(x, y);
+        public ScreenRectangle hitBounds() {
+            int y = Math.max(getY(), listY);
+            return new ScreenRectangle(getX(), y, getWidth(),
+                    Math.max(0, Math.min(getY() + getHeight(), listBottom) - y));
         }
 
         @Override
@@ -384,7 +381,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
             minecraft.setLastInputType(InputType.MOUSE);
             lastPointerX = x;
             lastPointerY = y;
-            if (getFocused() instanceof CandidateButton) setFocused(null);
+            if (focusedControl() instanceof CandidateButton) focusControl(null);
             previewUnderPointer(x, y);
             return true;
         }
@@ -392,8 +389,8 @@ public class WeaponScreen extends BackpackCanvasScreen {
     }
 
     @Override
-    public void setFocused(GuiEventListener listener) {
-        super.setFocused(listener);
+    public void focusControl(ActionControl listener) {
+        super.focusControl(listener);
         if (listener instanceof CandidateButton row && minecraft.getLastInputType().isKeyboard()) {
             preview = row.index;
         }
@@ -420,7 +417,7 @@ public class WeaponScreen extends BackpackCanvasScreen {
         if (key == GLFW.GLFW_KEY_TAB) {
             snapScroll(scrollPixel());
             boolean handled = super.keyPressed(key, scanCode, modifiers);
-            if (getFocused() instanceof CandidateButton row) {
+            if (focusedControl() instanceof CandidateButton row) {
                 preview = row.index;
                 showPreviewRow();
             }

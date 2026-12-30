@@ -1,18 +1,15 @@
 package com.cdp.codpattern.compat.tacz.client;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutFeedback;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
-import com.tacz.guns.api.item.IAttachment;
+import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.attachment.AttachmentType;
-import com.tacz.guns.client.animation.screen.RefitTransform;
 import com.tacz.guns.client.gui.GunRefitScreen;
-import com.tacz.guns.client.gui.components.refit.GunAttachmentSlot;
-import com.tacz.guns.client.gui.components.refit.InventoryAttachmentSlot;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
@@ -30,25 +27,18 @@ final class RefitSlotPainter {
         return Component.translatable("tooltip.tacz.attachment." + type.name().toLowerCase(Locale.ROOT));
     }
 
-    static void category(GuiGraphics g, GunAttachmentSlot slot, ItemStack gun, int rowHeight, boolean highlight) {
-        AttachmentType type = slot.getType();
-        boolean available = slot.active && slot.isAllow();
-        boolean selected = available && type == RefitTransform.getCurrentTransformType();
-        paint(g, slot, slot.getAttachmentItem(), gun, type, rowHeight, available, selected, highlight);
+    static void category(GuiGraphics g, ActionControl slot, AttachmentType type, ItemStack gun, int rowHeight) {
+        var api = IGun.getIGunOrNull(gun);
+        ItemStack icon = api == null ? ItemStack.EMPTY : api.getAttachment(gun, type);
+        paint(g, slot, icon, gun, type, rowHeight, slot.active, false);
     }
 
-    static void candidate(GuiGraphics g, InventoryAttachmentSlot slot, ItemStack stack, int rowHeight, boolean selected, boolean highlight) {
-        IAttachment attachment = IAttachment.getIAttachmentOrNull(stack);
-        boolean available = slot.active && attachment != null;
-        paint(g, slot, stack, ItemStack.EMPTY, null, rowHeight, available, selected, highlight);
+    static void candidate(GuiGraphics g, ActionControl slot, ItemStack stack, int rowHeight, boolean selected) {
+        paint(g, slot, stack, ItemStack.EMPTY, null, rowHeight, slot.active, selected);
     }
 
-    static void noAttachment(GuiGraphics g, Button row, int rowHeight, boolean selected, boolean highlight) {
-        paint(g, row, ItemStack.EMPTY, ItemStack.EMPTY, null, rowHeight, true, selected, highlight);
-    }
-
-    private static void paint(GuiGraphics g, Button slot, ItemStack icon, ItemStack gun, AttachmentType type,
-                              int rowHeight, boolean available, boolean selected, boolean highlight) {
+    private static void paint(GuiGraphics g, ActionControl slot, ItemStack icon, ItemStack gun, AttachmentType type,
+                              int rowHeight, boolean available, boolean selected) {
         var column = WeaponCatalog.NativeCardColumn.current();
         var frame = column.buttonFrame(0, rowHeight);
         int width = frame.width();
@@ -60,7 +50,7 @@ final class RefitSlotPainter {
             pose.translate(frame.left() * column.scale(), slot.getY(), 0);
             pose.last().pose().scale(column.scale(), 1, 1);
             BackpackUi.choiceFace(g, slot, 0, 0, width, slot.getHeight(), available, selected,
-                    LoadoutFeedback.hot(slot, highlight));
+                    LoadoutFeedback.hot(slot));
             pose.translate(0, (slot.getHeight() - rowHeight) * .5f, 0);
             pose.last().pose().scale(1, rowHeight / (float) height, 1);
             int size = Math.min(Math.max(1, height - 2), Mth.clamp(Math.round(height * .6f), 12, 26));

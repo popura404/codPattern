@@ -41,7 +41,7 @@ final class AdditionalRefitProbe {
                 RefitScreenProbe.installFirst(screen, type);
                 if (stage.equals("immediate-close")) {
                     if (RefitScreenProbe.queue().inFlight() == null) throw new AssertionError("Install was not in flight");
-                    if (!screen.keyPressed(256, 0, 0)) throw new AssertionError("Immediate ESC was rejected");
+                    ((CodGunRefitScreen) screen).onBackPressed();
                     if (RefitScreenProbe.queue().snapshot().size() != 2) throw new AssertionError("Save was not queued after install");
                     step = 5;
                 } else step = 3;

@@ -1,5 +1,7 @@
 package com.cdp.codpattern.client.gui.screen;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
+import com.cdp.codpattern.client.gui.modern.ActionScreen;
 import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ModeCapability;
 import com.cdp.codpattern.app.match.model.ModeDescriptor;
@@ -30,7 +32,6 @@ import com.cdp.codpattern.client.gui.screen.match.ModeRoomUiState;
 import com.cdp.codpattern.fpsmatch.room.PlayerInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
@@ -51,7 +52,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-public class ModeRoomScreen extends Screen {
+public class ModeRoomScreen extends ActionScreen {
     private static final int BASE_ROOM_HEADER_HEIGHT = 38;
     private static final int BACKGROUND_SCRIM = 0x50000000;
     private static final long ENTER_ANIMATION_MS = 180L;
@@ -101,18 +102,18 @@ public class ModeRoomScreen extends Screen {
 
     // 房内操作按钮
     private RoomViewContext teamView;
-    private final List<Button> teamActions = new ArrayList<>();
-    private Button previousTeams;
-    private Button nextTeams;
+    private final List<ActionControl> teamActions = new ArrayList<>();
+    private ActionControl previousTeams;
+    private ActionControl nextTeams;
     private int teamPage;
     private int teamButtonWidth;
     private ModeRoomActionButton readyButton;
-    private Button voteStartButton;
-    private Button voteEndButton;
+    private ActionControl voteStartButton;
+    private ActionControl voteEndButton;
     private ModeRoomActionButton membershipButton;
-    private Button listFocus;
-    private Button cardLeaveButton;
-    private List<Button> matchActions = List.of();
+    private ActionControl listFocus;
+    private ActionControl cardLeaveButton;
+    private List<ActionControl> matchActions = List.of();
     private int actionTopY;
 
     public ModeRoomScreen() {
@@ -163,10 +164,10 @@ public class ModeRoomScreen extends Screen {
         openedAtMs = System.currentTimeMillis();
         subscribeLobby();
         addButtons();
-        LobbyBackButton back = addRenderableWidget(new LobbyBackButton(backBounds, btn -> onClose()));
+        LobbyBackButton back = addControl(new LobbyBackButton(backBounds, btn -> onClose()));
         if (backdropMode != null) back.setAccentColor(ModePreviewPanel.accentColor(backdropMode.gameType()));
         if (listFocus.visible && minecraft.getLastInputType().isKeyboard()) {
-            setFocused(listFocus);
+            focusControl(listFocus);
         }
     }
 
@@ -191,8 +192,8 @@ public class ModeRoomScreen extends Screen {
         updateButtonStates();
     }
 
-    private Button listControl(int x, int y, int width, int height, Component label, Button.OnPress press) {
-        return addRenderableWidget(new Button(x, y, width, height, label, press, narration -> narration.get()) {
+    private ActionControl listControl(int x, int y, int width, int height, Component label, ActionControl.OnPress press) {
+        return addControl(new ActionControl(x, y, width, height, label, press) {
             @Override
             public void playDownSound(@NotNull SoundManager manager) {
                 // Mouse clicks use the clipped row hitboxes. This path is keyboard activation only.
@@ -208,8 +209,13 @@ public class ModeRoomScreen extends Screen {
             }
 
             @Override
-            public boolean mouseClicked(double mouseX, double mouseY, int button) {
-                return false; // Only the visible room rows accept pointer input.
+            public boolean pointerEnabled() {
+                return this == listFocus;
+            }
+
+            @Override
+            public void onClick(double x, double y) {
+                if (this == listFocus) clickRoom(x, y);
             }
 
             @Override
@@ -221,16 +227,16 @@ public class ModeRoomScreen extends Screen {
         });
     }
 
-    private ModeRoomActionButton actionButton(String key, Button.OnPress press, int accent) {
+    private ModeRoomActionButton actionButton(String key, ActionControl.OnPress press, int accent) {
         return actionButton(Component.translatable("screen.codpattern.room." + key), press, accent);
     }
 
-    private ModeRoomActionButton actionButton(Component label, Button.OnPress press, int accent) {
+    private ModeRoomActionButton actionButton(Component label, ActionControl.OnPress press, int accent) {
         int height = scaled(rightPanelHeight < scaled(175) ? 14 : 20);
-        return addRenderableWidget(new ModeRoomActionButton(0, 0, 1, height, label, press, accent));
+        return addControl(new ModeRoomActionButton(0, 0, 1, height, label, press, accent));
     }
 
-    private Button pageButton(String glyph, String key, int direction) {
+    private ActionControl pageButton(String glyph, String key, int direction) {
         ModeRoomActionButton button = actionButton(Component.literal(glyph), btn -> {
             teamPage += direction;
             updateButtonStates();
@@ -241,7 +247,7 @@ public class ModeRoomScreen extends Screen {
 
     private void bindTeamActions(RoomViewContext view) {
         if (Objects.equals(teamView, view)) return;
-        teamActions.forEach(this::removeWidget);
+        teamActions.forEach(this::removeControl);
         teamActions.clear();
         teamView = view;
         teamPage = 0;
@@ -312,8 +318,9 @@ public class ModeRoomScreen extends Screen {
         cardLeaveButton.setMessage(Component.translatable(actionController.isLeavePending()
                 ? "gui.cancel" : "screen.codpattern.room.action.leave"));
         layoutActions(showCurrentRoomControls && teamView != null && teamView.equals(ClientRoomViews.current()));
-        if (getFocused() instanceof Button focused && (!focused.visible || !focused.active)) {
-            if (listFocus.visible && listFocus.active) setFocused(listFocus);
+        var focused = focusedControl();
+        if (focused != null && (!focused.visible || !focused.active)) {
+            if (listFocus.visible && listFocus.active) focusControl(listFocus);
             else focusDetailAction();
         }
         if (voteStartButton.visible) voteStartButton.setTooltip(presentation.replaceTooltip() ? presentation.tooltip() : null);
@@ -337,8 +344,8 @@ public class ModeRoomScreen extends Screen {
         int bottom = rightPanelY + rightPanelHeight;
         boolean showTeams = showTeamControls && !teamActions.isEmpty();
         previousTeams.visible = nextTeams.visible = false;
-        for (Button button : teamActions) button.visible = false;
-        List<Button> lower = matchActions.stream().filter(button -> button.visible).toList();
+        for (ActionControl button : teamActions) button.visible = false;
+        List<ActionControl> lower = matchActions.stream().filter(button -> button.visible).toList();
         if (!showTeams && lower.isEmpty()) {
             actionTopY = bottom;
             return;
@@ -367,8 +374,8 @@ public class ModeRoomScreen extends Screen {
                 nextTeams.setY(y);
                 nextTeams.setWidth(page.gutter() - gap);
             }
-            List<Button> visible = teamActions.subList(page.start(), page.end());
-            for (Button button : visible) button.visible = true;
+            List<ActionControl> visible = teamActions.subList(page.start(), page.end());
+            for (ActionControl button : visible) button.visible = true;
             placeActionRow(visible, x + page.gutter(), y, width - 2 * page.gutter(), gap);
             y += height + gap;
         }
@@ -378,11 +385,11 @@ public class ModeRoomScreen extends Screen {
         }
     }
 
-    private static void placeActionRow(List<Button> buttons, int x, int y, int width, int gap) {
+    private static void placeActionRow(List<ActionControl> buttons, int x, int y, int width, int gap) {
         for (int col = 0; col < buttons.size(); col++) {
             int left = x + col * (width + gap) / buttons.size();
             int right = x + (col + 1) * (width + gap) / buttons.size() - gap;
-            Button button = buttons.get(col);
+            ActionControl button = buttons.get(col);
             button.setX(left);
             button.setY(y);
             button.setWidth(right - left);
@@ -390,13 +397,13 @@ public class ModeRoomScreen extends Screen {
     }
 
     private void focusDetailAction() {
-        for (Button team : teamActions) {
+        for (ActionControl team : teamActions) {
             if (team.visible && team.active) {
-                setFocused(team);
+                focusControl(team);
                 return;
             }
         }
-        setFocused(matchActions.stream().filter(button -> button.visible && button.active).findFirst().orElse(null));
+        focusControl(matchActions.stream().filter(button -> button.visible && button.active).findFirst().orElse(null));
     }
 
     @Override
@@ -510,7 +517,7 @@ public class ModeRoomScreen extends Screen {
                 break;
             }
         }
-        if (getFocused() == cardLeaveButton && !cardLeaveButton.visible) setFocused(listFocus);
+        if (focusedControl() == cardLeaveButton && !cardLeaveButton.visible) focusControl(listFocus);
     }
 
     /**
@@ -542,27 +549,18 @@ public class ModeRoomScreen extends Screen {
         infoScrollOffset = clamp(infoScrollOffset, 0, infoMaxScrollOffset);
     }
 
-    @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && listFocus.visible) {
-            ModeRoomListRenderer.ActionHitbox actionHitbox = roomListRenderResult.actionAt(mouseX, mouseY);
-            if (actionHitbox != null) {
-                handleRoomActionClick(actionHitbox);
-                return true;
-            }
-            String roomName = roomListRenderResult.roomAt(mouseX, mouseY);
-            if (roomName != null) {
-                LobbySounds.select();
-                selectRoom(roomName);
-                if (compact) {
-                    openSelectedRoom();
-                } else {
-                    setFocused(listFocus);
-                }
-                return true;
-            }
+    private void clickRoom(double mouseX, double mouseY) {
+        var action = roomListRenderResult.actionAt(mouseX, mouseY);
+        if (action != null) {
+            handleRoomActionClick(action);
+            return;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        String room = roomListRenderResult.roomAt(mouseX, mouseY);
+        if (room == null || !roomState.rooms().containsKey(room)) return;
+        LobbySounds.select();
+        selectRoom(room);
+        if (compact) openSelectedRoom();
+        else focusControl(listFocus);
     }
 
     private void handleRoomActionClick(ModeRoomListRenderer.ActionHitbox actionHitbox) {
@@ -626,13 +624,13 @@ public class ModeRoomScreen extends Screen {
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == GLFW.GLFW_KEY_ESCAPE) LobbySounds.back();
-        if (listFocus.visible && (getFocused() == listFocus || getFocused() == null)
+        if (listFocus.visible && (focusedControl() == listFocus || focusedControl() == null)
                 && (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN)) {
             List<String> names = roomListRenderResult.roomNames();
             if (!names.isEmpty()) {
                 int index = names.indexOf(roomState.selectedRoom());
                 String roomKey = names.get(clamp(index + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1), 0, names.size() - 1));
-                setFocused(listFocus);
+                focusControl(listFocus);
                 selectRoom(roomKey);
                 roomListScrollOffset = roomListRenderer.scrollToRoom(roomKey, roomListScrollOffset, roomListHeight);
                 return true;
@@ -776,7 +774,7 @@ public class ModeRoomScreen extends Screen {
         if (compact && detailsOpen) {
             detailsOpen = false;
             updateButtonStates();
-            setFocused(listFocus);
+            focusControl(listFocus);
             return;
         }
         if (this.minecraft != null && previousScreen != null) {

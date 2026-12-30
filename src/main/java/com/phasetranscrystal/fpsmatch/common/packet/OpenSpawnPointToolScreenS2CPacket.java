@@ -8,12 +8,11 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 
+/** Unregistered legacy data codec. Map tools open through a deployment grant. */
 public class OpenSpawnPointToolScreenS2CPacket {
     private final List<String> availableTypes;
     private final String selectedType;
@@ -236,11 +235,6 @@ public class OpenSpawnPointToolScreenS2CPacket {
                 areaPos1,
                 areaPos2
         );
-    }
-
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> FpsmClientPacketBridge.openSpawnPointToolScreen(this));
-        ctx.get().setPacketHandled(true);
     }
 
     private static void writeStringList(FriendlyByteBuf buf, List<String> values) {

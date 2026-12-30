@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.screen.backpack;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.app.tdm.model.TdmClientModePresentations;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.KeycapRenderer;
@@ -10,8 +11,6 @@ import com.cdp.codpattern.config.backpack.BackpackSlot;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
@@ -72,7 +71,7 @@ public final class BackpackUi {
         horizontalGradient(g, x, y, w, h, 0xF813171E, 0xF3202833);
     }
 
-    public static void bagFace(GuiGraphics g, Button b, boolean deployed, boolean previewed, boolean hot) {
+    public static void bagFace(GuiGraphics g, ActionControl b, boolean deployed, boolean previewed, boolean hot) {
         int x = b.getX(), y = b.getY(), w = b.getWidth(), h = b.getHeight();
         var feedback = LoadoutFeedback.update(b, previewed, hot);
         int wash = deployed ? 0xB67D512C : 0x54445772;
@@ -150,7 +149,7 @@ public final class BackpackUi {
         LoadoutPlate.cutPlate(g, x, y, w, h, topLeftInset, bottomRightInset, color);
     }
 
-    public static void equipmentFace(GuiGraphics g, Button button, BackpackSlot slot, int variation,
+    public static void equipmentFace(GuiGraphics g, ActionControl button, BackpackSlot slot, int variation,
                                      boolean previewed, boolean catalog, int nameTop, int textEnd) {
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
         if (w <= 0 || h <= 0) return;
@@ -173,22 +172,22 @@ public final class BackpackUi {
         if (LoadoutFeedback.keyboardFocus(button)) LoadoutFeedback.focusRing(g, x, y, w, h);
     }
 
-    public static float actionFace(GuiGraphics g, AbstractWidget button, boolean hot) {
+    public static float actionFace(GuiGraphics g, ActionControl button, boolean hot) {
         return actionFace(g, button, hot, Tone.STANDARD);
     }
 
-    public static float actionFace(GuiGraphics g, AbstractWidget button, boolean hot, Tone tone) {
+    public static float actionFace(GuiGraphics g, ActionControl button, boolean hot, Tone tone) {
         return controlFace(g, button, button.getX(), button.getY(), button.getWidth(), button.getHeight(),
                 button.active ? tone : Tone.DISABLED, hot);
     }
 
     /** The native picker draws its rows in a local coordinate system. */
-    public static void choiceFace(GuiGraphics g, AbstractWidget button, int x, int y, int w, int h,
+    public static void choiceFace(GuiGraphics g, ActionControl button, int x, int y, int w, int h,
                                   boolean enabled, boolean selected, boolean hot) {
         controlFace(g, button, x, y, w, h, !enabled ? Tone.DISABLED : selected ? Tone.SELECTED : Tone.STANDARD, hot);
     }
 
-    private static float controlFace(GuiGraphics g, AbstractWidget button, int x, int y, int w, int h,
+    private static float controlFace(GuiGraphics g, ActionControl button, int x, int y, int w, int h,
                                      Tone tone, boolean hot) {
         boolean enabled = tone != Tone.DISABLED;
         float light = LoadoutFeedback.update(button, enabled && hot, enabled && hot).interaction();
@@ -429,28 +428,28 @@ public final class BackpackUi {
 
     @FunctionalInterface
     public interface Painter {
-        void draw(GuiGraphics graphics, Button button);
+        void draw(GuiGraphics graphics, ActionControl button);
     }
 
-    public static Button button(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
+    public static ActionControl button(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
         return new PaintedButton(x, y, w, h, label, action, painter);
     }
 
-    public static Button insetButton(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
+    public static ActionControl insetButton(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
         var bounds = LoadoutScale.buttonBounds(x, y, w, h);
         return button(bounds.left(), bounds.top(), bounds.width(), bounds.height(), label, action, painter);
     }
 
-    public static Button cardButton(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
+    public static ActionControl cardButton(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
         var bounds = LoadoutScale.cardBounds(x, y, w, h);
         return button(bounds.left(), bounds.top(), bounds.width(), bounds.height(), label, action, painter);
     }
 
-    private static final class PaintedButton extends Button {
+    private static final class PaintedButton extends ActionControl {
         private final Painter painter;
 
         PaintedButton(int x, int y, int w, int h, Component label, Runnable action, Painter painter) {
-            super(x, y, w, h, label, b -> action.run(), DEFAULT_NARRATION);
+            super(x, y, w, h, label, b -> action.run());
             this.painter = painter;
         }
 

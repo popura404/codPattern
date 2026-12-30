@@ -3,13 +3,7 @@ package com.cdp.codpattern.client.gui.map.deploy;
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.cdp.codpattern.app.match.deployment.DeploymentSchema.Action;
 import com.cdp.codpattern.app.match.deployment.DeploymentSnapshot;
-import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.resources.language.I18n;
-import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.Locale;
 
@@ -22,43 +16,30 @@ final class PointOptions {
     private final DeploymentViewport viewport;
     private final DeploymentReview review;
     private final DeploymentHud hud;
-    private final EditBox angle;
+    private final EditModel angle = new EditModel(FieldId.ANGLE, 12, null);
     private boolean visible, placing, invalid;
     private DeploymentSnapshot.Point edited;
 
-    PointOptions(Font font, DeploymentWorkspace workspace, DeploymentViewport viewport,
+    PointOptions(DeploymentWorkspace workspace, DeploymentViewport viewport,
                  DeploymentReview review, DeploymentHud hud) {
         this.workspace = workspace;
         this.viewport = viewport;
         this.review = review;
         this.hud = hud;
-        angle = new CanvasEditBox(font, 0, 0, 75, 19, Component.literal(t("yaw")));
-        angle.setMaxLength(12);
     }
 
-    boolean typing() { return visible && angle.isFocused(); }
-    void blur() { angle.setFocused(false); invalid = false; }
+    boolean typing() { return visible && angle.focused(); }
+    void blur() { angle.focus(false); invalid = false; }
     void hide() { blur(); visible = false; }
     boolean click(double x, double y, int button) {
-        if (visible && angle.isMouseOver(x, y)) {
-            angle.setFocused(true);
-            angle.mouseClicked(x, y, button);
+        if (visible && angle.contains(x, y)) {
+            angle.focus(true);
             return true;
         }
         boolean focused = typing();
         if (focused && !commit()) return true;
         return focused && button == 1;
     }
-    void tick() { if (typing()) angle.tick(); }
-    void key(int key, int scan, int modifiers) {
-        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) apply();
-        else angle.keyPressed(key, scan, modifiers);
-    }
-    boolean character(char c, int modifiers) { return typing() && angle.charTyped(c, modifiers); }
-    void render(GuiGraphics g, int mx, int my, float partial) {
-        if (visible) angle.render(g, mx, my, partial);
-    }
-
     boolean commit() {
         if (!typing()) return true;
         apply();
@@ -67,7 +48,7 @@ final class PointOptions {
 
     private void apply() {
         try {
-            float value = Float.parseFloat(angle.getValue());
+            float value = Float.parseFloat(angle.value());
             if (Float.isFinite(value)) {
                 if (placing ? workspace.yaw() == value : edited != null && edited.yaw() == value) blur();
                 else set(value);
@@ -75,7 +56,7 @@ final class PointOptions {
             }
         } catch (NumberFormatException ignored) { }
         invalid = true;
-        angle.setFocused(true);
+        angle.focus(true);
     }
 
     private void set(float value) {
@@ -124,10 +105,8 @@ final class PointOptions {
         visible = workspace.editable() && workspace.supports(placing ? Action.ADD : Action.ROTATE);
         if (visible) {
             float value = placing ? workspace.yaw() : point.yaw();
-            if (!typing()) angle.setValue(Float.toString(value));
-            angle.setX(x + third);
-            angle.setY(247);
-            angle.setWidth(third - 4);
+            if (!typing()) angle.sync(Float.toString(value));
+            hud.editor(angle, x + third, 247, third - 4, 19, t("yaw"), invalid ? WARNING : WHITE, true);
             hud.text(x, 249, third - 4, t(placing ? "new_yaw" : "yaw"), GOLD);
             hud.button(x + third * 2, 246, third - 4, admin("confirm"), false, this::apply);
             hud.button(x, 270, third - 4, "−15°", false, () -> set(value - 15));

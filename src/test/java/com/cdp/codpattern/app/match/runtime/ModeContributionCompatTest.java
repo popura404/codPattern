@@ -84,9 +84,11 @@ public final class ModeContributionCompatTest {
                 Path.of("src/main/java/com/cdp/codpattern/event/client/TdmVanillaHudSuppressor.java"),
                 Path.of("src/main/java/com/cdp/codpattern/config/path/ConfigPath.java"),
                 Path.of("src/main/java/com/phasetranscrystal/fpsmatch/common/FPSMEvents.java"),
-                Path.of("src/main/java/com/phasetranscrystal/fpsmatch/common/client/FpsmClientPacketHandler.java"),
+                Path.of("src/main/java/com/cdp/codpattern/client/gui/map/shared/MapToolsClient.java"),
                 Path.of("src/main/java/com/phasetranscrystal/fpsmatch/common/item/FPSMItemRegister.java"),
-                Path.of("src/main/java/com/phasetranscrystal/fpsmatch/common/packet/FpsmClientPacketBridge.java"));
+                Path.of("src/main/java/com/phasetranscrystal/fpsmatch/common/item/tool/ToolInteractionClientHandler.java"),
+                Path.of("src/main/java/com/phasetranscrystal/fpsmatch/common/packet/OpenMapCreatorToolScreenS2CPacket.java"),
+                Path.of("src/main/java/com/phasetranscrystal/fpsmatch/common/packet/OpenSpawnPointToolScreenS2CPacket.java"));
         for (Path path : paths) {
             String source = Files.readString(path);
             require(!source.contains("app.zombies")

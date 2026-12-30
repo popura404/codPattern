@@ -1,43 +1,101 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
-import com.cdp.codpattern.client.gui.modern.UiCanvas;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.language.I18n;
-import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
-/** Draw and hit-test the same controls. Labels and actions are rebuilt only when their model changes. */
+/** Client-thread layout and commands. The fragment receives only immutable values in viewport units. */
 final class DeploymentHud {
     static final int BAR = 0xFF11191F, PANEL = 0xF41A242C, TILE = 0xFF2A3843;
     static final int INK = 0xFF111C23, WHITE = 0xFFF1F6FA, MUTED = 0xFFADC1CF;
     static final int GOLD = 0xFFFFC256, BLUE = 0xFF6CC3FF, WARNING = 0xFFFF9586;
-    private final List<Cell> cells = new ArrayList<>();
-    private final Font font;
-    private int modalStart;
-    private int tooltipWidth;
-    private String tooltipText;
-    private List<FormattedCharSequence> tooltipLines;
 
-    private record Cell(int x, int y, int width, int height, int fill, int color,
-                        String label, String full, Runnable action) {
-        boolean hit(double mx, double my) {
+    record Cell(int x, int y, int width, int height, int fill, int color, String label, boolean button) {
+        boolean contains(double mx, double my) {
             return mx >= x && mx < x + width && my >= y && my < y + height;
         }
     }
+    enum FieldId { SEARCH, NAME, LOW, HIGH, ANGLE, ELEMENT }
+    record Editor(FieldId id, int x, int y, int width, int height, String hint, int color, int limit,
+                  String value, long revision, boolean focused, boolean editable) {}
+    record Scene(long epoch, float scale, List<Cell> cells, int modalStart, List<Editor> editors, int width, int height,
+                 String coordinates, boolean enabled) {}
+    sealed interface Input permits Click, Edit, Focus {}
+    record Click(long epoch, int index, Cell cell) implements Input {}
+    record Edit(FieldId id, long revision, String value) implements Input {}
+    record Focus(FieldId id, long revision) implements Input {}
 
-    DeploymentHud(Font font) { this.font = font; }
-    void clear() { cells.clear(); modalStart = 0; }
-    void beginOverlay() { modalStart = cells.size(); }
+    /** A revision identifies the value loaded by the game, not each keystroke typed by the user. */
+    static final class EditModel {
+        final FieldId id;
+        private final int maxLength;
+        private final Consumer<String> change;
+        private int x, y, width, height, color;
+        private String value = "", hint = "";
+        private long revision;
+        private boolean focused, editable;
+
+        EditModel(FieldId id, int maxLength, Consumer<String> change) {
+            this.id = id;
+            this.maxLength = maxLength;
+            this.change = change;
+        }
+
+        Editor snapshot() {
+            return new Editor(id, x, y, width, height, hint, color, maxLength, value, revision, focused, editable);
+        }
+
+        String value() { return value; }
+        boolean focused() { return focused; }
+        void focus(boolean next) { focused = next; }
+        boolean contains(double mx, double my) {
+            return editable && mx >= x && mx < x + width && my >= y && my < y + height;
+        }
+
+        void reset(String text) {
+            revision++;
+            value = text;
+        }
+
+        void sync(String text) {
+            if (!value.equals(text)) reset(text);
+        }
+
+        boolean edit(Edit edit) {
+            if (!editable || !focused || edit.id != id || edit.revision != revision
+                    || edit.value.length() > maxLength || value.equals(edit.value)) return false;
+            value = edit.value;
+            if (change != null) change.accept(value);
+            return true;
+        }
+    }
+
+    private final List<Cell> cells = new ArrayList<>();
+    private final List<Runnable> actions = new ArrayList<>();
+    private final List<EditModel> fields = new ArrayList<>();
+    private int modalStart;
+    private long epoch;
+    private List<Cell> layout;
+    private Scene last;
+
+    void clear() {
+        cells.clear();
+        actions.clear();
+        fields.clear();
+        layout = null;
+        modalStart = 0;
+    }
+    void beginOverlay() {
+        modalStart = cells.size();
+        fields.clear();
+    }
     static String t(String key, Object... args) { return I18n.get("screen.codpattern.deploy." + key, args); }
     static String admin(String key, Object... args) { return I18n.get("screen.codpattern.map_admin." + key, args); }
 
     void panel(int x, int y, int width, int height, int fill) {
-        cells.add(new Cell(x, y, width, height, fill, 0, "", "", null));
+        add(x, y, width, height, fill, 0, "", null);
     }
 
     void text(int x, int y, int width, String text, int color) {
@@ -49,54 +107,65 @@ final class DeploymentHud {
     }
 
     void add(int x, int y, int width, int height, int fill, int color, String text, Runnable action) {
-        int available = width - (action == null ? 0 : 12);
-        String label = font.width(text) <= available ? text : font.plainSubstrByWidth(text, Math.max(1, available - 8)) + "…";
-        cells.add(new Cell(x, y, width, height, fill, color, label, text, action));
+        cells.add(new Cell(x, y, width, height, fill, color, text, action != null));
+        actions.add(action);
     }
 
-    boolean click(double x, double y) {
-        for (int i = cells.size() - 1; i >= modalStart; i--) {
-            var cell = cells.get(i);
-            if (cell.hit(x, y)) {
-                if (cell.action != null) cell.action.run();
-                return true;
-            }
-        }
+    void editor(EditModel field, int x, int y, int width, int height, String hint, int color, boolean enabled) {
+        field.x = x;
+        field.y = y;
+        field.width = width;
+        field.height = height;
+        field.hint = hint;
+        field.color = color;
+        field.editable = enabled;
+        fields.add(field);
+    }
+
+    void invalidate() { epoch++; }
+
+    // Reserve the pointer for the dock. Only a native Button click may activate a command.
+    boolean covers(double x, double y) {
+        for (int i = cells.size() - 1; i >= modalStart; i--)
+            if (cells.get(i).contains(x, y)) return true;
         return false;
     }
 
-    void render(GuiGraphics g, int mx, int my, int width, int height) {
-        var ui = UiCanvas.of(g);
-        String tooltip = null;
-        for (int i = 0; i < cells.size(); i++) {
-            var c = cells.get(i);
-            boolean hover = i >= modalStart && c.hit(mx, my);
-            if (c.fill != 0) ui.fill(c.x, c.y, c.x + c.width, c.y + c.height, c.fill);
-            if (c.action != null && hover) {
-                ui.fill(c.x, c.y, c.x + c.width, c.y + c.height, 0x22FFFFFF);
-                ui.fill(c.x, c.y, c.x + 2, c.y + c.height, WHITE);
+    boolean current(Click click) {
+        int index = click.index;
+        return click.epoch == epoch && index >= modalStart && index < cells.size()
+                && click.cell.button && click.cell.equals(cells.get(index));
+    }
+
+    boolean accept(Input input) {
+        if (input instanceof Focus focus) {
+            for (var field : fields) {
+                if (field.id == focus.id && field.revision == focus.revision && field.editable && !field.focused) {
+                    for (var other : fields) other.focus(other == field);
+                    return true;
+                }
             }
-            if (!c.label.isEmpty()) ui.drawString(font, c.label, c.x + (c.action == null ? 0 : 6),
-                    c.y + (c.height - font.lineHeight) / 2, c.color, false);
-            if (hover) tooltip = c.full.equals(c.label) ? null : c.full;
+            return false;
         }
-        if (tooltip != null) {
-            int wrap = Math.max(1,Math.min(310,width-20));
-            if (wrap != tooltipWidth || !tooltip.equals(tooltipText)) {
-                tooltipText = tooltip;
-                tooltipWidth = wrap;
-                tooltipLines = font.split(Component.literal(tooltip), wrap);
-            }
-            var lines = tooltipLines;
-            int count = Math.min(lines.size(), Math.max(1,(height-16)/12));
-            int x = Mth.clamp(mx + 8, 3, width - wrap - 17);
-            int y = Mth.clamp(my + 14, 3, height - count * 12 - 14);
-            ui.fill(x, y, x + wrap + 14, y + count * 12 + 10, BAR);
-            for (int i = 0; i < count; i++) {
-                if (i == count - 1 && lines.size() > count) ui.drawString(font, "…", x + 7, y + 5, WHITE, false);
-                else ui.drawString(font, lines.get(i), x + 7, y + 5, WHITE, false);
-                y += 12;
-            }
+        if (input instanceof Edit edit) {
+            for (var field : fields) if (field.edit(edit)) return true;
+            return false;
+        }
+        var click = (Click) input;
+        if (!current(click)) return false;
+        actions.get(click.index).run();
+        return true;
+    }
+
+    void publish(DeploymentFragment fragment, float scale, int width, int height, boolean hidden,
+                 String coordinates, boolean enabled) {
+        if (layout == null) layout = List.copyOf(cells);
+        var editors = hidden || fields.isEmpty() ? List.<Editor>of() : fields.stream().map(EditModel::snapshot).toList();
+        var next = new Scene(epoch, scale, hidden ? List.of() : layout, hidden ? 0 : modalStart, editors, width, height,
+                hidden ? "" : coordinates, enabled);
+        if (!next.equals(last)) {
+            last = next;
+            fragment.publish(next);
         }
     }
 }

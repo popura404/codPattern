@@ -1,24 +1,25 @@
 package com.cdp.codpattern.compat.tacz.client;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackEquipmentRenderer;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.WeaponCatalog;
+import com.cdp.codpattern.client.refit.AttachmentRefitClientState;
+import com.cdp.codpattern.core.refit.AttachmentRefitInventory;
+import com.cdp.codpattern.core.refit.RefitAction;
 import com.tacz.guns.api.item.IAttachment;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.attachment.AttachmentType;
-import com.tacz.guns.client.gui.components.refit.InventoryAttachmentSlot;
-import com.tacz.guns.client.gui.components.refit.RefitUnloadButton;
+import com.tacz.guns.client.sound.SoundPlayManager;
+import com.tacz.guns.sound.SoundManager;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -34,13 +35,12 @@ final class RefitCandidateList {
 
     private record Entry(int slot, ItemStack stack) {}
     private final List<Entry> entries = new ArrayList<>();
-    private final List<Button> rows = new ArrayList<>();
-    private final Consumer<AbstractWidget> add, remove, focus;
+    private final List<Row> rows = new ArrayList<>();
+    private final Consumer<ActionControl> add, remove, focus;
     private final Runnable returnToSlots;
     private AttachmentType type;
-    private Inventory inventory;
-    private Button.OnPress install;
-    private RefitUnloadButton unload;
+    private ItemStack installed = ItemStack.EMPTY;
+    private int gunSlot;
     private ScrollBar bar;
     private int left, top, width, bottom, rowHeight, barGap, barWidth, firstVisible;
     private ScreenRectangle rowButton;
@@ -48,7 +48,7 @@ final class RefitCandidateList {
     private double scroll, target, start;
     private long scrollTime;
 
-    RefitCandidateList(Consumer<AbstractWidget> add, Consumer<AbstractWidget> remove, Consumer<AbstractWidget> focus,
+    RefitCandidateList(Consumer<ActionControl> add, Consumer<ActionControl> remove, Consumer<ActionControl> focus,
                        Runnable returnToSlots) {
         this.add = add;
         this.remove = remove;
@@ -61,24 +61,16 @@ final class RefitCandidateList {
             scroll = target = start = 0;
         }
         type = nextType;
-        // The native screen clears all children in init(), including our old rows.
         rows.clear();
         entries.clear();
         bar = null;
-        install = null;
-        inventory = null;
-        unload = null;
+        installed = ItemStack.EMPTY;
+        gunSlot = -1;
         firstVisible = 0;
         installedSlot = -1;
     }
 
-    void captureInstaller(Inventory source, Button.OnPress nativePress) {
-        inventory = source;
-        install = nativePress;
-    }
-
-    void layout(WeaponCatalog.NativeCardColumn column, int y, int endY, int h, ItemStack gun, RefitUnloadButton nativeUnload) {
-        unload = nativeUnload;
+    void layout(WeaponCatalog.NativeCardColumn column, int y, int endY, int h, AttachmentRefitInventory inventory) {
         top = y;
         barGap = Math.max(1, Math.round(BackpackUi.LOADOUT_CARD_GAP * column.scale()));
         barWidth = barGap;
@@ -87,9 +79,11 @@ final class RefitCandidateList {
         rowButton = column.nativeButtonBounds(0, rowHeight);
         left = rowButton.left();
         width = rowButton.width();
+        gunSlot = inventory.selected;
+        ItemStack gun = inventory.getSelected();
         var gunItem = IGun.getIGunOrNull(gun);
-        if (install != null && gunItem != null) {
-            var installed = unload == null ? ItemStack.EMPTY : gunItem.getAttachment(gun, type);
+        if (gunItem != null) {
+            installed = gunItem.getAttachment(gun, type);
             var installedItem = IAttachment.getIAttachmentOrNull(installed);
             var installedId = installedItem == null ? null : installedItem.getAttachmentId(installed);
             int bestMatch = -1;
@@ -138,7 +132,7 @@ final class RefitCandidateList {
         return true;
     }
 
-    boolean key(int key, AbstractWidget focused) {
+    boolean key(int key, ActionControl focused) {
         int position = rows.indexOf(focused);
         if (position >= 0) {
             int current = firstVisible + position;
@@ -194,7 +188,7 @@ final class RefitCandidateList {
             rows.clear();
             firstVisible = first;
             for (int i = first; i < end; i++) {
-                Button row = i == 0 ? new NoAttachmentRow() : new Row(entries.get(i - 1));
+                Row row = new Row(i == 0 ? new Entry(-1, ItemStack.EMPTY) : entries.get(i - 1));
                 rows.add(row);
                 add.accept(row);
             }
@@ -205,8 +199,8 @@ final class RefitCandidateList {
     /** Advance once per frame. Null is outside the list; an empty stack is the no-attachment row. */
     @Nullable ItemStack hoveredCandidate(double mx, double my) {
         advance(Util.getMillis());
-        for (Button row : rows) {
-            if (row.isMouseOver(mx, my)) return row instanceof Row item ? item.stack : ItemStack.EMPTY;
+        for (Row row : rows) {
+            if (row.isMouseOver(mx, my)) return row.entry.stack();
         }
         return null;
     }
@@ -214,68 +208,65 @@ final class RefitCandidateList {
     void render(GuiGraphics g, int mx, int my, float partialTick) {
         if (rows.isEmpty()) return;
         BackpackEquipmentRenderer.clipped(g, left, top, left + width + barGap + barWidth, bottom, () -> {
-            for (Button row : rows) {
-                boolean hot = row.isMouseOver(mx, my);
-                if (row instanceof Row item) RefitSlotPainter.candidate(g, item, item.stack, rowHeight, item.selected(), hot);
-                else if (row instanceof NoAttachmentRow empty) RefitSlotPainter.noAttachment(g, empty, rowHeight, empty.selected(), hot);
-            }
+            for (Row row : rows) row.render(g, mx, my, partialTick);
             if (bar != null) bar.render(g, mx, my, partialTick);
         });
     }
 
-    final class NoAttachmentRow extends Button {
-        NoAttachmentRow() {
-            super(rowButton.left(), top + rowButton.top(), rowButton.width(), rowButton.height(),
-                    Component.translatable("screen.codpattern.refit.no_attachment"),
-                    button -> {
-                        if (unload != null) unload.onPress();
-                        returnToSlots.run();
-                    }, DEFAULT_NARRATION);
-        }
-
-        // TaCZ only provides its unload action for removable attachments, excluding built-in defaults.
-        public boolean selected() { return unload == null; }
-
-        @Override
-        public boolean isMouseOver(double x, double y) { return contains(x, y) && super.isMouseOver(x, y); }
-
-        @Override
-        protected boolean clicked(double x, double y) { return contains(x, y) && super.clicked(x, y); }
+    @Nullable ItemStack focusedCandidate(@Nullable ActionControl focused) {
+        return focused instanceof Row row && rows.contains(row) ? row.entry.stack() : null;
     }
 
-    final class Row extends InventoryAttachmentSlot {
-        final ItemStack stack;
+    private void choose(Entry entry) {
+        var player = Minecraft.getInstance().player;
+        if (player == null || !AttachmentRefitClientState.acceptsTaczOperations() || player.getInventory().selected != gunSlot) return;
+        // Only the session catalog's index crosses the network. The server checks the attachment and gun again.
+        if (entry.slot() >= 0) {
+            lastPressedSlot = entry.slot();
+            SoundPlayManager.playerRefitSound(entry.stack(), player, SoundManager.INSTALL_SOUND);
+            AttachmentRefitClientState.enqueueOperation(RefitAction.install(entry.slot(), gunSlot, type));
+        } else if (!installed.isEmpty()) {
+            SoundPlayManager.playerRefitSound(installed, player, SoundManager.UNINSTALL_SOUND);
+            AttachmentRefitClientState.enqueueOperation(RefitAction.unload(gunSlot, type));
+        }
+        returnToSlots.run();
+    }
+
+    private final class Row extends ActionControl {
+        final Entry entry;
 
         Row(Entry entry) {
-            super(rowButton.left(), top + rowButton.top(), entry.slot(), inventory, install);
-            stack = entry.stack();
-            setMessage(Component.literal(ChatFormatting.stripFormatting(stack.getHoverName().getString())));
-            setHeight(rowButton.height());
-            setWidth(rowButton.width());
+            super(rowButton.left(), top + rowButton.top(), rowButton.width(), rowButton.height(),
+                    entry.slot() < 0 ? Component.translatable("screen.codpattern.refit.no_attachment")
+                            : Component.literal(ChatFormatting.stripFormatting(entry.stack().getHoverName().getString())),
+                    ignored -> choose(entry));
+            this.entry = entry;
         }
 
-        public boolean selected() { return getSlotIndex() == installedSlot; }
-
-        @Override
-        public void onPress() {
-            lastPressedSlot = getSlotIndex();
-            super.onPress();
-            returnToSlots.run();
+        private boolean selected() {
+            return entry.slot() < 0 ? installed.isEmpty() : entry.slot() == installedSlot;
         }
 
-        @Override
-        public boolean isMouseOver(double x, double y) { return contains(x, y) && super.isMouseOver(x, y); }
+        @Override protected void renderWidget(GuiGraphics g, int mx, int my, float tick) {
+            RefitSlotPainter.candidate(g, this, entry.stack(), rowHeight, selected());
+        }
 
-        @Override
-        protected boolean clicked(double x, double y) { return contains(x, y) && super.clicked(x, y); }
+        @Override public ScreenRectangle hitBounds() {
+            int y = Math.max(top, getY());
+            return new ScreenRectangle(getX(), y, getWidth(), Math.max(0, Math.min(bottom, getY() + getHeight()) - y));
+        }
+
+        @Override public boolean isMouseOver(double x, double y) {
+            return contains(x, y) && super.isMouseOver(x, y);
+        }
     }
 
-    private final class ScrollBar extends AbstractWidget {
+    private final class ScrollBar extends ActionControl {
         private double grab;
 
         ScrollBar() {
             super(left + RefitCandidateList.this.width + barGap, top, barWidth, bottom - top,
-                    Component.translatable("screen.codpattern.refit.scrollbar"));
+                    Component.translatable("screen.codpattern.refit.scrollbar"), ignored -> {});
         }
 
         private int thumbHeight() { return Math.min(height, Math.max(10, height * height / (height + maxScroll()))); }
@@ -290,6 +281,9 @@ final class RefitCandidateList {
         }
 
         @Override
+        public boolean draggable() { return true; }
+
+        @Override
         public void onClick(double x, double y) {
             int thumb = thumbY();
             grab = y >= thumb && y < thumb + thumbHeight() ? y - thumb : thumbHeight() / 2.0;
@@ -297,14 +291,12 @@ final class RefitCandidateList {
         }
 
         @Override
-        protected void onDrag(double x, double y, double dx, double dy) { dragTo(y); }
+        public void onDrag(double x, double y, double dx, double dy) { dragTo(y); }
 
         private void dragTo(double y) {
             scroll = target = start = Mth.clamp((y - grab - top) / Math.max(1, height - thumbHeight()), 0, 1) * maxScroll();
             updateRows();
         }
 
-        @Override
-        protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }
     }
 }

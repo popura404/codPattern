@@ -20,10 +20,6 @@ import net.minecraft.network.Connection;
 import com.cdp.codpattern.network.handler.ClientPacketHandler;
 import com.cdp.codpattern.network.match.RoomRosterDelta;
 import com.cdp.codpattern.network.match.RoomSyncInfo;
-import com.phasetranscrystal.fpsmatch.common.client.FpsmClientPacketHandler;
-import com.phasetranscrystal.fpsmatch.common.packet.FpsmClientPacketBridge;
-import com.phasetranscrystal.fpsmatch.common.packet.OpenMapCreatorToolScreenS2CPacket;
-import com.phasetranscrystal.fpsmatch.common.packet.OpenSpawnPointToolScreenS2CPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
@@ -247,18 +243,6 @@ public final class ClientPacketBridgeInstaller {
             @Override
             public void leaveRoomResult(boolean success, String roomKey, String reasonCode, String reasonMessage) {
                 ClientPacketHandler.handleLeaveRoomResult(success, roomKey, reasonCode, reasonMessage);
-            }
-        });
-
-        FpsmClientPacketBridge.install(new FpsmClientPacketBridge.Handler() {
-            @Override
-            public void openMapCreatorToolScreen(OpenMapCreatorToolScreenS2CPacket packet) {
-                FpsmClientPacketHandler.handleOpenMapCreatorToolScreen(packet);
-            }
-
-            @Override
-            public void openSpawnPointToolScreen(OpenSpawnPointToolScreenS2CPacket packet) {
-                FpsmClientPacketHandler.handleOpenSpawnPointToolScreen(packet);
             }
         });
     }

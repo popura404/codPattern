@@ -88,14 +88,6 @@ public class ClientPacketHandler {
         Screen previous = minecraft.screen;
         RoomViewContext voteContext = ClientRoomViews.current();
         boolean startVote = "START".equalsIgnoreCase(voteType);
-        Component title = startVote
-                ? Component.translatable("screen.codpattern.vote_dialog.title_start")
-                : Component.translatable("screen.codpattern.vote_dialog.title_end");
-        Component message = startVote
-                ? Component.translatable("screen.codpattern.vote_dialog.message_start", initiatorName, roomName,
-                        requiredVotes, totalVoters)
-                : Component.translatable("screen.codpattern.vote_dialog.message_end", initiatorName, roomName,
-                        requiredVotes, totalVoters);
 
         final VoteDialogScreen[] voteDialogHolder = new VoteDialogScreen[1];
         VoteDialogScreen voteDialog = new VoteDialogScreen(accepted -> {
@@ -103,11 +95,7 @@ public class ClientPacketHandler {
             clearActiveVoteDialog(voteDialogHolder[0]);
             minecraft.setScreen(TaczRefitScreenBlocker.shouldBlock(previous) ? null : previous);
             ModeRoomClientPackets.respondToVote(voteId, accepted, voteContext);
-        },
-                title,
-                message,
-                Component.translatable("screen.codpattern.vote_dialog.accept"),
-                Component.translatable("screen.codpattern.vote_dialog.reject"));
+        }, startVote, initiatorName, roomName, requiredVotes, totalVoters);
         voteDialogHolder[0] = voteDialog;
         activeVoteDialogScreen = voteDialog;
         activeVoteDialogPreviousScreen = previous;

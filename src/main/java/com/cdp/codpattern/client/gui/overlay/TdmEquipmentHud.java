@@ -81,7 +81,7 @@ final class TdmEquipmentHud {
         UiCanvas.of(graphics).fill(0, -39, BAR_WIDTH, -30, 0x9916221D);
         int filled = hp > 0 ? Math.max(1, Math.round(BAR_WIDTH * hp)) : 0;
         int end = Math.round(BAR_WIDTH * trail);
-        if (end > filled) UiCanvas.of(graphics).fill(filled, -39, end, -31, critical ? IVORY : WARNING);
+        if (end > filled) UiCanvas.of(graphics).fill(filled, -39, end, -31, PlayerHealthBar.TRAIL_COLOR);
         if (filled > 0) UiCanvas.of(graphics).fill(0, -39, filled, -31, critical ? 0xFFEF9A78 : MINT);
         for (int x = BAR_WIDTH / 4; x < BAR_WIDTH; x += BAR_WIDTH / 4) {
             UiCanvas.of(graphics).fill(x, -39, x + hairline, -31, 0xBF26342C);
@@ -119,9 +119,10 @@ final class TdmEquipmentHud {
         float flash = 1 - Mth.clamp((now - reloadTime) / 260f, 0f, 1f);
         if (flash > 0) color = FastColor.ARGB32.lerp(flash, color, MINT);
         String rounds = Integer.toString(card.rounds());
-        float size = Math.min(6.5f, 90f / Math.max(1, font.width(rounds) - 1));
-        text(graphics, font, rounds, CARD_WIDTH - (font.width(rounds) - 1) * size,
-                68 - (font.lineHeight - 2) * size, size, color);
+        int roundsWidth = Math.max(1, font.width(rounds) - 1);
+        float size = Math.min(8.25f, 94f / roundsWidth);
+        text(graphics, font, rounds, CARD_WIDTH - roundsWidth * size,
+                72 - (font.lineHeight - 2) * size, size, color);
 
         int reserveWidth = Math.max(1, font.width(card.reserve()) - 1);
         float reserveScale = Math.min(2.55f, 67f / reserveWidth);

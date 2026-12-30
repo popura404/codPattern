@@ -1,5 +1,8 @@
 package refit.clienttest;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
+import com.cdp.codpattern.client.gui.modern.ActionScreen;
+import com.cdp.codpattern.client.gui.modern.PauseMenuEntry;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackCanvasScreen;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import com.cdp.codpattern.compat.tacz.client.CodGunRefitScreen;
@@ -26,8 +29,6 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.client.gui.LoadingErrorScreen;
-import net.minecraftforge.fml.ModLoadingException;
-import net.minecraftforge.fml.ModLoadingWarning;
 import net.minecraftforge.eventbus.api.EventPriority;
 
 /** Isolated, opt-in production client probe. Never packaged in the CDP mod. */
@@ -124,7 +125,20 @@ public final class ClientProbeMod {
     static void evidence(String key, Object value) { evidence.put(key, value); }
 
     static boolean clickButton(Screen screen, String translationKey) {
+        if (screen instanceof ActionScreen) {
+            for (var button : RefitControls.all(screen)) {
+                if (key(button.getMessage()).equals(translationKey) && RefitControls.enabled(screen, button)) {
+                    click(screen, button);
+                    return true;
+                }
+            }
+            return false;
+        }
         for (GuiEventListener child : screen.children()) {
+            if (child instanceof PauseMenuEntry entry && key(entry.label()).equals(translationKey)) {
+                var area = entry.getRectangle();
+                return screen.mouseClicked(area.left() + area.width() / 2.0, area.top() + area.height() / 2.0, 0);
+            }
             if (child instanceof Button button && button.active && button.visible
                     && key(button.getMessage()).equals(translationKey)) {
                 click(screen, button);
@@ -144,6 +158,11 @@ public final class ClientProbeMod {
         if (screen instanceof BackpackCanvasScreen canvas) return canvas.screenY(localY);
         if (screen instanceof CodGunRefitScreen) return LoadoutScale.toWindow(localY, screen.height);
         return localY;
+    }
+
+    static void click(Screen screen, ActionControl control) {
+        RefitControls.press(screen, control, control.getX() + control.getWidth() / 2.0,
+                control.getY() + control.getHeight() / 2.0);
     }
 
     static void click(Screen screen, AbstractWidget button) {

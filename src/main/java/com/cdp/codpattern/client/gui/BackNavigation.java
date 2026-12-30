@@ -1,10 +1,10 @@
 package com.cdp.codpattern.client.gui;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.client.gui.screen.backpack.BackpackUi;
 import com.cdp.codpattern.client.gui.screen.backpack.LoadoutScale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 
@@ -26,7 +26,7 @@ public final class BackNavigation {
                 Math.max(1, (int) Math.round(contentWidth() * scale)), Math.max(1, (int) Math.round(HEIGHT * scale)));
     }
 
-    public static Button button(ScreenRectangle bounds, Runnable action) {
+    public static ActionControl button(ScreenRectangle bounds, Runnable action) {
         return button(bounds, bounds, action);
     }
 
@@ -37,11 +37,11 @@ public final class BackNavigation {
                 cell.width(), cell.height());
     }
 
-    public static Button loadoutButton(ScreenRectangle cell, Runnable action) {
+    public static ActionControl loadoutButton(ScreenRectangle cell, Runnable action) {
         return button(cell, LoadoutScale.buttonBounds(cell.left(), cell.top(), cell.width(), cell.height()), action);
     }
 
-    private static Button button(ScreenRectangle cell, ScreenRectangle bounds, Runnable action) {
+    private static ActionControl button(ScreenRectangle cell, ScreenRectangle bounds, Runnable action) {
         return BackpackUi.button(bounds.left(), bounds.top(), bounds.width(), bounds.height(), LABEL, action,
                 (g, b) -> draw(g, cell, bounds, b.isHovered() || (b.isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard())));
     }

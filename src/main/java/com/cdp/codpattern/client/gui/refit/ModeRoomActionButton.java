@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.refit;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.client.gui.CodTheme;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.modern.UiCanvas;
@@ -8,14 +9,13 @@ import com.cdp.codpattern.client.gui.screen.match.RoomActionMotion;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FastColor;
 import org.jetbrains.annotations.NotNull;
 
-public class ModeRoomActionButton extends Button {
+public class ModeRoomActionButton extends ActionControl {
     private int accentColor;
     private final RoomActionMotion motion = new RoomActionMotion();
     private boolean primaryStyle;
@@ -30,7 +30,7 @@ public class ModeRoomActionButton extends Button {
     }
 
     public ModeRoomActionButton(int x, int y, int width, int height, Component message, OnPress onPress, int accentColor) {
-        super(x, y, width, height, message, onPress, DEFAULT_NARRATION);
+        super(x, y, width, height, message, onPress);
         this.accentColor = accentColor;
     }
 

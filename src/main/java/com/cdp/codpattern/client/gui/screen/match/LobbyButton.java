@@ -1,20 +1,20 @@
 package com.cdp.codpattern.client.gui.screen.match;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
 
-abstract class LobbyButton extends Button {
+abstract class LobbyButton extends ActionControl {
     private ScreenRectangle bounds;
 
     protected LobbyButton(ScreenRectangle bounds, Component label, OnPress onPress) {
         super(LobbyCanvas.toGui(bounds.left()), LobbyCanvas.toGui(bounds.top()),
                 LobbyCanvas.toGui(bounds.right()) - LobbyCanvas.toGui(bounds.left()),
                 LobbyCanvas.toGui(bounds.bottom()) - LobbyCanvas.toGui(bounds.top()),
-                label, onPress, DEFAULT_NARRATION);
+                label, onPress);
         this.bounds = bounds;
     }
 
@@ -57,11 +57,6 @@ abstract class LobbyButton extends Button {
         double x = LobbyCanvas.toReference(mouseX);
         double y = LobbyCanvas.toReference(mouseY);
         return active && visible && x >= bounds.left() && x < bounds.right() && y >= bounds.top() && y < bounds.bottom();
-    }
-
-    @Override
-    protected boolean clicked(double mouseX, double mouseY) {
-        return isMouseOver(mouseX, mouseY);
     }
 
     @Override

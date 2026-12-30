@@ -4,15 +4,9 @@ import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
 import com.cdp.codpattern.client.gui.map.deploy.DeploymentReview.Choice;
-import com.cdp.codpattern.client.gui.modern.CanvasEditBox;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.resources.language.I18n;
-import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import org.lwjgl.glfw.GLFW;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -30,7 +24,7 @@ final class ElementOptions {
     private final DeploymentViewport viewport;
     private final DeploymentReview review;
     private final DeploymentHud hud;
-    private final EditBox input;
+    private final EditModel input = new EditModel(FieldId.ELEMENT, 512, null);
     private final List<IntConsumer> rows = new ArrayList<>();
     private ElementDraft draft;
     private String target = "", slot = "", initial = "";
@@ -40,14 +34,12 @@ final class ElementOptions {
     private boolean invalid;
     private String reveal = "";
 
-    ElementOptions(Font font, DeploymentWorkspace workspace, DeploymentViewport viewport,
+    ElementOptions(DeploymentWorkspace workspace, DeploymentViewport viewport,
                    DeploymentReview review, DeploymentHud hud) {
         this.workspace = workspace;
         this.viewport = viewport;
         this.review = review;
         this.hud = hud;
-        input = new CanvasEditBox(font, 0, 0, 80, 19, Component.empty());
-        input.setMaxLength(512);
     }
 
     static String label(DeploymentDescriptor descriptor, String key) {
@@ -64,9 +56,8 @@ final class ElementOptions {
     }
 
     boolean typing() { return update != null; }
-    void tick() { if (typing()) input.tick(); }
     void blur() {
-        input.setFocused(false);
+        input.focus(false);
         slot = initial = "";
         update = null;
         invalid = false;
@@ -81,19 +72,7 @@ final class ElementOptions {
     void reveal(String key) { reveal = key; }
     void scroll(int amount) { if (commit()) scroll = Mth.clamp(scroll + amount, 0, limit); }
     boolean click(double mx, double my, int button) {
-        if (input.isMouseOver(mx, my)) {
-            input.mouseClicked(mx, my, button);
-            return true;
-        }
-        return !commit() || button != 0;
-    }
-    void key(int key, int scan, int modifiers) {
-        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_TAB) commit();
-        else input.keyPressed(key, scan, modifiers);
-    }
-    boolean character(char c, int modifiers) { return typing() && input.charTyped(c, modifiers); }
-    void render(GuiGraphics g, int mx, int my, float partial) {
-        if (typing()) input.render(g, mx, my, partial);
+        return input.contains(mx, my) || !commit() || button != 0;
     }
     boolean commit() {
         if (!typing()) return true;
@@ -101,7 +80,7 @@ final class ElementOptions {
             blur();
             return false;
         }
-        String value = input.getValue();
+        String value = input.value();
         String issue = initial.equals(value) ? "" : update.apply(value);
         workspace.message(issue);
         if (issue.isEmpty()) {
@@ -109,16 +88,13 @@ final class ElementOptions {
             return true;
         }
         invalid = true;
-        input.setFocused(true);
+        input.focus(true);
         return false;
     }
 
     private void cell(String key, int left, int y, int width, String value, String hint, Function<String, String> submit) {
         if (key.equals(slot)) {
-            input.setX(left);
-            input.setY(y);
-            input.setWidth(width);
-            input.setTextColor(invalid ? WARNING : WHITE);
+            hud.editor(input, left, y, width, 19, hint, invalid ? WARNING : WHITE, true);
             return;
         }
         hud.button(left, y, width, value.isEmpty() ? hint : value, false, () -> {
@@ -127,12 +103,8 @@ final class ElementOptions {
             slot = key;
             initial = value;
             update = submit;
-            input.setMessage(Component.literal(hint));
-            input.setHint(Component.literal(hint));
-            input.setValue(value);
-            input.setFocused(true);
-            input.moveCursorToEnd();
-            input.setHighlightPos(0);
+            input.reset(value);
+            input.focus(true);
         });
     }
 

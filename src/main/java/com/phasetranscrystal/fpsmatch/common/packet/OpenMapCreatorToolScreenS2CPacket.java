@@ -5,12 +5,11 @@ import com.phasetranscrystal.fpsmatch.common.item.MapCreatorToolModes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 
+/** Unregistered legacy data codec. Map tools open through a deployment grant. */
 public class OpenMapCreatorToolScreenS2CPacket {
     private final List<String> availableTypes;
     private final String selectedType;
@@ -73,11 +72,6 @@ public class OpenMapCreatorToolScreenS2CPacket {
                 readNullableBlockPos(buf),
                 readNullableBlockPos(buf)
         );
-    }
-
-    public void handle(Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> FpsmClientPacketBridge.openMapCreatorToolScreen(this));
-        ctx.get().setPacketHandled(true);
     }
 
     private static void writeStringList(FriendlyByteBuf buf, List<String> values) {

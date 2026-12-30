@@ -3,10 +3,10 @@ package com.cdp.codpattern.compat.tacz.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.item.attachment.AttachmentType;
-import com.tacz.guns.client.animation.screen.RefitTransform;
 import com.tacz.guns.client.model.BedrockGunModel;
 import com.tacz.guns.client.model.bedrock.BedrockPart;
 import com.tacz.guns.client.resource.GunDisplayInstance;
+import net.minecraft.Util;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
@@ -65,11 +65,32 @@ public final class RefitPreviewCamera {
 
     private final EnumMap<AttachmentType, Pose> slots = new EnumMap<>(AttachmentType.class);
     private GunDisplayInstance display;
+    private static final int TRAVEL_MS = 250;
+    private AttachmentType before = AttachmentType.NONE;
+    private AttachmentType after = AttachmentType.NONE;
+    private long movedAt;
+
+    AttachmentType slot() { return after; }
+
+    // TaCZ's global transform only advances on its own screen. Keep this preview local to the session.
+    void focus(AttachmentType target) {
+        if (target == after) return;
+        long now = Util.getMillis();
+        float progress = progress(now);
+        boolean reversing = target == before && progress < 1f;
+        before = after;
+        after = target;
+        // Reverse from the current pose if the player picks a candidate during the zoom.
+        movedAt = reversing ? now - Math.round(TRAVEL_MS * (1 - Math.cbrt(progress))) : now;
+    }
+
+    private float progress(long now) {
+        float remaining = 1 - Mth.clamp((now - movedAt) / (float) TRAVEL_MS, 0f, 1f);
+        return 1 - remaining * remaining * remaining;
+    }
 
     public Pose sample(ItemStack gun) {
-        var before = RefitTransform.getOldTransformType();
-        var after = RefitTransform.getCurrentTransformType();
-        float progress = Mth.clamp(RefitTransform.getTransformProgress(), 0, 1);
+        float progress = progress(Util.getMillis());
         if (after == AttachmentType.NONE && (before == AttachmentType.NONE || progress >= 1)) return Pose.OVERVIEW;
         var current = TimelessAPI.getGunDisplay(gun).orElse(null);
         if (current != display) {
@@ -79,8 +100,7 @@ public final class RefitPreviewCamera {
         if (display == null || display.getGunModel() == null) return Pose.OVERVIEW;
         Pose to = slots.computeIfAbsent(after, this::slotPose);
         if (progress >= 1) return to;
-        float remaining = 1 - progress;
-        return slots.computeIfAbsent(before, this::slotPose).interpolate(to, 1 - remaining * remaining * remaining);
+        return slots.computeIfAbsent(before, this::slotPose).interpolate(to, progress);
     }
 
     private Pose slotPose(AttachmentType type) {

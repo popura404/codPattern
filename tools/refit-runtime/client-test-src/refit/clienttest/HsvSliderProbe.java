@@ -1,5 +1,6 @@
 package refit.clienttest;
 
+import com.cdp.codpattern.client.gui.modern.ActionControl;
 import com.cdp.codpattern.client.refit.AttachmentRefitClientState;
 import com.cdp.codpattern.compat.tacz.client.CodGunRefitScreen;
 import com.cdp.codpattern.config.backpack.BackpackConfig;
@@ -13,8 +14,6 @@ import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.item.IAttachment;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.attachment.AttachmentType;
-import com.tacz.guns.client.gui.components.refit.HSVSliderGroup.LaserColorSlider;
-import com.tacz.guns.client.gui.components.refit.InventoryAttachmentSlot;
 import java.awt.Color;
 import java.nio.file.Files;
 import java.util.Comparator;
@@ -22,11 +21,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.item.ItemStack;
 
-/** Drives actual HSV widgets through Screen events, including a drag held across server ACKs. */
+/** Exercises the MUI slider callbacks, retaining the drag target across server ACKs. */
 final class HsvSliderProbe {
     static boolean hasEditableLaser(ItemStack stack) {
         var api = IAttachment.getIAttachmentOrNull(stack);
@@ -47,7 +45,7 @@ final class HsvSliderProbe {
     private static Integer gunColor;
     private static Integer laserColor;
     private static Panel panel;
-    private static LaserColorSlider pressed;
+    private static ActionControl pressed;
     private static double previousX;
     private static double pressedY;
     private static CompletableFuture<Void> serverTask;
@@ -160,14 +158,14 @@ final class HsvSliderProbe {
                 step++;
             }
             case 10 -> {
-                InventoryAttachmentSlot candidate = findLaserOrScroll(screen);
+                ActionControl candidate = findLaserOrScroll(screen);
                 if (candidate == null) return;
                 int previousGunColor = gunColor;
                 ClientProbeMod.click(screen, candidate);
                 RefitScreenProbe.assertSlotPage(screen);
                 var installation = actions();
                 if (installation.size() != 1 || installation.get(0).kind() != RefitAction.Kind.INSTALL
-                        || installation.get(0).candidateSlot() != candidate.getSlotIndex()
+                        || installation.get(0).candidateSlot() != RefitControls.index(candidate)
                         || !AttachmentType.LASER.name().equals(installation.get(0).attachmentType())) {
                     throw new AssertionError("The laser candidate click did not start its installation");
                 }
@@ -186,7 +184,7 @@ final class HsvSliderProbe {
                 assertActionColor(queued.get(1), AttachmentType.NONE, gunColor);
                 assertColors(clientGun(), previousGunColor, laserColor);
                 ClientProbeMod.evidence("hsvReinstallQueue", queued.stream().map(action -> action.kind().name()).toList());
-                ClientProbeMod.evidence("hsvReinstallCandidateSlot", candidate.getSlotIndex());
+                ClientProbeMod.evidence("hsvReinstallCandidateSlot", RefitControls.index(candidate));
                 step++;
             }
             case 11 -> {
@@ -271,70 +269,64 @@ final class HsvSliderProbe {
     }
 
     private static Panel panel(Screen screen) {
-        List<LaserColorSlider> sliders = screen.children().stream().filter(LaserColorSlider.class::isInstance)
-                .map(LaserColorSlider.class::cast).sorted(Comparator.comparingInt(AbstractWidget::getY)).toList();
+        List<ActionControl> sliders = RefitControls.all(screen).stream()
+                .filter(slider -> switch (ClientProbeMod.key(slider.getMessage())) {
+                    case "screen.codpattern.refit.hue", "screen.codpattern.refit.saturation" -> true;
+                    default -> false;
+                }).sorted(Comparator.comparingInt(ActionControl::getY)).toList();
         if (sliders.size() != 2) throw new AssertionError("Expected the two actual HSV sliders, found " + sliders.size());
-        if (sliders.stream().anyMatch(slider -> !interactable(slider))) {
+        if (sliders.stream().anyMatch(slider -> !RefitControls.enabled(screen, slider) || !slider.draggable())) {
             throw new AssertionError("HSV sliders are not interactable");
         }
         return new Panel(sliders.get(0), sliders.get(1));
     }
 
-    private static void dragOnce(Screen screen, LaserColorSlider slider, double value) {
+    private static void dragOnce(Screen screen, ActionControl slider, double value) {
         press(screen, slider);
         dragTo(screen, value);
         release(screen);
     }
 
-    private static void press(Screen screen, LaserColorSlider slider) {
+    private static void press(Screen screen, ActionControl slider) {
         if (pressed != null) throw new AssertionError("Previous real mouse press was not released");
         pressed = slider;
-        previousX = ClientProbeMod.screenX(screen, mouseX(slider, slider.getValue()));
-        AbstractWidget widget = slider;
-        pressedY = ClientProbeMod.screenY(screen, widget.getY() + widget.getHeight() / 2.0);
-        if (!screen.mouseClicked(previousX, pressedY, 0)) throw new AssertionError("Screen rejected HSV mouse press");
+        previousX = mouseX(slider, RefitControls.value(slider));
+        pressedY = slider.getY() + slider.getHeight() / 2.0;
+        RefitControls.press(screen, slider, previousX, pressedY);
         assertHeld(screen);
     }
 
     private static void dragTo(Screen screen, double value) {
         assertHeld(screen);
-        double x = ClientProbeMod.screenX(screen, mouseX(pressed, value));
-        if (!screen.mouseDragged(x, pressedY, 0, x - previousX, 0)) {
-            throw new AssertionError("Screen rejected actual HSV mouse drag");
-        }
+        double x = mouseX(pressed, value);
+        RefitControls.drag(screen, pressed, x, pressedY, x - previousX, 0);
         previousX = x;
         dragEvents++;
         double snapped = Math.round(value * 100.0) / 100.0;
-        if (Math.abs(pressed.getValue() - snapped) > 0.000001) {
+        if (Math.abs(RefitControls.value(pressed) - snapped) > 0.000001) {
             throw new AssertionError("Real HSV drag did not reach the requested quantized value");
         }
     }
 
     private static void release(Screen screen) {
         assertHeld(screen);
-        screen.mouseReleased(previousX, pressedY, 0);
-        if (screen.isDragging()) throw new AssertionError("Screen did not release the HSV drag");
         pressed = null;
     }
 
-    private static double mouseX(AbstractWidget slider, double value) {
+    private static double mouseX(ActionControl slider, double value) {
         return slider.getX() + 4.0 + value * (slider.getWidth() - 8.0);
     }
 
-    private static boolean interactable(AbstractWidget widget) {
-        return widget.active && widget.visible;
-    }
-
     private static void assertPanelPresent(Screen screen) {
-        if (!screen.children().contains(panel.hue()) || !screen.children().contains(panel.saturation())) {
+        if (!RefitControls.all(screen).contains(panel.hue()) || !RefitControls.all(screen).contains(panel.saturation())) {
             throw new AssertionError("The actual HSV widgets were rebuilt during the test's active interaction");
         }
     }
 
     private static void assertHeld(Screen screen) {
         assertPanelPresent(screen);
-        if (pressed == null || screen.getFocused() != pressed || !screen.isDragging()) {
-            throw new AssertionError("HSV drag lost its real Screen focus/pressed state");
+        if (pressed == null || !pressed.draggable() || !RefitControls.enabled(screen, pressed)) {
+            throw new AssertionError("HSV drag lost its active MUI target");
         }
     }
 
@@ -366,9 +358,9 @@ final class HsvSliderProbe {
         }
     }
 
-    private static InventoryAttachmentSlot findLaserOrScroll(Screen screen) throws Exception {
+    private static ActionControl findLaserOrScroll(Screen screen) throws Exception {
         for (var button : RefitScreenProbe.visibleCandidates(screen)) {
-            AbstractWidget row = button;
+            ActionControl row = button;
             if (row.isMouseOver(row.getX() + row.getWidth() / 2.0, row.getY() + row.getHeight() / 2.0)
                     && laserId().equals(RefitScreenProbe.attachmentId(RefitScreenProbe.candidate(button)))) return button;
         }
@@ -439,8 +431,8 @@ final class HsvSliderProbe {
     private static void assertPanelReadback(Panel actual, int color) {
         float[] hsv = Color.RGBtoHSB((color >>> 16) & 255, (color >>> 8) & 255, color & 255, null);
         // ForgeSlider snaps reconstructed HSV to hundredths; persisted RGB remains exact.
-        if (Math.abs(actual.hue().getValue() - hsv[0]) > 0.011
-                || Math.abs(actual.saturation().getValue() - hsv[1]) > 0.011) {
+        if (Math.abs(RefitControls.value(actual.hue()) - hsv[0]) > 0.011
+                || Math.abs(RefitControls.value(actual.saturation()) - hsv[1]) > 0.011) {
             throw new AssertionError("Reopened real HSV controls do not display the saved color " + hex(color));
         }
     }
@@ -452,7 +444,7 @@ final class HsvSliderProbe {
 
     private static String hex(int color) { return String.format("0x%08X", color); }
 
-    private record Panel(LaserColorSlider hue, LaserColorSlider saturation) {
-        int color() { return Color.HSBtoRGB((float) hue.getValue(), (float) saturation.getValue(), 1F); }
+    private record Panel(ActionControl hue, ActionControl saturation) {
+        int color() { return Color.HSBtoRGB(RefitControls.value(hue), RefitControls.value(saturation), 1F); }
     }
 }

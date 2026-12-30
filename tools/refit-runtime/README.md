@@ -30,7 +30,9 @@ python tools/refit-runtime/client_probe.py --runtime-dir build/refit-client --wo
 python tools/refit-runtime/client_probe.py --runtime-dir build/refit-client --world "/path/to/stopped-test-world" --stage immediate-close --slot secondary
 ```
 
-`--world` 指向已关闭且含 `level.dat` 的测试世界。探针在客户端配置中复制该世界，经 CDP 背包界面进入实际 TaCZ 改枪页。每次运行结束后，世界副本与结果一并归档。可在相同参数上先加 `--prepare-only`，单独验证 Java 探针的编译和从开发命名到正式命名的重映射，再去掉该参数实际运行。`client_probe.py` 支持 `--javac`，默认沿用准备时的 Java 运行时。
+`--world` 指向已关闭且含 `level.dat` 的测试世界。探针在客户端配置中复制该世界，单独检查原生 TaCZ 页面可以打开，再经背包进入 CDP 的 Modern UI 改枪页。每次运行结束后，世界副本与结果一并归档。可在相同参数上先加 `--prepare-only`，单独验证 Java 探针的编译和从开发命名到正式命名的重映射，再去掉该参数实际运行。`client_probe.py` 支持 `--javac`，默认沿用准备时的 Java 运行时。
+
+`refit` 阶段在 Modern UI 线程触发已挂载的候选按钮，然后通过回车键选择另一个候选。需要核对同一 tick 内操作顺序的场景会在游戏线程调用点击与拖动回调，检查控件可用性、命中范围和实际会话结果。系统鼠标事件到 Modern UI 的分发仍需在客户端手动验证。
 
 每个阶段均可指定 `--slot primary` 或 `--slot secondary`。一次在同一个客户端目录运行一个探针。
 

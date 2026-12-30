@@ -19,7 +19,7 @@ public final class LocalPlayerStatusHud {
     private static final int PLAYER_STATUS_BAR_HEIGHT = 2;
     private static final int PLAYER_STATUS_TEXT_GAP = 3;
     private static final int PLAYER_STATUS_HEALTH_COLOR = 0xFFE53935;
-    private static final int PLAYER_STATUS_LOSS_COLOR = 0xFFFFA49D;
+    private static final int PLAYER_STATUS_TRACK_COLOR = 0xFFA0A8B0;
 
     private LocalPlayerStatusHud() {}
 
@@ -55,10 +55,10 @@ public final class LocalPlayerStatusHud {
         }
 
         UiCanvas.of(graphics).fill(x - 1, barY - 1, x + barWidth + 1, barY + PLAYER_STATUS_BAR_HEIGHT + 1, 0x99000000);
-        UiCanvas.of(graphics).fill(x, barY, x + barWidth, barY + PLAYER_STATUS_BAR_HEIGHT, 0xFFFFFFFF);
+        UiCanvas.of(graphics).fill(x, barY, x + barWidth, barY + PLAYER_STATUS_BAR_HEIGHT, PLAYER_STATUS_TRACK_COLOR);
         int end = Math.round(barWidth * trail);
         if (end > filledWidth) {
-            UiCanvas.of(graphics).fill(x + filledWidth, barY, x + end, barY + PLAYER_STATUS_BAR_HEIGHT, PLAYER_STATUS_LOSS_COLOR);
+            UiCanvas.of(graphics).fill(x + filledWidth, barY, x + end, barY + PLAYER_STATUS_BAR_HEIGHT, PlayerHealthBar.TRAIL_COLOR);
         }
         if (filledWidth > 0) {
             UiCanvas.of(graphics).fill(x, barY, x + filledWidth, barY + PLAYER_STATUS_BAR_HEIGHT, PLAYER_STATUS_HEALTH_COLOR);
