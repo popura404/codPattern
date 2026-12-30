@@ -22,6 +22,9 @@ build
 __pycache__/
 *.py[co]
 
+# Local dependency binaries. The Gradle wrapper stays in version control.
+/libs/*.jar
+
 # external dependency sources (decompiled, local only)
 libs-extracted
 libs-src
