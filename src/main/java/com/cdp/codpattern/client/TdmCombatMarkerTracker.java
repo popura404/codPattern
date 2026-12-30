@@ -5,6 +5,8 @@ import com.cdp.codpattern.app.match.GameModeRegistry;
 import com.cdp.codpattern.app.match.model.ModeFamily;
 import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.app.match.team.TeamRules;
+import com.cdp.codpattern.client.EnemyMarkerFocus.Zone;
+import com.cdp.codpattern.client.PlayerHealthBar.Target;
 import com.cdp.codpattern.client.state.ClientRosterIndex;
 import com.cdp.codpattern.mixin.accessor.EntityAccessor;
 import net.minecraft.ChatFormatting;
@@ -12,10 +14,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4fc;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -27,7 +33,7 @@ import java.util.UUID;
 /**
  * 客户端战斗标识追踪器：
  * - 每 tick 维护房间敌我关系快照
- * - 热身/正式阶段维护敌我高光状态
+ * - 仅热身阶段高亮敌方，队友血条按实际镜头视野判定
  * - 正式阶段维护敌方“瞄准触发血条”状态
  */
 public final class TdmCombatMarkerTracker {
@@ -36,11 +42,9 @@ public final class TdmCombatMarkerTracker {
     private static final float DEFAULT_ENEMY_FOCUS_HALF_ANGLE_DEGREES = 30.0f;
     private static final double DEFAULT_ENEMY_BAR_MAX_DISTANCE = 96.0D;
     private static final int DEFAULT_ENEMY_BAR_VISIBLE_GRACE_TICKS = 3;
-    private static final ChatFormatting TEAM_HIGHLIGHT_COLOR = ChatFormatting.WHITE;
     private static final ChatFormatting ENEMY_WARMUP_HIGHLIGHT_COLOR = ChatFormatting.YELLOW;
 
     private static final float MIN_ENEMY_FOCUS_HALF_ANGLE_DEGREES = 5.0f;
-    private static final float MAX_ENEMY_FOCUS_HALF_ANGLE_DEGREES = 80.0f;
     private static final int MIN_ENEMY_FOCUS_REQUIRED_TICKS = 1;
     private static final int MAX_ENEMY_FOCUS_REQUIRED_TICKS = 200;
     private static final double MIN_ENEMY_BAR_MAX_DISTANCE = 8.0D;
@@ -49,14 +53,16 @@ public final class TdmCombatMarkerTracker {
     private static final int MAX_ENEMY_BAR_VISIBLE_GRACE_TICKS = 20;
 
     private final Map<UUID, EnemyMarkerFocus> enemyFocus = new HashMap<>();
+    private final Map<UUID, PlayerHealthBar> playerBars = new HashMap<>();
+    private Matrix4fc viewProjection;
+    private Vec3 cameraPosition;
     private final Set<UUID> highlightedPlayers = new HashSet<>();
     private final Map<String, ChatFormatting> originalTeamColors = new HashMap<>();
 
-    private float enemyFocusHalfAngleDegrees = DEFAULT_ENEMY_FOCUS_HALF_ANGLE_DEGREES;
     private int enemyFocusRequiredTicks = CodTdmConfig.DEFAULT_MARKER_FOCUS_REQUIRED_TICKS;
     private double enemyBarMaxDistance = DEFAULT_ENEMY_BAR_MAX_DISTANCE;
     private int enemyBarVisibleGraceTicks = DEFAULT_ENEMY_BAR_VISIBLE_GRACE_TICKS;
-    private double enemyFocusCosThreshold = Math.cos(Math.toRadians(DEFAULT_ENEMY_FOCUS_HALF_ANGLE_DEGREES));
+    private double enemyCenterCos = Math.cos(Math.toRadians(DEFAULT_ENEMY_FOCUS_HALF_ANGLE_DEGREES));
 
     private TeamVisionSnapshot latestSnapshot = TeamVisionSnapshot.empty();
 
@@ -73,7 +79,7 @@ public final class TdmCombatMarkerTracker {
         }
         if (localPlayer == null) {
             latestSnapshot = TeamVisionSnapshot.empty();
-            clearEnemyTrackingOnly();
+            clearTracking();
             clearHighlighting(level);
             return;
         }
@@ -87,26 +93,32 @@ public final class TdmCombatMarkerTracker {
         boolean playing = "PLAYING".equals(phase);
 
         if ((!warmup && !playing) || !latestSnapshot.hasLocalTeam()) {
-            clearEnemyTrackingOnly();
+            clearTracking();
             clearHighlighting(level);
             return;
         }
 
-        updateHighlights(level, localPlayer, warmup);
-
-        if (!playing) {
-            clearEnemyTrackingOnly();
-            return;
+        MarkerSmoke smoke = null;
+        if (warmup) {
+            updateHighlights(level);
+            enemyFocus.clear();
+        } else {
+            clearHighlighting(level);
+            smoke = updateEnemyFocus(minecraft, level, localPlayer);
         }
+        updatePlayerBars(minecraft, level, localPlayer, smoke, playing);
+    }
 
+    private MarkerSmoke updateEnemyFocus(Minecraft minecraft, ClientLevel level, LocalPlayer localPlayer) {
         Set<UUID> currentEnemies = latestSnapshot.enemyPlayers();
         enemyFocus.keySet().retainAll(currentEnemies);
         if (currentEnemies.isEmpty()) {
-            return;
+            return null;
         }
 
         double maxDistanceSqr = enemyBarMaxDistance * enemyBarMaxDistance;
         Vec3 viewerEye = localPlayer.getEyePosition();
+        Vec3 look = localPlayer.getLookAngle();
         EntityHitResult aimed = MarkerAim.pick(minecraft, localPlayer, enemyBarMaxDistance);
         MarkerSmoke smoke = null;
         for (UUID enemyId : currentEnemies) {
@@ -118,9 +130,10 @@ public final class TdmCombatMarkerTracker {
             }
 
             boolean centerAim = aimed != null && aimed.getEntity() == enemy;
-            boolean focused = centerAim || isInsideEnemyFocusCone(localPlayer, enemy);
+            Vec3 eye = enemy.getEyePosition();
+            Zone zone = centerAim ? Zone.AIMED : enemyZone(viewerEye, look, eye);
             EnemyMarkerFocus observation = enemyFocus.get(enemyId);
-            if (!focused && (observation == null || !observation.visible())) {
+            if (zone == Zone.OUTSIDE && (observation == null || !observation.visible())) {
                 enemyFocus.remove(enemyId);
                 continue;
             }
@@ -128,24 +141,85 @@ public final class TdmCombatMarkerTracker {
             if (smoke == null) {
                 smoke = MarkerSmoke.snapshot(minecraft.particleEngine);
             }
-            Vec3 target = centerAim ? aimed.getLocation() : enemy.getEyePosition();
+            Vec3 target = centerAim ? aimed.getLocation() : eye;
             if (observation == null) {
                 observation = new EnemyMarkerFocus();
                 enemyFocus.put(enemyId, observation);
             }
-            observation.tick(focused, centerAim, smoke.obscures(viewerEye, target),
+            observation.tick(zone, smoke.obscures(viewerEye, target),
                     enemyFocusRequiredTicks, enemyBarVisibleGraceTicks);
         }
+        return smoke;
+    }
+
+    /** Use the actual zoomed world projection. Minecraft's culling frustum can be wider than the screen. */
+    public void captureView(Vec3 camera, Matrix4fc projection) {
+        cameraPosition = camera;
+        viewProjection = projection;
+    }
+
+    private void updatePlayerBars(Minecraft minecraft, ClientLevel level, LocalPlayer viewer,
+                                  @Nullable MarkerSmoke smoke, boolean playing) {
+        playerBars.keySet().retainAll(latestSnapshot.teamByPlayer().keySet());
+        for (UUID id : latestSnapshot.teamByPlayer().keySet()) {
+            Target target = latestSnapshot.barTarget(id);
+            Player player = switch (target) {
+                case LOCAL -> playing && !ClientTdmState.isDead() && !viewer.isSpectator() ? viewer : null;
+                case TEAMMATE -> level.getPlayerByUUID(id);
+                case ENEMY -> shouldRenderEnemyHealthBar(id) ? level.getPlayerByUUID(id) : null;
+            };
+            if (player == null || !latestSnapshot.isLiving(id) || !player.isAlive() || player.isRemoved()) {
+                playerBars.remove(id);
+                continue;
+            }
+            if (target == Target.TEAMMATE) {
+                Vec3 eye = player.getEyePosition();
+                if (player == minecraft.getCameraEntity() || !canSeeTeammate(level, viewer, eye)) {
+                    playerBars.remove(id);
+                    continue;
+                }
+                if (smoke == null) smoke = MarkerSmoke.snapshot(minecraft.particleEngine);
+                if (smoke.obscures(cameraPosition, eye)) {
+                    playerBars.remove(id);
+                    continue;
+                }
+            }
+            PlayerHealthBar bar = playerBars.get(id);
+            if (bar == null || !bar.matches(player.getId(), target)) {
+                bar = new PlayerHealthBar(player.getId(), target);
+                playerBars.put(id, bar);
+            }
+            bar.tick(player.getHealth(), player.getMaxHealth());
+        }
+    }
+
+    private boolean inCameraView(Vec3 eye) {
+        if (viewProjection == null) return false;
+        Vec3 relative = eye.subtract(cameraPosition);
+        return viewProjection.testPoint((float) relative.x, (float) relative.y, (float) relative.z);
+    }
+
+    private boolean canSeeTeammate(ClientLevel level, LocalPlayer viewer, Vec3 eye) {
+        return inCameraView(eye) && level.clip(new ClipContext(cameraPosition, eye, ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE, viewer)).getType() == HitResult.Type.MISS;
+    }
+
+    @Nullable
+    public PlayerHealthBar healthBar(Player player) {
+        UUID id = player.getUUID();
+        PlayerHealthBar bar = playerBars.get(id);
+        return bar != null && bar.visible() && bar.matches(player.getId(), latestSnapshot.barTarget(id))
+                ? bar : null;
     }
 
     public void updateConfig(float focusHalfAngleDegrees,
             int focusRequiredTicks,
             double barMaxDistance,
             int barVisibleGraceTicks) {
-        this.enemyFocusHalfAngleDegrees = clampFloat(
+        float centerAngle = clampFloat(
                 focusHalfAngleDegrees,
                 MIN_ENEMY_FOCUS_HALF_ANGLE_DEGREES,
-                MAX_ENEMY_FOCUS_HALF_ANGLE_DEGREES);
+                EnemyMarkerFocus.OUTER_ANGLE);
         this.enemyFocusRequiredTicks = clampInt(
                 focusRequiredTicks,
                 MIN_ENEMY_FOCUS_REQUIRED_TICKS,
@@ -158,7 +232,7 @@ public final class TdmCombatMarkerTracker {
                 barVisibleGraceTicks,
                 MIN_ENEMY_BAR_VISIBLE_GRACE_TICKS,
                 MAX_ENEMY_BAR_VISIBLE_GRACE_TICKS);
-        this.enemyFocusCosThreshold = Math.cos(Math.toRadians(this.enemyFocusHalfAngleDegrees));
+        this.enemyCenterCos = Math.cos(Math.toRadians(centerAngle));
     }
 
     public TeamVisionSnapshot snapshot() {
@@ -172,21 +246,23 @@ public final class TdmCombatMarkerTracker {
 
     public void clear() {
         latestSnapshot = TeamVisionSnapshot.empty();
-        clearEnemyTrackingOnly();
+        clearTracking();
         clearHighlighting(Minecraft.getInstance().level);
     }
 
-    private void clearEnemyTrackingOnly() {
+    private void clearTracking() {
         enemyFocus.clear();
+        playerBars.clear();
+        viewProjection = null;
+        cameraPosition = null;
     }
 
-    private void updateHighlights(ClientLevel level, LocalPlayer localPlayer, boolean warmup) {
+    private void updateHighlights(ClientLevel level) {
         Set<UUID> desiredHighlights = new HashSet<>();
         Set<String> activeColorTeams = new HashSet<>();
-        applyHighlightColor(resolvePlayerTeam(localPlayer), TEAM_HIGHLIGHT_COLOR, activeColorTeams);
 
-        for (UUID playerId : latestSnapshot.teamByPlayer().keySet()) {
-            ChatFormatting color = latestSnapshot.highlightColor(playerId, warmup);
+        for (UUID playerId : latestSnapshot.enemyPlayers()) {
+            ChatFormatting color = latestSnapshot.highlightColor(playerId, true);
             if (color == null) continue;
             Player tracked = level.getPlayerByUUID(playerId);
             if (tracked == null || !tracked.isAlive() || tracked.isRemoved()) {
@@ -284,15 +360,12 @@ public final class TdmCombatMarkerTracker {
         return latestSnapshot.update(localPlayerId, roster, rules, individual);
     }
 
-    private boolean isInsideEnemyFocusCone(LocalPlayer localPlayer, Player enemy) {
-        Vec3 toEnemy = enemy.getEyePosition().subtract(localPlayer.getEyePosition());
+    private Zone enemyZone(Vec3 viewerEye, Vec3 look, Vec3 eye) {
+        if (!inCameraView(eye)) return Zone.OUTSIDE;
+        Vec3 toEnemy = eye.subtract(viewerEye);
         double lengthSqr = toEnemy.lengthSqr();
-        if (lengthSqr <= 1.0E-6) {
-            return true;
-        }
-        Vec3 look = localPlayer.getLookAngle();
-        double dot = look.dot(toEnemy.scale(1.0D / Math.sqrt(lengthSqr)));
-        return dot >= enemyFocusCosThreshold;
+        if (lengthSqr <= 1.0E-6) return Zone.CENTER;
+        return EnemyMarkerFocus.zone(look.dot(toEnemy) / Math.sqrt(lengthSqr), enemyCenterCos);
     }
 
     private int clampInt(int value, int min, int max) {
@@ -387,12 +460,16 @@ public final class TdmCombatMarkerTracker {
 
         ChatFormatting highlightColor(UUID playerId, boolean warmup) {
             if (!isLiving(playerId)) return null;
-            if (isTeammate(playerId)) return TEAM_HIGHLIGHT_COLOR;
             return warmup && isEnemy(playerId) ? ENEMY_WARMUP_HIGHLIGHT_COLOR : null;
         }
 
         public boolean isTeammate(UUID playerId) {
             return playerId != null && teammates.contains(playerId);
+        }
+
+        private Target barTarget(UUID id) {
+            if (id.equals(localPlayerId)) return Target.LOCAL;
+            return isTeammate(id) ? Target.TEAMMATE : Target.ENEMY;
         }
 
         public boolean isEnemy(UUID playerId) {

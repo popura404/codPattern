@@ -38,7 +38,7 @@ COD Pattern 是一个面向 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 - FTL／TDM 房间仅在 `WAITING` 阶段接受加入，支持开始投票、结束投票及阶段同步。
 - 已入房的玩家可选择另一间支持换房的房间。目标通过检查后显示 3 秒倒计时，期间再次点击可取消。服务端负责退房、恢复和加入目标房间。
 - FTL 与 TDM 使用各自的复活规则；TDM 支持动态候选出生点与候选点合并。
-- 支持热身、开局倒计时、比分与击杀播报、死亡视角、复活无敌、呼吸回血、敌我高光、世界空间敌方血条和结算页。
+- 支持热身、开局倒计时、比分与击杀播报、死亡视角、复活无敌、呼吸回血、队友蓝色名称、带掉血动画的敌我头顶血条和结算页。
 - FTL／TDM 的 HUD 按目标分数显示双方进度。附属模组可在正式对局中调用 [`forceVictory(teamName)`](GUIDE.md#附属模组指定胜方) 指定胜方，结算界面和 JSON 战绩保留实际比分与玩家统计。
 - 开始投票前检查是否已配置结束传送点；实际传送时若落点不可用，再给出传送失败提示。
 - 强制结束会执行玩家恢复与模式资源清理，恢复未完成的房间会显示对应状态。
@@ -136,8 +136,8 @@ COD Pattern 是一个面向 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 | `combatRegenDelayTicks` | `120` | 受伤后开始回血的等待时间 |
 | `combatRegenHalfHeartsPerSecond` | `5.0` | 每秒恢复的半颗心数量 |
 | `maxTeamDiff` | `1` | 自动分队、指定入队和换队允许的最大人数差 |
-| `markerFocusHalfAngleDegrees` | `30.0` | 敌方血条判定视锥半角 |
-| `markerFocusRequiredTicks` | `8` | 敌方血条显示所需判定时间 |
+| `markerFocusHalfAngleDegrees` | `30.0` | 连续观察 3 tick 即显示敌方血条的中心区半角 |
+| `markerFocusRequiredTicks` | `8` | 敌方血条外围判定时间，半角上限 75° |
 | `markerBarMaxDistance` | `96.0` | 敌方血条最大判定距离 |
 | `markerVisibleGraceTicks` | `3` | 敌方血条防闪烁缓冲时间 |
 

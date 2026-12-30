@@ -38,7 +38,7 @@ Loadouts, weapon filters, room state, map edits, and match phases are validated 
 - FTL/TDM rooms accept joins only during `WAITING`, with start votes, end votes, and synchronized match phases.
 - Players already in a room can switch to another room that supports transfers. Once the target passes validation, a three-second countdown starts. Click again to cancel. The server handles leaving the current room, restoring player state, and joining the target.
 - FTL and TDM use their respective respawn rules. TDM supports dynamic candidate spawn points and candidate merging.
-- Features include warmup, a pre-game countdown, scores and kill feed, death cam, respawn invincibility, combat regeneration, ally/enemy highlights, world-space enemy health bars, and a results screen.
+- Features include warmup, a pre-game countdown, scores and kill feed, death cam, respawn invincibility, combat regeneration, blue teammate names, overhead health bars with damage trails for both teams, and a results screen.
 - The FTL and TDM HUD shows each team's progress toward the score limit. During play, addons can call [`forceVictory(teamName)`](GUIDE.md#附属模组指定胜方) to award a win. The results screen and JSON export retain the actual scores and player stats.
 - Before a start vote, the room checks that an end point is configured. An unusable destination produces a failure message when the teleport is attempted.
 - Force End restores players and cleans up mode resources. Rooms with unfinished recovery show the corresponding status.
@@ -137,8 +137,8 @@ The table lists code defaults for active settings in `builtin/rules/config.json`
 | `combatRegenDelayTicks` | `120` | Delay before regeneration after damage |
 | `combatRegenHalfHeartsPerSecond` | `5.0` | Half-hearts restored per second |
 | `maxTeamDiff` | `1` | Maximum team-size difference allowed for automatic assignment, explicit joining, and team switching |
-| `markerFocusHalfAngleDegrees` | `30.0` | Enemy health-bar detection cone half-angle |
-| `markerFocusRequiredTicks` | `8` | Detection duration required to show an enemy health bar |
+| `markerFocusHalfAngleDegrees` | `30.0` | Half-angle of the inner cone for 3-tick enemy health bar detection |
+| `markerFocusRequiredTicks` | `8` | Observation time for enemy health bars in the wider 75° cone |
 | `markerBarMaxDistance` | `96.0` | Maximum enemy health-bar detection distance |
 | `markerVisibleGraceTicks` | `3` | Enemy health-bar anti-flicker grace period |
 

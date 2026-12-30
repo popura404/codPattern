@@ -44,9 +44,9 @@ public final class ClientRosterCompatTest {
                 && initial.isTeammate(ally) && initial.isInvincible(ally) && initial.isEnemy(enemy),
                 "unchanged roster reuses marker classification");
         check(initial.invincibilityMarkers().equals(List.of(ally)) && initial.highlightColor(viewer, true) == null
-                && initial.highlightColor(ally, false) == ChatFormatting.WHITE
+                && initial.highlightColor(ally, true) == null && initial.highlightColor(ally, false) == null
                 && initial.highlightColor(enemy, true) == ChatFormatting.YELLOW
-                && initial.highlightColor(enemy, false) == null, "skip self and show opponents only during warmup");
+                && initial.highlightColor(enemy, false) == null, "only living opponents glow, during warmup only");
         var ffa = initial.update(viewer, index, TeamRules.DEFAULT, true);
         check(ffa.enemyPlayers().equals(Set.of(ally, enemy)) && ffa.highlightColor(ally, false) == null
                 && ffa.invincibilityMarkers().equals(List.of(ally)), "FFA keeps enemy protection markers without glow");

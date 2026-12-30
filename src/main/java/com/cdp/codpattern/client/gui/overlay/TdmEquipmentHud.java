@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.overlay;
 
+import com.cdp.codpattern.client.PlayerHealthBar;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi;
 import com.cdp.codpattern.compat.tacz.client.TaczClientApi.WeaponCard;
@@ -13,7 +14,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
@@ -33,21 +33,18 @@ final class TdmEquipmentHud {
 
     private int playerId;
     private long previousFrame;
-    private float health;
-    private float damageFrom;
-    private long damageTime;
     private ResourceLocation lastGun;
     private int lastSlot;
     private int lastRounds;
     private long reloadTime;
 
     void render(GuiGraphics graphics, Font font, int width, int height, LocalPlayer player,
-                String team, int accent) {
+                String team, int accent, float partialTick) {
         long now = Util.getMillis();
-        float hp = Mth.clamp(player.getHealth() / Math.max(1f, player.getMaxHealth()), 0f, 1f);
+        float hp = PlayerHealthBar.fraction(player.getHealth(), player.getMaxHealth());
+        float trail = LocalPlayerStatusHud.trailRatio(player, hp, partialTick);
         if (player.getId() != playerId || now - previousFrame > 600) {
             playerId = player.getId();
-            damageFrom = health = hp;
             lastGun = null;
         }
         previousFrame = now;
@@ -60,7 +57,7 @@ final class TdmEquipmentHud {
         try {
             graphics.pose().scale(scale, scale, 1);
             graphics.pose().translate(Math.round(width * .0265f / scale), Math.round(height * .952f / scale), 0);
-            drawIdentity(graphics, font, team, accent, player.getGameProfile().getName(), hp, now, hairline);
+            drawIdentity(graphics, font, team, accent, player.getGameProfile().getName(), hp, trail, hairline);
             graphics.pose().translate(Math.round(width * .947f / scale) - CARD_WIDTH,
                     Math.round(height * .003f / scale) - CARD_HEIGHT, 0);
             WeaponCard card = TaczClientApi.weaponCard(player).orElse(null);
@@ -80,20 +77,12 @@ final class TdmEquipmentHud {
     }
 
     private void drawIdentity(GuiGraphics graphics, Font font, String team, int accent, String player,
-                              float hp, long now, int hairline) {
-        float trail = damageTrail(now);
-        if (hp < health) {
-            damageFrom = trail;
-            damageTime = now;
-        } else if (hp > health) {
-            damageFrom = trail = hp;
-        }
-        health = hp;
-        boolean critical = hp <= .35f;
+                              float hp, float trail, int hairline) {
+        boolean critical = hp <= HealthVignette.LOW_HEALTH;
         graphics.fill(0, -39, BAR_WIDTH, -30, 0x9916221D);
         int filled = hp > 0 ? Math.max(1, Math.round(BAR_WIDTH * hp)) : 0;
         int end = Math.round(BAR_WIDTH * trail);
-        if (end > filled) graphics.fill(filled, -39, end, -31, WARNING);
+        if (end > filled) graphics.fill(filled, -39, end, -31, critical ? IVORY : WARNING);
         if (filled > 0) graphics.fill(0, -39, filled, -31, critical ? 0xFFEF9A78 : MINT);
         for (int x = BAR_WIDTH / 4; x < BAR_WIDTH; x += BAR_WIDTH / 4) {
             graphics.fill(x, -39, x + hairline, -31, 0xBF26342C);
@@ -104,21 +93,10 @@ final class TdmEquipmentHud {
         int split = Math.round(font.width(label) * 1.75f) + 10;
         graphics.fill(split, -22, split + hairline, 0, 0x85F9F9ED);
         int start = split + 11;
-        int endX = BAR_WIDTH;
-        if (critical) {
-            String warning = Component.translatable("hud.codpattern.tdm.injured").getString();
-            endX -= Math.round(font.width(warning) * 1.65f);
-            text(graphics, font, warning, endX, -17, 1.65f, WARNING);
-            endX -= 8;
-        }
-        float scale = Math.min(2.45f, Math.max(1.75f, (endX - start) / (float) Math.max(1, font.width(player))));
-        text(graphics, font, GuiTextHelper.ellipsize(font, player, (int) ((endX - start) / scale)),
+        int available = BAR_WIDTH - start;
+        float scale = Math.min(2.45f, Math.max(1.75f, available / (float) Math.max(1, font.width(player))));
+        text(graphics, font, GuiTextHelper.ellipsize(font, player, (int) (available / scale)),
                 start, -Math.round(scale * 9), scale, IVORY);
-    }
-
-    private float damageTrail(long now) {
-        float remaining = 1f - Mth.clamp((now - damageTime - 180) / 360f, 0f, 1f);
-        return health + (damageFrom - health) * remaining * remaining;
     }
 
     private void drawWeapon(GuiGraphics graphics, Font font, LocalPlayer player, WeaponCard card,

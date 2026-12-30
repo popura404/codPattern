@@ -4,6 +4,8 @@ import com.cdp.codpattern.adapter.forge.combat.DamageDirectionSourcesCompatTest;
 import com.cdp.codpattern.client.DamageDirectionClientCompatTest;
 import com.cdp.codpattern.client.EnemyMarkerFocusTest;
 import com.cdp.codpattern.client.MarkerSmokeTest;
+import com.cdp.codpattern.client.PlayerHealthBarTest;
+import com.cdp.codpattern.client.gui.overlay.HealthVignetteTest;
 import com.cdp.codpattern.client.gui.overlay.TdmHudOverlayStaticContractCompatTest;
 import com.cdp.codpattern.client.gui.overlay.TdmSculkFieldCompatTest;
 import com.cdp.codpattern.client.state.TdmSettlementStateCompatTest;
@@ -26,6 +28,8 @@ public final class PvpBaselineCompatTestSuite {
         DamageDirectionClientCompatTest.main(args);
         EnemyMarkerFocusTest.main(args);
         MarkerSmokeTest.main(args);
-        System.out.println("PASS PVP baseline compat suite (13/13)");
+        PlayerHealthBarTest.main(args);
+        HealthVignetteTest.main(args);
+        System.out.println("PASS PVP baseline compat suite (15/15)");
     }
 }

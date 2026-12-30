@@ -43,8 +43,8 @@ public class CodTdmConfig {
     private int combatRegenDelayTicks = 120; // 受伤后多久开始回血
     private float combatRegenHalfHeartsPerSecond = 5.0f; // 每秒回复多少半颗心
     private int maxTeamDiff = 1; // 自动分队允许的最大人数差
-    private float markerFocusHalfAngleDegrees = 30.0f; // 敌方血条判定半角（度）
-    private int markerFocusRequiredTicks = DEFAULT_MARKER_FOCUS_REQUIRED_TICKS; // 连续处于视锥中所需 tick
+    private float markerFocusHalfAngleDegrees = 30.0f; // 敌方血条快速判定区半角（度）
+    private int markerFocusRequiredTicks = DEFAULT_MARKER_FOCUS_REQUIRED_TICKS; // 在 75 度大视锥内连续观察所需 tick
     private double markerBarMaxDistance = 96.0D; // 敌方血条判定最远距离（格）
     private int markerVisibleGraceTicks = 3; // 敌方血条防闪烁缓冲 tick
 

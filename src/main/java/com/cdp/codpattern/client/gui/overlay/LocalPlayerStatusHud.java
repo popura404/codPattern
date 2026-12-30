@@ -1,11 +1,12 @@
 package com.cdp.codpattern.client.gui.overlay;
 
+import com.cdp.codpattern.client.PlayerHealthBar;
+import com.cdp.codpattern.client.TdmCombatMarkerTracker;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.util.Mth;
 
 /** The default local-player health bar and label, drawn in the current GUI coordinates. */
 public final class LocalPlayerStatusHud {
@@ -17,8 +18,14 @@ public final class LocalPlayerStatusHud {
     private static final int PLAYER_STATUS_BAR_HEIGHT = 2;
     private static final int PLAYER_STATUS_TEXT_GAP = 3;
     private static final int PLAYER_STATUS_HEALTH_COLOR = 0xFFE53935;
+    private static final int PLAYER_STATUS_LOSS_COLOR = 0xFFFFA49D;
 
     private LocalPlayerStatusHud() {}
+
+    static float trailRatio(LocalPlayer player, float current, float partialTick) {
+        PlayerHealthBar bar = TdmCombatMarkerTracker.INSTANCE.healthBar(player);
+        return bar == null || current > bar.ratio() ? current : bar.trailRatio(partialTick);
+    }
 
     public static void render(GuiGraphics graphics, Font font, int screenWidth, int screenHeight,
                               String statusLabel, int statusColor) {
@@ -39,8 +46,8 @@ public final class LocalPlayerStatusHud {
             return;
         }
 
-        float maxHealth = Math.max(1.0f, player.getMaxHealth());
-        float healthRatio = Mth.clamp(player.getHealth() / maxHealth, 0.0f, 1.0f);
+        float healthRatio = PlayerHealthBar.fraction(player.getHealth(), player.getMaxHealth());
+        float trail = trailRatio(player, healthRatio, Minecraft.getInstance().getFrameTime());
         int filledWidth = Math.round(barWidth * healthRatio);
         if (player.getHealth() > 0.0f && filledWidth <= 0) {
             filledWidth = 1;
@@ -48,6 +55,10 @@ public final class LocalPlayerStatusHud {
 
         graphics.fill(x - 1, barY - 1, x + barWidth + 1, barY + PLAYER_STATUS_BAR_HEIGHT + 1, 0x99000000);
         graphics.fill(x, barY, x + barWidth, barY + PLAYER_STATUS_BAR_HEIGHT, 0xFFFFFFFF);
+        int end = Math.round(barWidth * trail);
+        if (end > filledWidth) {
+            graphics.fill(x + filledWidth, barY, x + end, barY + PLAYER_STATUS_BAR_HEIGHT, PLAYER_STATUS_LOSS_COLOR);
+        }
         if (filledWidth > 0) {
             graphics.fill(x, barY, x + filledWidth, barY + PLAYER_STATUS_BAR_HEIGHT, PLAYER_STATUS_HEALTH_COLOR);
         }

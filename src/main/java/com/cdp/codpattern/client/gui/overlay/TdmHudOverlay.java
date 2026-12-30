@@ -12,6 +12,7 @@ import com.cdp.codpattern.client.TdmCombatMarkerTracker;
 import com.cdp.codpattern.client.extension.HudLayout;
 import com.cdp.codpattern.client.gui.GuiTextHelper;
 import com.cdp.codpattern.client.gui.minimap.MinimapClient;
+import com.cdp.codpattern.client.gui.modern.UiCanvas;
 import com.cdp.codpattern.client.state.KillFeedEntry;
 import com.cdp.codpattern.client.state.TeamStandings;
 import com.cdp.codpattern.client.state.TdmSettlementState;
@@ -177,12 +178,14 @@ public class TdmHudOverlay implements IGuiOverlay {
         if (ClientTdmState.isBlackoutActive()) {
             return;
         }
-        PlayerScreenEffects.render(graphics, partialTick, screenWidth, screenHeight, shouldReplaceVanillaPlayerHud());
-        if (isLocalCombatant(minecraft.player)) {
+        boolean combatant = isLocalCombatant(minecraft.player);
+        PlayerScreenEffects.render(graphics, partialTick, screenWidth, screenHeight, combatant);
+        UiCanvas.flush();
+        if (combatant) {
             String teamName = resolveLocalTeamName(minecraft.player);
             renderLeftScorePanel(graphics, font, screenWidth, screenHeight, teamName);
             equipment.render(graphics, font, screenWidth, screenHeight, minecraft.player,
-                    teamNameLabel(teamName), teamAccent(teamName));
+                    teamNameLabel(teamName), teamAccent(teamName), partialTick);
             renderCombatMarkers(graphics, partialTick, screenWidth, screenHeight);
         }
         renderDeathCamPanel(graphics, font, screenWidth, screenHeight);

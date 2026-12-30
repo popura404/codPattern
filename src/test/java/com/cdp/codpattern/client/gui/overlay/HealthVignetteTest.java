@@ -1,0 +1,46 @@
+package com.cdp.codpattern.client.gui.overlay;
+
+public final class HealthVignetteTest {
+    public static void main(String[] args) {
+        var pulse = new HealthVignette();
+        pulse.update(1, 0, 20, 20);
+        check(pulse.impact() == 0 && pulse.breathing() == 0, "spawn");
+        pulse.update(1, 1, 19, 20);
+        float light = pulse.impact();
+        pulse.update(1, 1.5, 19, 20);
+        check(pulse.impact() > 0 && pulse.impact() < light && pulse.breathing() == 0, "fractional fade");
+        pulse.update(1, 2, 4, 20);
+        check(pulse.impact() > light && pulse.impact() <= 1, "burst is bounded");
+        float held = pulse.impact();
+        pulse.update(1, 2, 4, 20);
+        check(pulse.impact() == held, "paused");
+        for (int tick = 3; tick <= 13; tick++) pulse.update(1, tick, 4, 20);
+        check(pulse.impact() == 0 && pulse.breathing() > 0, "only breathing after the impact");
+        float min = 1, max = 0;
+        for (int tick = 14; tick <= 50; tick++) {
+            pulse.update(1, tick, 4, 20);
+            min = Math.min(min, pulse.breathing());
+            max = Math.max(max, pulse.breathing());
+        }
+        check(min > 0 && max < 1 && max - min > .1f, "smooth continuous low-health feedback");
+        pulse.update(1, 51, 20, 20);
+        check(pulse.breathing() > 0 && pulse.impact() == 0, "recovery fades");
+        for (int tick = 52; tick <= 75; tick++) pulse.update(1, tick, 20, 20);
+        check(pulse.breathing() == 0, "recovered");
+        pulse.update(1, 76, 10, 10);
+        check(pulse.impact() == 0, "maximum change");
+        pulse.update(1, 77, 2, 10);
+        pulse.update(2, 78, 5, 20);
+        check(pulse.impact() == 0 && pulse.breathing() == 0, "replacement entity");
+        pulse.update(2, 1, 3, 20);
+        check(pulse.impact() == 0 && pulse.breathing() == 0, "clock reset");
+        pulse.update(2, 2, 2, 20);
+        pulse.reset();
+        check(pulse.impact() == 0 && pulse.breathing() == 0, "disabled");
+        System.out.println("PASS impact and low-health animation");
+    }
+
+    private static void check(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+}
