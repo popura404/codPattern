@@ -75,6 +75,7 @@ public final class DeploymentComponents {
         public static void register(net.minecraftforge.client.event.RegisterClientReloadListenersEvent event) {
             event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) manager -> {
                 var client = net.minecraft.client.Minecraft.getInstance();
+                DeploymentContentPages.reload();
                 if (client.screen instanceof DeploymentScreen) client.setScreen(null);
                 else release();
             });

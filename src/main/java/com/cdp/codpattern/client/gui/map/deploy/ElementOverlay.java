@@ -145,6 +145,7 @@ final class ElementOverlay {
                     break;
                 }
             }
+            if (n.bounds != null && n.bounds.maxY > clipping.maxY + .01) color = ERROR;
             if (n.layer.shape() == Shape.POINT) {
                 double d = n.foot.distanceToSqr(pen.eye());
                 pen.marker(n.foot, n.facing, color, focus, !focus && (i >= 128 || !active(n)) ? Double.MAX_VALUE : d);
@@ -178,7 +179,7 @@ final class ElementOverlay {
                 pen.marker(Vec3.atBottomCenterOf(pos).add(0,.055,0),Vec3.directionFromRotation(0,yaw),color,true,0);
             pen.box(new AABB(pos).inflate(.016),color);
             if (first == null) first = pos;
-            else if (layer.shape() == Shape.BOX) pen.box(new AABB(first).minmax(new AABB(pos)).inflate(.01),color);
+            else if (layer.shape() == Shape.BOX) pen.box(ElementProjection.box(layer, first, pos).inflate(.01),color);
             else pen.link(Vec3.atCenterOf(first),Vec3.atCenterOf(pos),color);
         }
     }
@@ -248,6 +249,6 @@ final class ElementOverlay {
         }
         if (node.layer.keys().size() > 1)
             name = name + " · " + ElementOptions.label(draft.descriptor(),node.value.scope());
-        return "#" + node.number + "  " + name;
+        return ElementOptions.ordinal(draft.descriptor(), node.layer, node.number) + "  " + name;
     }
 }

@@ -49,10 +49,6 @@ public interface ModeModule {
         return List.of();
     }
 
-    default List<ModeHeldToolPreviewContributor> heldToolPreviewContributors() {
-        return List.of();
-    }
-
     default List<DeploymentContributor> deploymentContributors() {
         return List.of();
     }

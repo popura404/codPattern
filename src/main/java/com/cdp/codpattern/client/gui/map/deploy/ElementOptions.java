@@ -48,6 +48,15 @@ final class ElementOptions {
         return I18n.exists(name) ? I18n.get(name) : key;
     }
 
+    static String ordinal(DeploymentDescriptor descriptor, Layer layer, int number) {
+        if (layer.cardinality() == Cardinality.ORDERED) {
+            var id = descriptor.id();
+            String key = "deployment." + id.getNamespace() + "." + id.getPath() + "." + layer.id() + ".ordinal";
+            if (I18n.exists(key)) return I18n.get(key, number);
+        }
+        return "#" + number;
+    }
+
     static String describe(DeploymentDescriptor desc, Element e) {
         String text = desc.layer(e.layer()).fields().stream().filter(f -> f.kind() == Kind.TEXT && f.visible(e.fields()))
                 .map(f -> e.fields().getOrDefault(f.id(), List.of())).filter(v -> !v.isEmpty() && !v.get(0).isBlank())
@@ -227,12 +236,13 @@ final class ElementOptions {
     private void selected(Layer layer, Element e) {
         var desc = draft.descriptor();
         int half = (w - 4) / 2;
+        int index = draft.visible().indexOf(e);
+        String prefix = layer.cardinality() == Cardinality.ORDERED ? ordinal(desc, layer, index + 1) + "   " : "";
         rows.add(y -> {
-            hud.button(x, y, w - 25, describe(desc, e), true, viewport::focus);
+            hud.button(x, y, w - 25, prefix + describe(desc, e), true, viewport::focus);
             hud.button(x + w - 21, y, 21, "×", false, () -> draft.select(""));
         });
         if (can(Action.REORDER)) {
-            int index = draft.visible().indexOf(e);
             rows.add(y -> {
                 if (index > 0) hud.button(x, y, half, t("earlier"), false, () -> workspace.message(draft.reorder(-1)));
                 if (index + 1 < draft.visible().size())

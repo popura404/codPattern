@@ -73,6 +73,23 @@ public final class TeleportControllerTest {
         next.discard();
         check(!next.dirty() && form.dirty());
         System.out.println("PASS independent map/default drafts, stale edits and unknown write outcomes");
+        check(!form.canClear() && !next.canClear() && out.isEmpty());
+        var customized = new TeleportSettings(room, Optional.of(position), Optional.of(defaults), position, "r2", true, "", true);
+        next.open(room);
+        next.accept(MapAdminResponsePacket.teleport(out.remove(), OK, "", customized));
+        check(next.canClear());
+        next.edit("minecraft:overworld", "2", "4", "1", "0");
+        next.clear();
+        check(!next.canClear() && out.isEmpty());
+        next.discard();
+        next.clear();
+        next.clear();
+        var clear = out.remove();
+        check(clear.equals(MapAdminRequestPacket.clearEndPoint(catalog.session(), clear.requestId(), room, "r2"))
+                && out.isEmpty() && !next.canClear());
+        next.accept(MapAdminResponsePacket.teleport(clear, OK, "saved", settings));
+        check(!next.canClear() && next.settings().point().isEmpty() && next.canFillDefault() && !next.dirty());
+        System.out.println("PASS map override clear only when selected, configured, clean and idle");
     }
 
     private static void check(boolean condition) {

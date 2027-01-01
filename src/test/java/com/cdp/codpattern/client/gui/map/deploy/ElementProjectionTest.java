@@ -16,7 +16,7 @@ public final class ElementProjectionTest {
     private static final String GLOBAL = "global";
     private static final DeploymentDescriptor SPEC = new DeploymentDescriptor("example", ResourceLocation.parse("test:scene"),
             1,true,true,List.of(layer("point",Shape.POINT,List.of("feet")),layer("box",Shape.BOX,List.of("a","b")),
-            layer("node",Shape.OBJECT,List.of("start","end","use"))),Set.of(Access.READ),List.of());
+            layer("node",Shape.OBJECT,List.of("start","end","use"))),Set.of(Access.READ));
     private static int checks;
 
     private static Layer layer(String id, Shape shape, List<String> keys) {
@@ -41,6 +41,16 @@ public final class ElementProjectionTest {
     public static void main(String[] args) {
         for (var size : List.of(new int[]{640,360},new int[]{960,540},new int[]{1280,720},new int[]{2560,1440}))
             checkScene(size[0],size[1]);
+        var layer = SPEC.layer("box");
+        var extended = new Layer(layer.section(), layer.id(), layer.scope(), layer.keys(), layer.shape(),
+                layer.cardinality(), layer.max(), layer.anchors(), layer.fields(), layer.actions(),
+                layer.owner(), "", "", BoxHeight.EXTEND_FLAT_UP);
+        check(ElementProjection.box(extended, BlockPos.ZERO, BlockPos.ZERO).getYsize() == 2,
+                "coincident corners include the block above");
+        check(ElementProjection.box(extended, new BlockPos(1, 2, 3), new BlockPos(4, 2, 1)).maxY == 4,
+                "flat preview height");
+        check(ElementProjection.box(extended, new BlockPos(1, 3, 3), new BlockPos(4, 2, 1)).maxY == 4,
+                "multiple heights are exact");
         checkBudget();
         for (int count : new int[]{50,500,2000,8192}) measure(count);
         System.out.println("ElementProjection checks=" + checks);

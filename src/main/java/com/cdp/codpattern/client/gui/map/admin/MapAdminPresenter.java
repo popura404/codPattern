@@ -143,6 +143,10 @@ public final class MapAdminPresenter {
             case CURRENT -> teleport.current();
             case FILL -> teleport.fillDefault();
             case SAVE -> teleport.save();
+            case CLEAR_POINT -> {
+                if (teleport.canClear()) prompt = new Prompt(CLEAR_POINT, t("clear"),
+                        t("confirm_clear", teleport.room().mapName(), teleport.room().gameType()));
+            }
             case DIMENSION, X, Y, Z, YAW -> {
                 Action field = intent.action();
                 if (teleport.editable()) teleport.edit(field == DIMENSION ? value : teleport.dimension(),
@@ -187,6 +191,9 @@ public final class MapAdminPresenter {
                 else admin.discardName();
             }
             next.run();
+        } else if (prompt.type() == CLEAR_POINT && intent.action() == ACCEPT) {
+            prompt = null;
+            teleport.clear();
         } else if (intent.action() == ACCEPT && admin.confirmation() != null) {
             prompt = null;
             admin.confirm(true);

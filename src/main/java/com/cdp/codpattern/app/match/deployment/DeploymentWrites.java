@@ -1,6 +1,7 @@
 package com.cdp.codpattern.app.match.deployment;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access;
 import com.cdp.codpattern.app.match.deployment.DeploymentSessionService.Session;
 import com.cdp.codpattern.network.map.CreateDeployment;
 import com.cdp.codpattern.network.map.DeploymentReceipt;
@@ -30,15 +31,17 @@ public final class DeploymentWrites {
     private final HashMap<UUID, Outcome> receipts = new HashMap<>();
 
     public static void create(ServerPlayer player, CreateDeployment request) {
-        submit(player, request.session(), request.operation(), request.sequence(), request.data(),
-                () -> {
-                    var active = authorized(player, request.session());
-                    if (active == null || DeploymentSchema.find(request.data().mode()).isEmpty()
-                            || !DeploymentSources.allows(active, request.data().mode(),
-                            com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access.CREATE))
-                        return DeploymentResult.fail("denied");
-                    return DeploymentCreationService.create(player, request.data());
-                });
+        Supplier<String> check = () -> {
+            var active = authorized(player, request.session());
+            String mode = request.data().mode();
+            if (active == null || DeploymentSchema.find(mode).isEmpty()
+                    || !DeploymentSources.allows(active, mode, Access.CREATE)) return "denied";
+            return request.data().validate();
+        };
+        enqueue(player, request.session(), request.operation(), request.sequence(), request.data(), check, () -> {
+            String problem = check.get();
+            return problem.isEmpty() ? DeploymentCreationService.create(player, request.data()) : DeploymentResult.fail(problem);
+        }, null);
     }
 
     public static void receive(ServerPlayer player, DeploymentUpload frame) {
@@ -66,21 +69,26 @@ public final class DeploymentWrites {
             return;
         }
         if (complete == null) return;
-        submit(player, frame.session(), frame.operation(), frame.sequence(), fingerprint(complete), () -> {
-            DeploymentChangeSet changes;
-            try {
-                changes = DeploymentUpload.unpack(complete);
-            } catch (RuntimeException malformed) {
-                return DeploymentResult.fail("invalid_target");
-            }
-            var base = session.baseline;
-            if (base == null || !base.room().equals(changes.room()) || !base.revision().equals(changes.revision()))
-                return DeploymentResult.fail("stale");
-            if (!DeploymentSources.allows(session, base.room().gameType(),
-                    com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access.SAVE))
-                return DeploymentResult.fail("denied");
-            return DeploymentCommitService.commit(player, base, changes);
-        });
+        final DeploymentChangeSet changes;
+        try {
+            changes = DeploymentUpload.unpack(complete);
+        } catch (RuntimeException malformed) {
+            reject(player, frame, "invalid_target");
+            return;
+        }
+        var base = session.baseline;
+        Supplier<String> check = () -> {
+            var mode = changes.room().gameType();
+            if (DeploymentSchema.find(mode).isEmpty() || !DeploymentSources.allows(session, mode, Access.SAVE)
+                    || changes.range() != null && !DeploymentSources.allows(session, mode, Access.RESIZE)) return "denied";
+            if (base == null || base != session.baseline || !base.room().equals(changes.room())
+                    || !base.revision().equals(changes.revision())) return "stale";
+            return base.blocked().isEmpty() ? "" : "write_blocked";
+        };
+        enqueue(player, frame.session(), frame.operation(), frame.sequence(), fingerprint(complete), check, () -> {
+            String problem = check.get();
+            return problem.isEmpty() ? DeploymentCommitService.commit(player, base, changes) : DeploymentResult.fail(problem);
+        }, null);
     }
 
     private static void reject(ServerPlayer player, DeploymentUpload frame, String code) {
@@ -99,17 +107,13 @@ public final class DeploymentWrites {
     static Session authorized(ServerPlayer player, UUID token) {
         if (!player.server.isSameThread()) throw new IllegalStateException("Deployment off server thread");
         var session = DeploymentSessionService.find(player);
-        return session != null && session.grant.kind() == ToolKind.DEPLOYMENT
+        return session != null && session.extension.page == null && session.grant.kind() == ToolKind.DEPLOYMENT
                 && session.grant.session().equals(token) ? session : null;
     }
 
-    static void submit(ServerPlayer player, UUID token, UUID op, long seq, Object payload,
-                       Supplier<DeploymentResult> action) {
-        enqueue(player, token, op, seq, payload, action, null);
-    }
-
     static DeploymentResult enqueue(ServerPlayer player, UUID token, UUID op, long seq, Object payload,
-                                     Supplier<DeploymentResult> action, Consumer<DeploymentResult> reply) {
+                                     Supplier<String> check, Supplier<DeploymentResult> action,
+                                     Consumer<DeploymentResult> reply) {
         var session = authorized(player, token);
         String error;
         if (session == null) error = "expired";
@@ -130,9 +134,12 @@ public final class DeploymentWrites {
                 else return DeploymentResult.fail("queued");
             } else if (seq <= session.sequence) error = "stale";
             else {
-                session.touched = player.server.getTickCount();
-                state.pending = new Pending(++nextOrder, session.touched, op, seq, payload, action, reply);
-                return DeploymentResult.fail("queued");
+                error = check.get();
+                if (error.isEmpty()) {
+                    session.touched = player.server.getTickCount();
+                    state.pending = new Pending(++nextOrder, session.touched, op, seq, payload, action, reply);
+                    return DeploymentResult.fail("queued");
+                }
             }
         }
         DeploymentDiagnostics.rejected(player.server);

@@ -12,6 +12,8 @@ import com.google.gson.JsonParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +28,37 @@ public final class DeploymentFacilities {
     private DeploymentFacilities() {}
     private static final Gson JSON = new Gson();
     private static final Map<ServerMapStorage, LinkedHashMap<UUID, Ticket>> WAITING = new WeakHashMap<>();
+
+    /**
+     * Forward server-side facility Block.onRemove calls before super. This can only revoke
+     * a physical claim. A power change alone does not remove the underlying facility.
+     */
+    public static void onRemoved(ServerLevel level, BlockPos pos, BlockState previous, BlockState next) {
+        FacilityReplacements.removed(level, pos, previous, next);
+    }
+
+    /**
+     * Check the exact live state immediately before mirroring a gameplay change. This is only a
+     * veto: the caller must first validate its own room, dimension, position, block and facing.
+     * No chunk is loaded and no ownership or edit permission is granted. Do not cache the result.
+     */
+    public static boolean matchesForSync(ServerLevel level, BlockPos pos, BlockState expected) {
+        if (level == null || pos == null || expected == null || !level.getServer().isSameThread()
+                || !level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        return chunk != null && !expected.isAir() && chunk.getBlockState(pos).equals(expected)
+                && !FacilityReplacements.invalidated(chunk, pos);
+    }
+
+    /**
+     * Confirm an existing runtime cleanup before retiring its own recovery record. Server thread,
+     * loaded chunks only, at most 2048 coordinates. False or an exception requires retaining the
+     * record. This never removes a block or transfers ownership.
+     */
+    public static boolean confirmRemoval(ServerLevel level, Block removed, Collection<BlockPos> positions)
+            throws IOException {
+        return DeploymentBlocks.confirmRemoval(level, removed, positions);
+    }
 
     /** Only checksums persist in the management record. Reconstruct positions from the verified archive. */
     public record Approval(String definition, String source, String target) {

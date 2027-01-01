@@ -11,7 +11,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraftforge.event.level.ChunkDataEvent;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -41,6 +43,8 @@ public final class DeploymentBlockGameTests {
         h.assertTrue((origin.getX() >> 4) != (opposite.getX() >> 4)
                 || (origin.getZ() >> 4) != (opposite.getZ() >> 4), "Expected a chunk seam");
         testImages(h, origin, opposite);
+        externalReplacement(h, origin);
+        confirmRuntimeCleanup(h, origin, opposite);
         System.out.println("PASS T11 cross-chunk replay, durable barrel, third-party inventory and neighbour guard");
         int tick = 0;
         for (int count : new int[]{1, 64, 256}) {
@@ -55,6 +59,76 @@ public final class DeploymentBlockGameTests {
                     }
                 });
             }
+        }
+    }
+
+    private static void externalReplacement(GameTestHelper h, BlockPos pos) throws IOException {
+        var level = h.getLevel();
+        var server = level.getServer();
+        var placed = prepare(level, pos, "external", AIR, GOLD, false);
+        apply(server, ROOM, List.of(placed), true);
+        try {
+            var existing = level.getBlockState(pos);
+            h.assertTrue(DeploymentFacilities.matchesForSync(level, pos, existing)
+                    && !DeploymentFacilities.matchesForSync(level, pos, Blocks.IRON_BLOCK.defaultBlockState())
+                    && !DeploymentFacilities.matchesForSync(level, pos.atY(level.getMaxBuildHeight()), existing),
+                    "Runtime sync did not require the exact live state inside the world");
+            var remote = pos.offset(1000000, 0, 1000000);
+            var cache = level.getChunkSource();
+            h.assertTrue(cache.getChunkNow(remote.getX() >> 4, remote.getZ() >> 4) == null
+                    && !DeploymentFacilities.matchesForSync(level, remote, existing)
+                    && cache.getChunkNow(remote.getX() >> 4, remote.getZ() >> 4) == null, "Loaded a remote chunk");
+            h.assertTrue(!java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> DeploymentFacilities.matchesForSync(level, pos, existing)).join(), "Off-thread sync");
+            var remove = prepare(level, pos, "external", GOLD, AIR, false);
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            DeploymentFacilities.onRemoved(level, pos, existing, level.getBlockState(pos));
+            level.setBlock(pos, existing, 2);
+            h.assertTrue(!DeploymentFacilities.matchesForSync(level, pos, existing),
+                    "Mirrored gameplay state to an identical replacement");
+            refused(h, () -> prepare(level, pos, "external", GOLD, AIR, false), "Adopted a replacement");
+            refused(h, () -> prepare(level, pos, "external", GOLD, GOLD, true), "Repaired a foreign cell");
+            refused(h, () -> apply(server, ROOM, List.of(remove), true), "Deleted on replay");
+            refused(h, () -> apply(server, ROOM, List.of(placed), false), "Deleted on rollback");
+            refused(h, () -> durable(server, ROOM, List.of(placed), true), "Confirmed a foreign image");
+            h.assertTrue(level.getBlockState(pos).equals(existing), "Changed foreign replacement");
+
+            // Flush through the normal chunk save hooks and decode a new instance with the same address.
+            h.assertTrue(DeploymentFacilities.confirmRemoval(level, Blocks.STONE, List.of(pos)), "Flush failed");
+            var chunk = level.getChunkAt(pos);
+            var saved = level.getChunkSource().chunkMap.read(chunk.getPos()).join().orElseThrow();
+            var copy = new LevelChunk(level, chunk.getPos());
+            FacilityReplacements.load(new ChunkDataEvent.Load(copy, saved, ChunkStatus.ChunkType.LEVELCHUNK));
+            h.assertTrue(FacilityReplacements.invalidated(copy, pos)
+                    && !FacilityReplacements.invalidated(copy, pos.above()), "Lost removal or contaminated neighbour");
+            var damaged = saved.copy();
+            damaged.putString("codpattern:removed_facilities_v1", "future data");
+            var other = new LevelChunk(level, chunk.getPos());
+            FacilityReplacements.load(new ChunkDataEvent.Load(other, damaged, ChunkStatus.ChunkType.LEVELCHUNK));
+            var output = new net.minecraft.nbt.CompoundTag();
+            FacilityReplacements.save(new ChunkDataEvent.Save(other, level, output));
+            h.assertTrue(FacilityReplacements.invalidated(other, pos.above())
+                    && "future data".equals(output.getString("codpattern:removed_facilities_v1")),
+                    "Unrecognized replacement data was discarded or authorized");
+
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            h.assertTrue(!DeploymentFacilities.matchesForSync(level, pos, existing),
+                    "Mirrored gameplay state to an identical replacement");
+            refused(h, () -> prepare(level, pos, "external", GOLD, AIR, false), "Implicit repair");
+            var repair = prepare(level, pos, "external", GOLD, GOLD, true);
+            apply(server, ROOM, List.of(repair), true);
+            h.assertTrue(DeploymentFacilities.matchesForSync(level, pos, existing)
+                    && !FacilityReplacements.invalidated(chunk, pos)
+                    && FacilityReplacements.invalidated(copy, pos)
+                    && durable(server, ROOM, List.of(repair), true), "Repair evidence missing or shared between chunks");
+            apply(server, ROOM, List.of(remove), true);
+            h.assertTrue(level.getBlockState(pos).is(Blocks.AIR)
+                    && !DeploymentFacilities.matchesForSync(level, pos, Blocks.AIR.defaultBlockState()),
+                    "Removal after repair failed or air granted sync");
+            System.out.println("PASS runtime sync refuses stale, replaced, cold, air and off-thread states");
+            System.out.println("PASS identical external replacement denied across replay, chunk reload and rollback");
+        } finally {
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
         }
     }
 
@@ -111,6 +185,47 @@ public final class DeploymentBlockGameTests {
         } finally {
             // The executor rejects any third image, also during test cleanup.
             apply(server, ROOM, both, false);
+        }
+    }
+
+    private static void confirmRuntimeCleanup(GameTestHelper h, BlockPos p, BlockPos q) throws IOException {
+        var level = h.getLevel();
+        var positions = List.of(p, q);
+        var left = level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
+        var right = level.getChunkSource().getChunkNow(q.getX() >> 4, q.getZ() >> 4);
+        h.assertTrue(left != null && right != null && left != right, "requires two loaded chunks");
+        try {
+            var images = List.of(prepare(level, p, "a", AIR, GOLD, false),
+                    prepare(level, q, "b", AIR, GOLD, false));
+            apply(level.getServer(), ROOM, images, true);
+            h.assertTrue(durable(level.getServer(), ROOM, images, true), "runtime setup did not reach disk");
+            h.assertTrue(!DeploymentFacilities.confirmRemoval(level, Blocks.GOLD_BLOCK, positions),
+                    "cannot confirm a live marker");
+            level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(q, Blocks.IRON_BLOCK.defaultBlockState(), 2);
+            // Simulate a delayed save in the first chunk. A clean flag alone is not proof.
+            left.setUnsaved(false);
+            h.assertTrue(!DeploymentFacilities.confirmRemoval(level, Blocks.GOLD_BLOCK, positions)
+                    && left.isUnsaved(), "persisted marker lost its retry");
+            h.assertTrue(DeploymentFacilities.confirmRemoval(level, Blocks.GOLD_BLOCK, positions)
+                    && level.getBlockState(q).is(Blocks.IRON_BLOCK), "do not replace an unrelated block");
+            refused(h, () -> DeploymentFacilities.confirmRemoval(level, Blocks.GOLD_BLOCK,
+                    java.util.Collections.nCopies(2049, p)), "oversized removal confirmation");
+            var remote = p.offset(100000, 0, 0);
+            try {
+                DeploymentFacilities.confirmRemoval(level, Blocks.GOLD_BLOCK, List.of(remote));
+                h.fail("confirmed an unloaded chunk");
+            } catch (DeploymentBlocks.Unavailable expected) {
+                h.assertTrue(!level.hasChunkAt(remote), "confirmation loaded a chunk");
+            }
+            System.out.println("PASS runtime cleanup waits for disk, preserves foreign block and never loads chunks");
+        } finally {
+            for (var pos : positions) {
+                if (level.getBlockState(pos).is(Blocks.GOLD_BLOCK) || level.getBlockState(pos).is(Blocks.IRON_BLOCK))
+                    level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            }
+            left.setUnsaved(true);
+            right.setUnsaved(true);
         }
     }
 

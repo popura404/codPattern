@@ -1,21 +1,21 @@
 package com.cdp.codpattern.client.gui.map.shared;
 
+import com.cdp.codpattern.client.gui.map.deploy.DeploymentContentPages;
+import com.cdp.codpattern.network.map.DeploymentCommands;
 import com.cdp.codpattern.adapter.forge.network.DeploymentChannel;
 import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.deployment.ToolGrant;
 import com.cdp.codpattern.app.match.deployment.DeploymentResult;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentSummary;
-import com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.Capability;
+import com.cdp.codpattern.network.map.DeploymentHandshake.Capability;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentView;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentProblem;
-import com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.Feet;
+import com.cdp.codpattern.network.map.DeploymentCommands.Feet;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.network.map.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.Connection;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.InteractionHand;
 import java.util.*;
 import java.util.function.BiConsumer;
 import static com.cdp.codpattern.network.map.DeploymentPayload.*;
@@ -42,25 +42,29 @@ public final class DeploymentLink {
         return c != null && c.access().contains(access);
     }
 
-    static void open(Connection connection, MapToolRequest request, ResourceLocation key, InteractionHand hand) {
-        send(connection, request.token(), UUID.randomUUID(), request.sequence(), "open", "grant",
-                pack(512, b -> { b.writeResourceLocation(key); b.writeEnum(hand); }),
-                (data, error) -> MapToolsClient.reply(connection, data == null
-                        ? new MapToolReply(request.token(), request.sequence(), null, error)
-                        : unpack(data, 1024, MapToolReply::decode)));
-    }
-
     static void start(Connection connection, ToolGrant grant) {
         clear();
-        if (!DeploymentChannel.present(connection)) return;
+        if (grant.source() == com.cdp.codpattern.app.match.deployment.ToolSource.LEGACY_CREATOR
+                || grant.source() == com.cdp.codpattern.app.match.deployment.ToolSource.LEGACY_SPAWN
+                || !DeploymentChannel.present(connection)) return;
         current = grant;
         var modes = ModeModules.catalog().deploymentProviders().values().stream()
-                .map(p -> new Capability(p.descriptor().mode(), p.descriptor().fingerprint(), EnumSet.allOf(Access.class)))
+                .map(p -> new Capability(p.descriptor().mode(), DeploymentHandshake.fingerprint(p), p.descriptor().unifiedAccess()))
                 .toList();
         if (modes.size() > 128) return;
         send(connection, grant.session(), UUID.randomUUID(), MapToolsClient.next(), "catalog", "catalog",
                 DeploymentHandshake.encode(modes), (data, error) -> {
-                    if (data != null) negotiated = DeploymentHandshake.decode(data);
+                    if (data != null) {
+                        var reply = DeploymentHandshake.decode(data);
+                        var accepted = new LinkedHashMap<String, Capability>();
+                        for (var local : modes) {
+                            var remote = reply.get(local.mode());
+                            if (remote != null && local.fingerprint().equals(remote.fingerprint())
+                                    && remote.access().contains(Access.READ) && local.access().containsAll(remote.access()))
+                                accepted.put(local.mode(), remote);
+                        }
+                        negotiated = Map.copyOf(accepted);
+                    }
                     var next = waiting;
                     waiting = null;
                     if (next != null) next.run();
@@ -79,7 +83,8 @@ public final class DeploymentLink {
                         if (data == null) { done.accept(null, error); return; }
                         var view = decode(data);
                         if (!room.equals(view.room()) || !grant.dimension().equals(view.dimension())
-                                || !negotiated.get(room.gameType()).fingerprint().equals(view.fingerprint()))
+                                || !ModeModules.catalog().deploymentProvider(room.gameType()).orElseThrow()
+                                .descriptor().fingerprint().equals(view.fingerprint()))
                             done.accept(null, "stale");
                         else done.accept(view, "");
                     });
@@ -141,6 +146,44 @@ public final class DeploymentLink {
         return true;
     }
 
+    private static boolean page(ToolGrant grant, String action, byte[] request, BiConsumer<byte[], String> done) {
+        var listener = Minecraft.getInstance().getConnection();
+        if (!MapToolsClient.active(grant) || listener == null || pending.containsKey(action)) return false;
+        send(listener.getConnection(), grant.session(), UUID.randomUUID(), MapToolsClient.next(), action, action,
+                request, done);
+        return true;
+    }
+
+    public static boolean openPage(ToolGrant grant, DeploymentPages.Open request, BiConsumer<UUID, String> done) {
+        return page(grant, "page_open", DeploymentPages.encode(request),
+                (bytes, error) -> done.accept(bytes == null ? null : DeploymentPages.id(bytes), error));
+    }
+
+    public static boolean target(ToolGrant grant, DeploymentPages.Target request, BiConsumer<UUID, String> done) {
+        return page(grant, "page_target", DeploymentPages.encode(request),
+                (bytes, error) -> done.accept(bytes == null ? null : DeploymentPages.id(bytes), error));
+    }
+
+    public static boolean pick(ToolGrant grant, DeploymentPages.Pick request,
+                               BiConsumer<net.minecraft.core.BlockPos, String> done) {
+        return page(grant, "page_pick", DeploymentPages.encode(request),
+                (bytes, error) -> done.accept(bytes == null ? null : unpack(bytes, 8, b -> b.readBlockPos()), error));
+    }
+
+    public static void stopPicking(ToolGrant grant, DeploymentPages.Stop request) {
+        pending.remove("page_pick");
+        page(grant, "page_stop", DeploymentPages.encode(request), (bytes, error) -> {});
+    }
+
+    public static boolean closePage(ToolGrant grant, UUID id, java.util.function.Consumer<String> done) {
+        cancelPageRequests();
+        return page(grant, "page_close", DeploymentPages.encode(id), (bytes, error) -> done.accept(error));
+    }
+
+    private static void cancelPageRequests() {
+        pending.keySet().removeIf(k -> k.startsWith("page_"));
+    }
+
     public static boolean problems(ToolGrant grant, UUID operation, java.util.function.Consumer<List<DeploymentProblem>> done) {
         var listener = Minecraft.getInstance().getConnection();
         if (!MapToolsClient.active(grant) || listener == null) return false;
@@ -179,6 +222,10 @@ public final class DeploymentLink {
     public static void receive(Connection connection, DeploymentFrame frame) {
         var mc = Minecraft.getInstance();
         if (mc.getConnection() == null || mc.getConnection().getConnection() != connection || mc.player == null) return;
+        if ("page_end".equals(frame.action()) && current != null && current.session().equals(frame.session())) {
+            if (frame.total() == 0 && DeploymentContentPages.ended(current, frame.operation())) cancelPageRequests();
+            return;
+        }
         for (var e : pending.entrySet()) {
             var r = e.getValue();
             if (r.connection() != connection || !r.token().equals(frame.session()) || r.sequence() != frame.sequence()

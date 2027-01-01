@@ -1,14 +1,11 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
-import static com.cdp.codpattern.app.match.deployment.DeploymentBatch.supportingFloor;
-
 import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking;
 import com.cdp.codpattern.app.match.deployment.api.*;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
 import com.cdp.codpattern.client.gui.map.shared.DeploymentLink;
-import com.cdp.codpattern.network.map.DeploymentDeltaWire;
-import com.cdp.codpattern.network.map.DeploymentFrame;
+import com.cdp.codpattern.network.map.DeploymentCommands;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import java.util.UUID;
@@ -84,7 +81,12 @@ public final class DeploymentWorkspace {
     private CreationDraft creation;
     private PointDraft draft;
     private float yaw;
-    private boolean writing, closed, uncertain, finish;
+    private boolean writing, opening, closed, uncertain, finish;
+    private record Remembered(RoomId room, String layer, String scope, String id) {}
+    private record AfterRead(RoomId room, String revision, Runnable action) {}
+    private Remembered remembered;
+    private Runnable afterWrite;
+    private AfterRead afterRead;
     private RoomId created;
     private String target = "";
     private String notice = "";
@@ -130,7 +132,69 @@ public final class DeploymentWorkspace {
     public List<Point> layer() { return layer; }
     public String error() { return error; }
     public boolean loading() { return pending != 0 || catalog.loadingList(); }
-    public boolean writing() { return writing; }
+    public boolean writing() { return writing || opening || afterRead != null; }
+    boolean uncertain() { return uncertain; }
+    void opening(boolean value) {
+        opening = value;
+        if (value) cancelPending();
+    }
+
+    void rememberSelection() {
+        if (elements == null) return;
+        var selected = elements.selected();
+        remembered = new Remembered(elements.base().room(), elements.layer().id(), elements.scope(),
+                selected == null ? "" : selected.id());
+    }
+
+    private void readFinished(RoomId room, String revision) {
+        var selection = remembered;
+        remembered = null;
+        if (selection != null && elements != null && selection.room().equals(room)) {
+            elements.layer(selection.layer(), selection.scope());
+            elements.select(selection.id());
+            if (!selection.id().isEmpty() && elements.selected() == null) notice("selection_lost");
+        }
+        var next = afterRead;
+        afterRead = null;
+        if (next == null) return;
+        if (!closed && next.room().equals(room) && (next.revision().isEmpty() || next.revision().equals(revision))
+                && !dirty() && !uncertain) next.action().run();
+        else notice("stale");
+    }
+
+    /** Navigation is released only by a confirmed save and its matching authoritative read. */
+    void transition(boolean save, Runnable action) {
+        if (closed || writing() || uncertain || loading()) return;
+        if (save) {
+            afterWrite = action;
+            if (creation != null) register();
+            else save(false);
+            if (!writing) afterWrite = null;
+        } else if (creation != null) {
+            if (finishCreation(true)) action.run();
+        } else if (elements != null) {
+            var previous = elements.base();
+            rememberSelection();
+            if (!elements.discard()) { cancelNavigation(); notice("discard_failed"); return; }
+            elements = null;
+            afterRead = new AfterRead(previous.room(), "", action);
+            load();
+        } else if (draft != null) {
+            discard(false);
+            if (!dirty()) action.run();
+        }
+    }
+
+    private void published(DeploymentResult result) {
+        if (afterWrite != null) afterRead = new AfterRead(result.room(), result.revision(), afterWrite);
+        afterWrite = null;
+    }
+
+    private void cancelNavigation() {
+        remembered = null;
+        afterWrite = null;
+        afterRead = null;
+    }
     public CreationDraft creation() { return creation; }
     public PointDraft draft() { return draft; }
     public String target() { return target; }
@@ -193,17 +257,7 @@ public final class DeploymentWorkspace {
         if (elements != null) {
             var r = resizing() ? selection().data() : elements.bounds();
             if (r == null || r.first() == null || r.second() == null) return 0;
-            int count = 0;
-            var bounds = new com.phasetranscrystal.fpsmatch.core.data.AreaData(r.first(),r.second()).getBlockInclusiveAABB();
-            for (var e : elements.elements()) {
-                for (var a : e.anchors().entrySet()) {
-                    var pos = a.getValue();
-                    if (!bounds.contains(pos.getCenter()) && !(bounds.contains(pos.above().getCenter())
-                            && supportingFloor(elements.descriptor(), elements.descriptor().layer(e.layer()),
-                            a.getKey(), pos.getY(), bounds.minY))) { count++; break; }
-                }
-            }
-            return count;
+            return elements.outside(r);
         }
         return draft == null ? 0 : resizing() ? selection().outsideCount()
                 : draft.changes().range() == null ? 0 : draft.outsideCount();
@@ -233,6 +287,7 @@ public final class DeploymentWorkspace {
     }
     public String dimension() { return grant.dimension(); }
     public String notice() {
+        if (opening) return "page_opening";
         if (writing) return creation == null ? "saving" : "registering";
         if (uncertain) return "unknown_result";
         if (creation == null) {
@@ -253,8 +308,14 @@ public final class DeploymentWorkspace {
     }
 
     public void refresh() {
-        if (writing) return;
-        if (creation != null) creation.flush();
+        if (closed || writing()) return;
+        if (creation != null) {
+            if (creation.operation() != null) {
+                checkCreation(creation);
+                return;
+            }
+            creation.flush();
+        }
         if (invalidate()) catalog.refresh();
     }
 
@@ -262,7 +323,7 @@ public final class DeploymentWorkspace {
         if (writing || catalog.loadingList() || catalog.visible().stream().noneMatch(row -> row.roomId().equals(room))) return;
         if (!stashElements()) return;
         legacyCreation = null;
-        if (creation != null) leave(false);
+        if (creation != null && !leave(false)) return;
         catalog.select(room);
         load();
     }
@@ -275,7 +336,7 @@ public final class DeploymentWorkspace {
         }
         RoomId before = catalog.selected();
         catalog.mode(id);
-        if (!Objects.equals(before, catalog.selected())) load();
+        if (!Objects.equals(before, catalog.selected()) || snapshot == null && extension == null) load();
     }
 
     public void accept(MapAdminResponsePacket response) {
@@ -287,16 +348,17 @@ public final class DeploymentWorkspace {
             }
             if (legacy != null) openLegacy();
             else if (creation == null) load();
-        }
+        } else cancelNavigation();
     }
 
     private void openLegacy() {
         var input = legacy;
         legacy = null;
         if (input.creator()) {
-            legacyCreation = input;
-            if (newMap(input.mode())) return;
-            notice("legacy_partial");
+            var original = DeploymentSchema.find(input.mode()).filter(DeploymentSchema::create);
+            if (input.mode().isBlank() || original.isPresent()) legacyCreation = input;
+            if (original.isPresent() && newMap(original.get().mode())) return;
+            notice(original.isEmpty() && !input.mode().isBlank() ? "legacy_target" : "legacy_partial");
         } else {
             var room = input.room();
             if (room != null && catalog.maps().stream().anyMatch(row -> room.equals(row.roomId()))) {
@@ -350,10 +412,15 @@ public final class DeploymentWorkspace {
     private void load(String checkedRevision, List<DeploymentProblem> savedIssues) {
         if (!invalidate()) return;
         var target = catalog.selected();
-        if (target == null) return;
+        if (target == null) {
+            if (remembered != null && !remembered.id().isEmpty()) notice("selection_lost");
+            cancelNavigation();
+            return;
+        }
         if (DeploymentSchema.find(target.gameType()).isEmpty()) {
             if (com.cdp.codpattern.app.match.ModeModules.catalog().deploymentProvider(target.gameType()).isEmpty()) {
                 error = "unsupported";
+                cancelNavigation();
                 return;
             }
             started = millis.getAsLong();
@@ -364,7 +431,7 @@ public final class DeploymentWorkspace {
                         pending = 0;
                         extension = view;
                         error = view == null ? failure : view.blocked();
-                        if (view == null) return;
+                        if (view == null) { cancelNavigation(); return; }
                         var descriptor = ModeModules.catalog().deploymentProvider(target.gameType()).orElseThrow().descriptor();
                         elements = new ElementDraft(descriptor,view,store);
                         if (!savedIssues.isEmpty() && view.revision().equals(checkedRevision) && !elements.dirty())
@@ -374,14 +441,16 @@ public final class DeploymentWorkspace {
                             verifySave();
                         } else if (elements.conflict()) notice("conflict");
                         else if (elements.dirty()) notice("restored");
+                        readFinished(target, view.revision());
                     });
-            if (pending <= 0) { pending = 0; error = "unsupported"; }
+            if (pending <= 0) { pending = 0; error = "unsupported"; cancelNavigation(); }
             return;
         }
         started = millis.getAsLong();
         pending = read.apply(grant, target);
         if (pending <= 0) {
             pending = 0;
+            cancelNavigation();
             error = "expired";
         }
     }
@@ -393,6 +462,7 @@ public final class DeploymentWorkspace {
         var input = pendingImport;
         pendingImport = null;
         if (data == null) {
+            cancelNavigation();
             error = failure == null || failure.isBlank() ? "error" : failure;
             return true;
         }
@@ -404,6 +474,7 @@ public final class DeploymentWorkspace {
         snapshot = draft == null ? data : draft.snapshot();
         if (input != null) importPoint(input);
         else if (!data.teams().isEmpty()) layer(data.teams().get(0), SpawnPointKind.INITIAL);
+        readFinished(room, data.revision());
         return true;
     }
 
@@ -426,9 +497,10 @@ public final class DeploymentWorkspace {
         if (creation != null && !writing) creation.tick();
         if (draft != null && !writing) draft.tick();
         if (elements != null && !writing) elements.tick();
-        catalog.tick();
+        if (catalog.tick()) cancelNavigation();
         if (pending != 0 && millis.getAsLong() - started >= 15_000L) {
             pending = 0;
+            cancelNavigation();
             error = "timeout";
         }
     }
@@ -443,7 +515,7 @@ public final class DeploymentWorkspace {
     public boolean newMap(String mode) {
         if (closed || writing || catalog.loadingList() || !canCreate(mode)) return false;
         if (creation != null && mode.equals(creation.mode())) return true;
-        if (creation != null) leave(false);
+        if (creation != null && !leave(false)) return false;
         if (!invalidate()) return false;
         creation = store.creation(mode);
         notice(legacyCreation != null ? legacyCreation.fill(creation) : creation.restored() ? "restored" : "");
@@ -461,7 +533,7 @@ public final class DeploymentWorkspace {
                     if (closed || creation != draft || !uncertain) return;
                     if (result.success() && room.equals(result.room()) && !result.revision().isBlank()) {
                         if (!draft.validate().isEmpty() || !draft.digest().equals(
-                                com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(draft.data()))) {
+                                com.cdp.codpattern.network.map.DeploymentCommands.digest(draft.data()))) {
                             notice("conflict");
                             return;
                         }
@@ -475,8 +547,7 @@ public final class DeploymentWorkspace {
     }
 
     private void followCreated(RoomId room) {
-        leave(true);
-        if (!invalidate()) return;
+        if (!leave(true) || !invalidate()) { cancelNavigation(); return; }
         created = room;
         catalog.follow(room);
     }
@@ -496,14 +567,16 @@ public final class DeploymentWorkspace {
 
     private boolean leave(boolean discard) {
         boolean ok = discard ? creation.discard() : creation.flush();
-        creation = null;
-        uncertain = false;
+        if (ok) {
+            creation = null;
+            uncertain = false;
+        }
         notice(ok ? "" : discard ? "discard_failed" : "memory_only");
         return ok;
     }
 
     boolean finishCreation(boolean discard) {
-        if (closed || writing || creation == null) return false;
+        if (closed || writing() || creation == null || discard && uncertain) return false;
         if (!discard && !creation.flush()) {
             notice("memory_only");
             return false;
@@ -512,8 +585,7 @@ public final class DeploymentWorkspace {
     }
 
     public void stopCreation(boolean discard) {
-        if (closed || writing || creation == null) return;
-        leave(discard);
+        if (!finishCreation(discard)) return;
         if (!catalog.loadingList()) load();
     }
 
@@ -538,7 +610,7 @@ public final class DeploymentWorkspace {
         boolean extended = DeploymentSchema.find(data.mode()).isEmpty();
         if (extended) {
             if (!draft.submitted(java.util.UUID.randomUUID(),
-                    com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(data))) {
+                    com.cdp.codpattern.network.map.DeploymentCommands.digest(data))) {
                 notice("memory_only");
                 return;
             }
@@ -550,14 +622,15 @@ public final class DeploymentWorkspace {
             if (!result.success() || !target.equals(result.room()) || result.revision().isBlank()) {
                 String failure = result.success() ? "unknown_result" : result.error();
                 uncertain = "unknown_result".equals(failure) || extended && "recovery_required".equals(failure);
+                cancelNavigation();
                 if (extended && !uncertain) draft.submitted(null, null);
                 notice(failure);
                 return;
             }
+            published(result);
             followCreated(result.room());
         };
-        boolean sent = extended ? MapToolsClient.extended(grant, draft.operation(), "create",
-                com.cdp.codpattern.network.map.DeploymentCommands.create(data), done)
+        boolean sent = extended ? MapToolsClient.create(grant, draft.operation(), data, done)
                 : registration.submit(grant, data, done);
         if (!sent) {
             writing = false;
@@ -572,6 +645,7 @@ public final class DeploymentWorkspace {
     }
 
     public void close() {
+        cancelNavigation();
         if (!closed && creation != null) creation.flush();
         if (!closed && draft != null) draft.flush();
         if (!closed && elements != null) elements.flush();
@@ -661,7 +735,7 @@ public final class DeploymentWorkspace {
         return placeAt(current,id,anchor,pick,hit,null);
     }
 
-    private String placeAt(ElementDraft current, String id, String anchor, Pick pick, Hit hit, DeploymentAccess.Feet feet) {
+    private String placeAt(ElementDraft current, String id, String anchor, Pick pick, Hit hit, DeploymentCommands.Feet feet) {
         var level = Minecraft.getInstance().level;
         if (level == null || !level.dimension().location().toString().equals(grant.dimension())) return "wrong_dimension";
         var pos = DeploymentPicking.target(pick,hit,feet == null ? null : feet.position());
@@ -800,14 +874,15 @@ public final class DeploymentWorkspace {
         if (!elements.dirty()) { notice("no_changes"); return; }
         var current = elements;
         var op = UUID.randomUUID();
-        byte[] bytes;
+        String digest;
+        DeploymentDelta delta;
         try {
-            var delta = current.delta();
+            delta = current.delta();
             for (var e : delta.edits())
                 if (!DeploymentComponents.supports(current.descriptor().layer(e.key().layer()))) {
                     notice("component_missing"); return;
                 }
-            bytes = DeploymentDeltaWire.encode(delta);
+            digest = DeploymentCommands.digest(delta);
         } catch (IndexOutOfBoundsException e) {
             notice("too_large");
             return;
@@ -815,11 +890,11 @@ public final class DeploymentWorkspace {
             notice("invalid_target");
             return;
         }
-        if (!current.submitting(op,DeploymentFrame.digest(bytes))) { notice("memory_only"); return; }
+        if (!current.submitting(op,digest)) { notice("memory_only"); return; }
         writing = true;
         checked = null;
         notice("");
-        if (!MapToolsClient.extended(grant,op,"save",bytes,r -> complete(current,op,r,exit,false))) {
+        if (!MapToolsClient.save(grant,op,delta,r -> complete(current,op,r,exit,false))) {
             writing = false;
             uncertain = true;
             current.failed(true);
@@ -850,7 +925,8 @@ public final class DeploymentWorkspace {
                     || "queued".equals(code) || "recovery_required".equals(code);
             if ("feet_again".equals(code)) current.expireFeet();
             current.failed(uncertain);
-            if ("stale".equals(code) && !uncertain) load();
+            cancelNavigation();
+            if (("stale".equals(code) || "source_conflict".equals(code)) && !uncertain) load();
             notice(code);
             target = result.target();
             if (current == elements && !uncertain) {
@@ -864,11 +940,14 @@ public final class DeploymentWorkspace {
             }
             return;
         }
+        // confirmed() clears the draft, including layer, scope and selection.
+        rememberSelection();
         boolean cleared = current.confirmed();
         uncertain = false;
         if (!cleared) {
             writing = false;
             current.failed(true);
+            cancelNavigation();
             uncertain = true;
             notice("discard_failed");
             return;
@@ -878,6 +957,7 @@ public final class DeploymentWorkspace {
         Consumer<List<DeploymentProblem>> show = list -> {
             if (closed || elements != current) return;
             writing = false;
+            published(result);
             elements = null;
             load(result.revision(), list);
             notice(result.target().equals("no_changes") ? "no_changes" : list.isEmpty() ? "saved" : "saved_not_ready");
@@ -903,12 +983,15 @@ public final class DeploymentWorkspace {
             if (!result.success() || !changes.room().equals(result.room()) || result.revision().isBlank()) {
                 String failure = result.success() ? "unknown_result" : result.error();
                 uncertain = "unknown_result".equals(failure);
-                if ("stale".equals(failure)) load();
+                cancelNavigation();
+                if ("stale".equals(failure) || "source_conflict".equals(failure)) load();
                 notice(failure);
                 target = result.target();
                 return;
             }
             boolean discarded = current.discard();
+            if (discarded) published(result);
+            else cancelNavigation();
             draft = null;
             finish = exit && discarded;
             if (!finish) load();

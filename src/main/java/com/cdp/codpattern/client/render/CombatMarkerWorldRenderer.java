@@ -11,6 +11,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
@@ -60,12 +61,22 @@ public final class CombatMarkerWorldRenderer {
 
     public void draw(Matrix4fc viewProjection, Vec3 relative, Player player, boolean teammate,
                      @Nullable PlayerHealthBar health, float partialTick) {
+        drawMarker(viewProjection, relative, player, teammate, health, partialTick, player.getScoreboardName());
+    }
+
+    /** Submit a visible hostile mob to this frame's batch. The mode controls visibility and line of sight. */
+    public void drawEnemy(Matrix4fc viewProjection, Vec3 relative, LivingEntity entity) {
+        drawMarker(viewProjection, relative, entity, false, null, 0, entity.getDisplayName().getString());
+    }
+
+    private void drawMarker(Matrix4fc viewProjection, Vec3 relative, LivingEntity entity, boolean teammate,
+                            @Nullable PlayerHealthBar health, float partialTick, String label) {
         viewProjection.transform(clip.set((float) relative.x, (float) relative.y, (float) relative.z, 1f));
         if (!(clip.w > .05f) || Math.abs(clip.z) > clip.w) return;
         int x = Math.round(halfWidth * (1 + clip.x / clip.w));
         int y = Math.round(halfHeight * (1 - clip.y / clip.w));
         var style = teammate ? ALLY : ENEMY;
-        labels.add(new Label(x, y, player.getScoreboardName(), style));
+        labels.add(new Label(x, y, label, style));
         if (teammate && health == null) return;
         position(x, y);
         var ui = UiCanvas.of(graphics);
@@ -74,7 +85,7 @@ public final class CombatMarkerWorldRenderer {
             drawBar(ui, style, scale, health.ratio(), health.trailRatio(partialTick));
         } else {
             // A replacement entity can arrive between tick and render. Focus alone owns enemy visibility.
-            float current = PlayerHealthBar.fraction(player.getHealth(), player.getMaxHealth());
+            float current = PlayerHealthBar.fraction(entity.getHealth(), entity.getMaxHealth());
             drawBar(ui, style, scale, current, current);
         }
     }

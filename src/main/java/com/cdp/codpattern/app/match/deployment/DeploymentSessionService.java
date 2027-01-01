@@ -4,7 +4,6 @@ import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.match.deployment.DeploymentDiagnostics.Reason;
 import com.cdp.codpattern.adapter.forge.network.DeploymentChannel;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access;
-import com.cdp.codpattern.app.match.deployment.api.DeploymentToolBinding;
 import com.cdp.codpattern.network.map.DeploymentPage;
 import com.cdp.codpattern.network.map.LegacyToolBinding;
 import com.cdp.codpattern.network.map.MapAdminRequestPacket;
@@ -14,7 +13,6 @@ import com.mojang.logging.LogUtils;
 import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolAccessHelper;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -45,29 +43,20 @@ public final class DeploymentSessionService {
         final ToolGrant grant;
         final ItemStack openedStack;
         final ServerGamePacketListenerImpl connection;
-        final String boundMode;
-        final DeploymentToolBinding binding;
-        final CompoundTag openedTag;
         final DeploymentGateway.State extension = new DeploymentGateway.State();
         boolean oldHandleSeen;
+        UUID managementWindow;
         long sequence;
         int touched;
         DeploymentSnapshot baseline;
         final DeploymentWrites writes = new DeploymentWrites();
 
         Session(ServerPlayer owner, ToolGrant grant) {
-            this(owner, grant, "", null);
-        }
-
-        Session(ServerPlayer owner, ToolGrant grant, String boundMode, DeploymentToolBinding binding) {
             this.owner = owner;
             this.grant = grant;
             connection = owner.connection;
-            this.boundMode = boundMode;
-            this.binding = binding;
             var hand = grant.source().hand();
             openedStack = hand == null ? null : owner.getItemInHand(hand);
-            openedTag = binding == null || openedStack.getTag() == null ? null : openedStack.getTag().copy();
             touched = owner.server.getTickCount();
         }
     }
@@ -98,10 +87,8 @@ public final class DeploymentSessionService {
         if (player.server.getTickCount() - session.touched > TIMEOUT) return Reason.TIMEOUT;
         if (!session.grant.dimension().equals(player.level().dimension().location().toString())) return Reason.DIMENSION;
         if (!session.grant.world().equals(ToolWorldIdentity.get(player.server))) return Reason.WORLD;
-        if (DeploymentSources.valid(session)) return null;
         if (!ToolAccessHelper.hasAdminAccess(player)) return Reason.PERMISSION;
-        return session.binding != null && !java.util.Objects.equals(session.openedTag, session.openedStack.getTag())
-                ? Reason.TAG : Reason.SOURCE;
+        return session.grant.source().matches(player, session.grant.kind()) ? null : Reason.SOURCE;
     }
 
     static Session find(ServerPlayer player) {
@@ -133,10 +120,29 @@ public final class DeploymentSessionService {
 
     public static boolean permits(ServerPlayer player, MapAdminRequestPacket.Operation op) {
         var session = find(player);
-        if (session == null) return false;
+        if (session == null || session.extension.page != null) return false;
         if (session.grant.kind() != ToolKind.MANAGEMENT && op != MapAdminRequestPacket.Operation.LIST) return false;
         session.touched = player.server.getTickCount();
         return true;
+    }
+
+    /** Protocol 26 uses a per-window correlation id. Never carry it over to a replacement grant. */
+    public static boolean permits(ServerPlayer player, MapAdminRequestPacket request) {
+        var session = find(player);
+        if (session == null || session.extension.page != null) return false;
+        var op = request.operation();
+        if (session.grant.kind() == ToolKind.MANAGEMENT) {
+            if (op == MapAdminRequestPacket.Operation.LIST && request.offset() == 0 && session.managementWindow == null)
+                session.managementWindow = request.session();
+            switch (op) {
+                case RENAME, DELETE, FORCE_END, SAVE_DEFAULTS, SAVE_END_POINT, DELETE_RETRY, DELETE_CANCEL -> {
+                    if (!request.session().equals(session.grant.session())
+                            && !request.session().equals(session.managementWindow)) return false;
+                }
+                default -> { }
+            }
+        }
+        return permits(player, op);
     }
 
     static boolean limit(ServerPlayer player) {
@@ -154,6 +160,7 @@ public final class DeploymentSessionService {
         if (request.action() == CLOSE) {
             if (session != null && session.owner == player && session.grant.session().equals(request.token())) {
                 sessions.remove(player.getUUID());
+                DeploymentContent.end(session, false);
                 DeploymentChannel.cancel(player);
             }
             return;
@@ -164,7 +171,8 @@ public final class DeploymentSessionService {
         }
         try {
             if (request.action() == OPEN) {
-                if (!authorized(player, request.kind(), request.source())) {
+                if (!authorized(player, request.kind(), request.source())
+                        || session != null && session.extension.page != null && session == find(player)) {
                     error(player, request, "denied");
                     return;
                 }
@@ -180,7 +188,8 @@ public final class DeploymentSessionService {
                 error(player, request, "expired");
                 return;
             }
-            if (session.binding != null || !DeploymentSources.allows(session, request.room().gameType(), Access.READ)
+            if (session.extension.page != null || session.writes.pendingOrder() != Long.MAX_VALUE
+                    || !DeploymentSources.allows(session, request.room().gameType(), Access.READ)
                     || DeploymentSchema.find(request.room().gameType()).isEmpty()) {
                 error(player, request, "denied");
                 return;
@@ -222,7 +231,8 @@ public final class DeploymentSessionService {
         if (!player.server.isSameThread()) throw new IllegalStateException("Tool binding off server thread");
         var session = find(player);
         String result = "legacy_target";
-        if (session != null && session.grant.source() == ToolSource.LEGACY_SPAWN
+        if (session != null && session.extension.page == null && session.writes.pendingOrder() == Long.MAX_VALUE
+                && session.grant.source() == ToolSource.LEGACY_SPAWN
                 && session.grant.session().equals(request.session()) && request.sequence() > session.sequence && limit(player)) {
             session.sequence = request.sequence();
             var base = session.baseline;
@@ -266,6 +276,7 @@ public final class DeploymentSessionService {
                 invalidate(session, reason);
                 continue;
             }
+            DeploymentContent.tick(session, server.getTickCount());
             session.writes.fragments.expire(server.getTickCount());
             session.extension.upload.expire(server.getTickCount());
             if (session.writes.pendingOrder() < (first == null ? Long.MAX_VALUE : first.writes.pendingOrder()))
@@ -275,6 +286,7 @@ public final class DeploymentSessionService {
     }
 
     private static void invalidate(Session session, Reason reason) {
+        DeploymentContent.end(session, false);
         DeploymentDiagnostics.record(session.owner.server, reason);
         var owner = session.owner;
         DeploymentChannel.cancel(owner);
@@ -289,7 +301,10 @@ public final class DeploymentSessionService {
             var current = sessions.get(player.getUUID());
             if (current != null && current.owner != player) return;
             if (sessions.remove(player.getUUID()) != null) {
-                if (reason == Reason.DISCONNECTED) DeploymentDiagnostics.record(player.server, reason);
+                if (reason == Reason.DISCONNECTED) {
+                    DeploymentContent.end(current, false);
+                    DeploymentDiagnostics.record(player.server, reason);
+                }
                 else invalidate(current, reason);
             }
         }
@@ -305,9 +320,15 @@ public final class DeploymentSessionService {
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) release(player, Reason.DIMENSION);
     }
+    @SubscribeEvent public static void reload(net.minecraftforge.event.OnDatapackSyncEvent event) {
+        if (event.getPlayer() != null) return;
+        var sessions = ACTIVE.get(event.getPlayerList().getServer());
+        if (sessions != null) for (var s : java.util.List.copyOf(sessions.values())) DeploymentContent.end(s, true);
+    }
     @SubscribeEvent public static void stop(ServerStoppingEvent event) {
         DeploymentDiagnostics.clear(event.getServer());
-        ACTIVE.remove(event.getServer());
+        var sessions = ACTIVE.remove(event.getServer());
+        if (sessions != null) sessions.values().forEach(s -> DeploymentContent.end(s, false));
         WINDOWS.clear();
     }
 }

@@ -1,6 +1,6 @@
 # 主模组地图部署 API
 
-适用环境为 Minecraft 1.20.1、Forge 47.4.0、Java 17。客户端与专服使用同一份主包。本章介绍的部署扩展自 `0.11.1b` 起提供，当前主包版本为 `1.0.0`。旧 `0.11.0b` 有原始包和扩展开发包两类构建，兼容旧包时先检查 `ModeModule.deploymentProviders()` 和所用方法。发布或排查问题时同时列出 Git 提交和分发包摘要。
+**最低主包 1.0.1**，Minecraft 1.20.1、Forge 47.4.0、Java 17。客户端和专服须安装同一套分发包。统一入口使用主协议 26、部署通道 2、握手次版本 2。旧附属的物品绑定、预览贡献、直接写入和自定义坐标证明 API 已删除，二进制不兼容。升级前用原配套版本完成未决事务，备份世界，再一起更新主包和全部附属。记录基线提交、未提交差异和 JAR 的 SHA-256、SHA-512。
 
 - [独立示例及构建](../src/test/fixtures/deployment-addon/README.md) · [协议与最低版本](DEPLOYMENT-PROTOCOL.md) · [事务和恢复手册](DEPLOYMENT-RECOVERY.md) · [验证命令](DEPLOYMENT-CHECKS.md)
 - [公开数据契约](../src/main/java/com/cdp/codpattern/app/match/deployment/api/) · [公开客户端扩展](../src/main/java/com/cdp/codpattern/client/gui/map/deploy/DeploymentComponents.java) · [示例实现](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/v2/)
@@ -8,13 +8,13 @@
 
 ## 1. 选择接入方式
 
-|需求|接入点|最低版本行为|
+|需求|接入点|未满足条件时的处理|
 |---|---|---|
-|已有初始点和动态点|保留原 `DeploymentContributor`、`DeploymentSchema` 和适配器。主包为旧贡献生成目录项|继续原工具、旧物品及原协议|
+|已有初始点和动态点|保留原 `DeploymentContributor`、`DeploymentSchema` 和适配器。主包为旧贡献生成目录项|仅保留内置 V1 的创建、出生点和预览路径|
 |只展示自定义布局|模块提供 `DeploymentProvider`，实现描述和 `DeploymentReader`，动作集为空，授权仅 READ|原有模式照常注册，跳过可选扩展|
-|允许建图|提供运行时、ModeMapMutationProvider、空图工厂与存储注册，声明 create 与 CREATE|旧流程可建图时继续原流程|
+|允许建图|提供运行时、ModeMapMutationProvider、空图工厂与存储注册，声明 create 与 CREATE|禁用新建|
 |修改完整定义|追加 writer、validator、对应动作及 SAVE，使用 `ModeMapMutationProvider` 支持原子替换|缺接口时禁止尝试 V2 写入|
-|修改边界|再声明 resize 与 RESIZE，复核所有保留内容，支持新实例替换|使用原有合法路径|
+|修改边界|再声明 resize 与 RESIZE，复核所有保留内容，支持新实例替换|禁用范围提交|
 |维护附加文件或设施|实现可选 `DeploymentResources`，返回文件变更与完整布局|新旧包不能交替处理未决日志|
 |特殊标记或字段控件|在独立客户端桥注册 `DeploymentComponents.Component`|缺组件的目标层只读|
 
@@ -22,9 +22,9 @@
 
 ## 2. 注册顺序
 
-1. 在 Forge 模组初始化时调用 `ModeModules.contribute(module)`，赶在目录冻结前。已有模块只贡献一次。启用前先探测主包能力。最外层类、静态字段、方法签名、注解、自动订阅器都只能引用最低版本已有的类型。用独立桥类隔离新增 API，桥内故障应显式报告。[引导代码](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/DeploymentFixture.java)
+1. 在 Forge 模组初始化时调用 `ModeModules.contribute(module)`，赶在目录冻结前。已有模块只贡献一次。附属在 `mods.toml` 声明必需依赖 `codpattern`，版本范围 `[1.0.1,)`，双端加载。直接引用声明的 API，使用物理端隔离的类注册控件。[引导代码](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/DeploymentFixture.java)
 2. `extension.ModeModule.definitions()` 提供规范模式名、别名、TeamPolicy、生命周期、计分板、运行时和持久化端口。无队模式可选 `TeamPolicy.NONE`。在 `RegisterFPSMSaveDataEvent` 注册 `MapStorageRegistration`、原生编解码器和读取回调。注册归属、目录和格式版本必须在存档生命周期内稳定。运行时提供 `roomHandle`、`listRoomHandles`，房间以规范 `RoomId.of(mode,name)` 区分。参见 [PracticeModule](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/v2/PracticeModule.java)。
-3. 模块的 `deploymentProviders()` 返回固定列表。每个提供者必须实现 `descriptor()` 与 `reader()`。其余入口为 `picking()`、`writer()`、`validator()`、`resources()`。权限按入口分别声明。注册时检查别名冲突、重复模式、重复描述或工具 ID、图层与字段、资源路径和引用。先让主包单装和主包加唯一测试附属分别通过发现测试。
+3. 模块的 `deploymentProviders()` 返回固定列表。每个提供者必须实现 `descriptor()` 与 `reader()`。其余入口为 `picking()`、`writer()`、`validator()`、`resources()`、`contentActions()` 与 `contentPolicy()`。主手、副手、按键共用 `unifiedAccess`。注册时检查别名冲突、重复模式、重复描述或内容动作 ID、图层与字段、资源路径和引用。先让主包单装和主包加唯一测试附属分别通过发现测试。
 4. 服务端目录基于当前会话授权过滤。客户端以服务端协商结果、模式、修订和描述指纹匹配。注册表描述保持确定性，语言、玩家、当前房间和实时状态不得决定它的字段顺序。改动存档含义时提高提供者版本，并单独制定原生数据迁移。不要将旧 ID 重用于不同实体。
 
 ### 声明一个可复用的有序路线
@@ -46,13 +46,13 @@ static Layer gates() {
 }
 ```
 
-将图层加入 `new DeploymentDescriptor(mode, id, version, create, resize, layers, keyboard, tools)`。上例的双锚点次序由 LinkedHashMap 固定，后继是稳定 ID 的有界列表。玩法若要求无环路线，应在校验器检查环路。另可为赛道设置计时区、为护送任务设置分段停靠点、为解谜设置多个触发器。复用分区、引用和表格即可。完整可运行实现见 [PracticeDeployment](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/v2/PracticeDeployment.java)。
+将图层加入 `new DeploymentDescriptor(mode, id, version, create, resize, layers, unifiedAccess)`。上例的双锚点次序由 LinkedHashMap 固定，后继是稳定 ID 的有界列表。玩法若要求无环路线，应在校验器检查环路。另可为赛道设置计时区、为护送任务设置分段停靠点、为解谜设置多个触发器。复用分区、引用和表格即可。完整可运行实现见 [PracticeDeployment](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/v2/PracticeDeployment.java)。
 
 ## 3. 描述、身份和字段
 
 |构件|约束|
 |---|---|
-|section、layer|分区供 UI 组织。layer ID 在模式内唯一。键使用字母、数字和 `_./:-`，最多 128 个字符。每模式最多 64 层。可写层需声明非空且互不覆盖的 owner，不能同时拥有父路径和其子路径|
+|section、layer|分区供 UI 组织。layer ID 在模式内唯一。键使用字母、数字和 `_./:-`，最多 128 个字符。每模式最多 64 层。可写层需声明非空且互不覆盖的 owner，多个根用逗号分隔。不能重复，不能同时拥有父路径和其子路径|
 |scope、keys|TEAM 传真实队伍 ID，ROLE 传稳定职责键，SHARED 和 GLOBAL 各只声明一个键。前者表示跨分组共用数据，后者表示地图级数据。每层最多 128 个键。切换攻防和队伍译名不改变键|
 |shape、anchors|POINT 一个锚点，BOX 两个具名角点，OBJECT 为 1～32 个具名锚点。保留原角点顺序，判断包含关系时另算规范化范围。若同高区域需要额外覆盖一层，提供者自行校验有效高度和显示语义|
 |cardinality、max|SINGLE 上限为 1，MANY 独立多项，ORDERED 允许显式重排。每作用域上限 1～8192，整份可编辑视图最多 8192 个元素|
@@ -74,7 +74,7 @@ BOOLEAN 接受 true 或 false。INTEGER 使用十进制整数，DECIMAL 必须�
 - `summary(context)` 返回 `DeploymentSummary(List<Count>, status)`。每个 Count 的 layer 和 scope 必须存在，数量不超过图层上限，同一组合仅一次。空分区返回 0，未提供与读取失败分别处理。共享项只计一次。示例的状态为 `ready` 或 `not_ready`。目录不逐行生成编辑视图，管理详情才请求授权摘要。用原生索引计算计数，在切换房间或修订后放弃旧结果。
 - 让摘要和启动入口复用同一套开局条件。保存校验通过只表示定义可持久化，START 警告不自动为附属实现开局拦截。无队模式不得借用固定双队的开局逻辑。
 
-## 5. 选点策略、工具与服务器调用
+## 5. 选点策略与授权
 
 |Pick|目标|额外责任|
 |---|---|---|
@@ -84,21 +84,15 @@ BOOLEAN 接受 true 或 false。INTEGER 使用十进制整数，DECIMAL 必须�
 |STANDING|命中格上方的可站立位置|独立检查地面、脚部、头顶、碰撞和地图范围|
 |FEET|服务器记录的玩家脚下格|每次记录获取新凭据，失效后重新记录|
 
-`DeploymentPickPolicy.check(level,layer,anchor,target,hit)` 返回空串表示通过，否则返回可显示的原因码。脚下点的 hit 可为空。回调应当只读，使用两端可用的共同类型。主包负责相机、视线和目标的复验，策略可以增加玩法限制。已有位置仅改属性时不会重新射线命中，必须在最终状态仍成立的规则交给 validator。地图选角拒绝流体。自由相机水平 112、垂直 96、射线 512 格，沿用原正交偏移约束。服务端检查边界、维度、区块和目标有效性。
+`DeploymentPickPolicy.check(level,layer,anchor,target,hit)` 返回空串表示通过，否则返回可显示的原因码。脚下采样及最终世界复核时 hit 可为空。回调应当只读，使用两端可用的共同类型。主包负责相机、视线和目标的复验，策略可以增加玩法限制。已有位置仅改属性时不会重新射线命中，必须在最终状态仍成立的规则交给 validator。地图选角拒绝流体。自由相机水平 112、垂直 96、射线 512 格，沿用原正交偏移约束。服务端检查边界、维度、区块和目标有效性。
 
-`DeploymentToolBinding(id,item,hands,access)` 分离绑定 ID 和注册物品 ID。hands 只列允许的手。专用工具通过绑定授权，按键使用 descriptor.keyboard。READ 是其他授权的基础，RESIZE 还需要 SAVE。物品的客户端入口见 [PracticeTool](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/v2/PracticeTool.java)。普通界面由宿主管理网络和会话。服务端不会采信客户端传入的管理员身份、物品或任意模式权限。
+主手和副手使用 `codpattern:map_deployment_tool`，按键也由主仓处理。`unifiedAccess` 至少要有 READ 才能使用服务端协商的其他能力。CREATE 要求建图声明、工厂、实例与持久化支持，SAVE 要求写入器、校验器和合法动作，RESIZE 同时需要 SAVE 与范围声明。进入管理界面只提供摘要读取，不能借用其会话布局。失权、换栈、切换世界、连接变化或超时都会使相应凭证失效。
 
-若实现附属自己的服务端管理操作，使用 `DeploymentAccess`。所有调用均在服务端线程上执行，调用前确保玩家拥有管理员权限、存活并实际持有已注册的工具。一个玩家同时只保留一个会话。
-
-1. `open(player,binding,hand)` 返回可选 Handle。用 `catalog(player,handle)` 获取 Capability 的模式、指纹和动作交集。只展示已授权项。切换物品、换维、死亡或撤权后旧授权不能继续写。
-2. 已有图用 `read(player,handle,room)` 获取 DeploymentView。检查 blocked 为空并确认动作授权。新图调用 `create(player,handle,operation,request)`，使用父包的 DeploymentCreation。建图完成后重读。
-3. 新放置或移动锚点提供真实的 DeploymentPicking.Hit。脚下模式调用 `feet(player,handle,room,layer,anchor)`，用其 position 和 proof。省略层与锚点的重载只适用于唯一脚下锚点，多个候选时必须显式指定。凭据限本次选图、图层、锚点与位置，36000 Tick 过期，同批不得复用。
-4. 在发送前保存 operation UUID、房间和 `digest(delta)` 或 `digest(request)`。使用 `save(player,handle,operation,delta)`。收到 queued 表示已入队，留待后续 Tick 查询。通过 `status(player,handle,room,operation,digest)` 或 `creationStatus` 查询。控制查询频率，禁止在服务器线程自旋等待。
-5. `problems(player,handle,operation)` 取得当前最近操作的问题。成功后重读服务端视图再进行下一批。离开时调用 `close(player,handle)`。断线后须获新授权再查旧回执。查询不到结果时暂停写入，按[恢复手册](DEPLOYMENT-RECOVERY.md)处理。
+只有 FEET 能使用宿主采样的证明。证明绑定会话、房间基线、层、锚点、服务器脚下方块及有效期。同一批次不得重复使用。其余锚点均需真实射线命中。移动、旋转、显式修复、合并及范围变化仍检查最终位置。内容页的选点结果不产生布局证明。
 
 ## 6. 批量变更和完整定义
 
-所有修改均由编辑事务即时持久化的模式，可在 `MapStorageRegistration.DefinitionPolicy` 实现 `public boolean requireUnchangedBatchDefinition()` 并返回 `true`。默认关闭，以保留需要批量落盘的原有模式行为。启用后，批量保存和停服回调只核验已有地图，磁盘缺图或编解码后内容与运行态不符会记入该图的失败报告。核验成功保留原文，包括未建模字段。单图编辑、结束点设置和清除仍走原有授权写入。兼容不含该默认方法的旧主包时，附属需在旧包批量回调中自行保持相同的只读约束。
+所有修改均由编辑事务即时持久化的模式，可在 `MapStorageRegistration.DefinitionPolicy` 实现 `public boolean requireUnchangedBatchDefinition()` 并返回 `true`。默认关闭，以保留需要批量落盘的原有模式行为。启用后，批量保存和停服回调只核验已有地图，磁盘缺图或编解码后内容与运行态不符会记入该图的失败报告。核验成功保留原文，包括未建模字段。单图编辑、结束点设置和清除仍走原有授权写入。
 
 `DeploymentDelta(room, revision, fingerprint, range, edits)` 绑定整份视图。range 可空，非空为带选角依据的 DeploymentRange。先模拟有序操作，最后检查身份、基数、引用和边界，允许同批移走越界对象再缩图。每个 Edit 的 Key 为 section、layer、scope、id。以下操作仍受图层 actions 约束。
 
@@ -117,10 +111,42 @@ BOOLEAN 接受 true 或 false。INTEGER 使用十进制整数，DECIMAL 必须�
 
 **数据写入的分工**
 
+若转换会掩盖原始错误，如重复等级合并到同一个 JSON 键，在 `DeploymentValidator.validateInput(Base, Candidate)` 返回带定位的错误。此方法在通用校验通过、`prepare` 调用前运行，默认返回空列表。检查期间不得修改 Base、存档或世界。返回错误时阻止转换、资源准备和发布，客户端最多收到 64 条 ERROR。原生转换与后续业务验证仍须单独保证输入合法。
+
 1. `DeploymentWriter.prepare(Base,Candidate)` 只做纯转换。Base 包含分离的 persisted 和 runtime JSON 以及旧元素。Candidate 包含新双角、最后元素顺序、touchedLayers、repairs、touchedScopes 和 donors。按身份分别合并两份定义，用 `Prepared(persisted,runtime)` 返回完整结果。原生未知字段、独立规则、其他作用域与未触及的缺失字段需逐一保留。遇到无法证明的映射应拒绝写入。[无损转换示例](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/v2/PracticeEdit.java)
 2. `DeploymentValidator.validate(prepared,candidate,purpose)` 返回 Issue 列表。SAVE 检查文件一致性、隐藏对象、引用闭环约束、有效高度和玩法硬限制。通过后才检查 START，例如尚未放齐起点。Issue 指明 code、translationKey、args、element、field。用空字符串表示不适用的定位项。服务端最多返回 64 项，避免回传秘密或大段异常文本。
 3. 运行时端口用 `captureDefinition` 提供当前完整状态，`createRenamed` 等创建可独立验证的候选实例，按持久化端口契约移交和退役。不要在构造器里销毁原队伍、修改原实例或向外发布。范围、结束点、旁观中心、小地图、规则缓存和计分板归属要随新实例同步检查。宿主无法推断附属的私有缓存。
 4. 文件与世界资源只由 `DeploymentResources` 描述。提交、自动保存、重启和删除必须能在缺少客户端时运行。具体注册、限制和回退见恢复手册。
+
+### 外部替换与归属失效
+
+会落到世界中的定向设施必须在方块的 `onRemove` 内转发服务端回调。所有变更都交由主仓判断，包括同一方块的状态切换。示例使用 `com.cdp.codpattern.app.match.deployment.DeploymentFacilities`。
+
+```java
+@Override
+public void onRemove(BlockState previous, Level level, BlockPos pos, BlockState next, boolean moving) {
+    if (level instanceof ServerLevel server) {
+        DeploymentFacilities.onRemoved(server, pos, previous, next);
+    }
+    super.onRemove(previous, level, pos, next, moving);
+}
+```
+
+宿主只豁免当次部署事务在同一世界、坐标、前后状态上的一次写入。改变方块类型或水平朝向会在区块中留下失效记录。电源开关的开闭不改变所有权。外部拆除后同位置放回原方块，或转回原朝向，均不能恢复自动删除的权限。即使 `owned.json` 和模型一致，部署仍会拒绝对替换物执行删除、移动或修复，返回 `unowned`。管理员须核实现场并保全外部对象，原位为空后才可显式 `REPAIR`。管理改名只迁移清单，不会消除失效记录。
+
+失效记录随区块一同保存，按区块实例隔离，并在事务完成前回读。它只能撤销对原设施的信任，不能赋予新归属。旧区块可以没有该字段。遇到无法解析的记录会保留原标签并拒绝认领。离线编辑区域文件、缺少提供者或绕过方块回调的写入无法由该机制追踪，必须另外核对完整备份和现场。
+
+玩法向设施同步物理状态（例如回合通电和重置）时，先校验本房间、维度、地图边界、配置的材质与朝向。紧接着在服务端主线程把实测的完整当前状态（包括当前 `POWERED`）传给 `DeploymentFacilities.matchesForSync(ServerLevel level, BlockPos pos, BlockState expected)`。它只检查当前区块内的实物，没有区块加载、写入或认领副作用。空气、界外、未加载、状态已变、被外部替换或记录损坏时返回 `false`。返回 `true` 也不授予房间权限或设施归属。结果不可缓存。失败时保留现场并跳过这次方块同步，房间电力状态和计费仍按原玩法处理。
+
+### 运行时方块与清理确认
+
+玩法自行维护的临时方块需要独立的归属记录。清理已核明的对象后，可调用 `com.cdp.codpattern.app.match.deployment.DeploymentFacilities.confirmRemoval(ServerLevel level, Block removed, Collection<BlockPos> positions)`。该方法只在服务端主线程接受当前世界已加载的坐标，单次最多 2048 项。它保存脏区块、等待写入并回读区块数据。只有内存和磁盘都没有指定方块时才返回 `true`。返回 `false` 或抛出异常时保留原记录，待区块可用后重试。确认前不得通过改名、删图或移动布局丢失旧坐标。
+
+此方法不改方块、不认领资源、不授予会话。调用方须自行核实原归属，保留无主或外来方块。地图设施继续按 `DeploymentResources` 提交，每批最多 256 个方块变更。
+
+### 管理写入与外部修改
+
+`ModeMapMutationProvider.captureDefinition` 必须返回完整原生投影。改名、归档或修改结束点前，主仓按注册的编解码器核对运行时与磁盘定义，并经 `prepareDefinition` 合并历史默认值及扩展。刷新详情取得新修订仍可能遇到 `stale`。请查明外部写入，按恢复手册重新加载后再操作。结束点回调还会复核所读原文件，清除与另设新点应分别更新内存基线。内置 V1 以每个地图实例最近一次读入或成功发布的原生配置为基线，允许尚未保存的内存队伍编辑。停服批量保存也会核对已落盘的原生字段，发现外部改动时保留现场并报告失败。
 
 ## 7. 客户端控件、渲染与本地草稿
 
@@ -153,17 +179,40 @@ DeploymentComponents.register(ResourceLocation.parse("myaddon:gate"), new GateCo
 |轮转区域|ORDERED BOX、TEXT、REORDER|顺序、稳定身份、重名、反角与有效高度。不能按名称重建数组|
 |巡逻、竞速、分支路线|FEET、ORDERED OBJECT、REFERENCES、客户端组件|多锚点顺序、后继存在性、环、分支与必经点规则|
 
-交付前至少走一次无图创建、读回、混合编辑、撤销重做、断线核对、同图冲突、正常结束与强制结束、两轮重启、缺提供者隔离及恢复。独立检查未知字段、隐藏对象和附加文件。先用旧包及本次分发包分别启动同一个附属 JAR，再验证两个方向混装。性能测试用真实玩家规模和部署磁盘，特别记录最慢 Tick。硬上限是拒绝边界，不代表实时性能保证。Windows 多文件实测存在明显长尾，不建议在运行对局时做大批设施变更。
+交付前至少走一次无图创建、读回、混合编辑、撤销重做、断线核对、同图冲突、正常结束与强制结束、两轮重启、缺提供者隔离及恢复。独立检查未知字段、隐藏对象和附加文件。验证旧主包组合在加载前被拒绝，另行检查新旧两端通道不匹配的行为。性能测试用真实玩家规模和部署磁盘，特别记录最慢 Tick。硬上限是拒绝边界，不代表实时性能保证。Windows 多文件实测存在明显长尾，不建议在运行对局时做大批设施变更。
 
 正式附属还需维护游戏规则、队伍管理、存档迁移、武器与背包、业务脚本和启动判定。示例不注册四个正式模式，移除示例后干净主包仅有两种内置模式。
 
-## 9. 专用工具和附属兼容补充
+## 9. 在工作台内打开内容页
 
-- 原版 0.11.0b 没有 V2。A8 至本次补充之间的开发包也没有以下新增方法。采用这些能力前再检查 DeploymentAccess.toolPoint 等所需方法。不要只比较版本号。
-- 专用工具在服务器完成原生取点、距离、命中与操作权限检查后，调用 DeploymentAccess.toolPoint(player,handle,room,layer,anchor,position)。只接受已绑定专用工具的同图写会话。将返回的 proof 放入对应 Edit.feet，不能同时传同一锚点的 hits。凭据与读取基线绑定，提交时重新检查位置、站立、流体及替换条件。FEET 仍用原方法。策略 check 在工具凭据路径的 hit 可空。此入口不提供网络消息，禁止直接转发未经验证的客户端坐标。
-- DeploymentAccess.save 和 create 可多传一个 Consumer<DeploymentResult>。只有新入队且执行的请求触发服务端线程回调，立即错误和历史结果通过返回值处理。会话失效会取消排队，旧工具应保留待核对状态和超时机制。提交前不要改动物品 NBT。
+提供者覆盖 `contentActions()` 和 `contentPolicy()`。默认动作列表为空且拒绝访问。最多 64 项，每项使用与提供者相同的命名空间，动作 ID 在整个目录中唯一。动作和图层顺序都参与协商。
+
+```java
+var notes = new DeploymentAction(ResourceLocation.parse("myaddon:notes"),
+        "deployment.myaddon.notes", DeploymentAction.Scope.MAP,
+        DeploymentDescriptor.Access.SAVE, "", true);
+```
+
+- GLOBAL 只绑定模式，不传房间和修订。先核验全局权限，再逐一核验相关的 `RoomId`。允许无图进入。跨图变更要保留业务的版本检查、全图状态检查和原子事务。
+- MAP 要求与服务端已选房间和修订一致。ELEMENT 还必须声明目标层，并通过稳定 ID 解析权威元素。不能用名称或列表序号定位。
+- READ 动作只读。SAVE 动作也要复核子页的读写权限。`DeploymentContentPolicy.allows(player, action, target, write)` 须为只读检查。全局请求的 target 为 null，具体操作每张地图时再传目标。默认禁用地图外选点。仅在原玩法需要时覆盖 `allowOutside`，保持目标、奖励等其他坐标的原有限制。
+- 子页仍由附属处理其业务数据。逻辑服每次接收业务消息、上传分片以及异步任务回到服务端线程落盘前，调用 `DeploymentContent.authorize(player, pageId, actionId, target, write)`。动作 ID 由处理器确定。返回空则立即拒绝。返回值 `DeploymentContext` 仅适用于当前请求，不应跨会话缓存。还须检查原业务版本、关联房间、上传身份、大小和时限。
+- 上传超时后，先移除对应的分片和计时器，再在服务端主线程调用 `DeploymentContent.expire(player, context)`。只为超时清理而保留首次授权返回的上下文实例，不得用它继续读写。方法只结束仍绑定该实例的页面，回调 `closed` 并通知客户端返回。旧超时、复制的对象和已切换修订返回 `false`，不会影响新页面或撤销已提交的事务。
+- 授权后同步发布独立文件成功，使用同一服务端 Tick 的上下文调用 `DeploymentContent.committed(player, context)`，以刷新自身发布引起的修订变化。地图定义、布局、边界和指纹必须保持一致。失败时停止继续编辑，按实际业务回执和重读结果处理。未发布、失败或发现外部变更时不得调用它消除冲突。禁止通过子页重写 `map.json`。用策略 `closed` 释放上传和临时状态。
+- 客户端在物理客户端初始化后调用 `DeploymentContentPages.register(providerId, actionId, factory)`。由 `Factory.open(page)` 返回 Screen。`page.context()` 提供只读上下文，`page.active()` 只用于客户端生命周期。独立对话框使用 `page.show(screen)`，不暂停集成服。关闭前自行确认未保存内容，调用 `page.finish()` 返回。`Factory.release(page)` 负责回收控件、上传及预览。
+- 声明了选点的动作使用 `page.pick(room, inside, callback)`，`Selection` 含位置、主键、确认及取消标志。取消时位置为空，宿主恢复子页。完成时调用 `page.stopPicking()`。每次取点重新核验挑战、房间、修订、距离、视线和策略。子页不能创建会话或改变父地图。返回后主仓重新读图并按稳定 ID 恢复选择，目标丢失会提示。
+- 当 `inside` 为真且已核实的命中点在图外时，工作台显示范围提示，保留当前选择目标，等待重试或取消。越界不会触发成功回调。只有通过权限和实际射线检查的命中才可能收到 `out_of_bounds`。内容选点不会产生地图编辑的 FEET 凭据。
+- 可运行实现见 [服务端策略与声明](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/v2/PracticeContent.java)和[客户端页面](../src/test/fixtures/deployment-addon/src/main/java/dev/cdp/fixture/v2/PracticeClient.java)。参考[服务端校验](../src/main/java/com/cdp/codpattern/app/match/deployment/DeploymentContent.java)和[客户端接口](../src/main/java/com/cdp/codpattern/client/gui/map/deploy/DeploymentContentPages.java)。
+
+## 10. 历史高度与设施归属
+
+- 有效区域与标记方块不同的双角层，可在第 13 个参数传空字符串，第 14 个参数传 `DeploymentDescriptor.BoxHeight.EXTEND_FLAT_UP`。仅适用于两个 BLOCK 锚点的 BOX。同高时预览、提交边界和缩放检查向上多算一格，原坐标不变。不同高度及默认 `EXACT` 取双角的完整方块范围。此项参与指纹，不能与成对高度修复共用。提供者还需执行玩法与世界校验。
+- ORDERED 层可按语言设置 `deployment.<命名空间>.<描述路径>.<层 ID>.ordinal`，例如 `P%s`。工作台在同层同分区内按当前顺序编号。未提供翻译时使用 `#1` 等默认标记。编号不进入地图名称或元素 ID。
+- `DeploymentDescriptor.Layer` 常规构造保持 12 个参数。旧版成对区域的增量修复需在末尾额外传相同的非空 `heightRepairGroup`。组内恰好两个 GLOBAL、SINGLE、BOX 层，锚点均为 BLOCK，需明确开启 `floorBelow`。仅允许在范围不变、组内一层高度确实修好时，另一层原样暂留其原有高度问题。水平越界、新越界、其他层、范围修改及开局均无豁免。未修完时仍提示不可开局。
 - DeploymentPickPolicy.floorBelow(layer) 默认关闭。仅 BOX 的 BLOCK 锚点可明确声明位于地图下界正下一层的支撑面，水平方向仍在图内。实际有效区域由提供者复核。
 - DeploymentResources.horizontalFacings() 可为非原版、无方块实体的设施声明 kind 到 north、south、east、west 的固定映射。blocks() 按每个方向提供对应 kind。只允许水平朝向及可选的未激活 powered，不支持任意 NBT。恢复时校验注册、归属和朝向。不得声明具有额外放置或移除副作用的方块。变更这些规则时提高提供者版本。
 - 实现 `DeploymentResources.managementLayout()` 可让地图管理接管已登记的水平朝向设施。返回类型为 `Optional<Function<JsonObject, List<DeploymentResources.Placement>>>`，默认返回空，保留先移除设施再操作的限制。函数接收已校验的原生地图定义，必须像部署的 `Plan` 一样还原完整布局，每个设施有唯一原生 ID、已登记的朝向类别和方块坐标。只读取传入的定义，恢复时可能尚无运行实例。
 - 改名时宿主核对磁盘、运行态、清单、维度及其他地图的归属，只更新新目录的地图名与所有权清单。删除要求布局与清单完整一致、区块已加载、世界原像相符、相邻方块安全、最多 256 个非相邻设施。提交后由宿主清理、回读区块并发出完成回执。出现区块不可用时自动重试，遇到第三方改动时保留归档和保护锁，详见[恢复手册](DEPLOYMENT-RECOVERY.md)。旧图没有归属清单时仍不会代为删除世界方块。
-- EndTeleportService.clear(player, room, revision) 仅清空单图结束点。客户端 TdmHudOverlay.renderSharedThrowableSlots 供附属 HUD 调用。大厅自动查找 displayNameKey 加 .subtitle 的翻译，副标题和已加入提示各自独立。
+- 单图结束点在管理界面确认后通过 `EndTeleportService.clear(player, room, revision)` 清除。附属保留接受空值的对象端口和原生写入，部署草稿不重新发布结束点。
+- 客户端的 `CombatMarkerWorldRenderer.drawEnemy(viewProjection, relative, entity)` 可批量绘制已通过可见性和视线校验的生物目标。收集完成调用 `drawLabels()`。实体名由该实体的显示名决定。
+- 客户端 TdmHudOverlay.renderSharedThrowableSlots 供附属 HUD 调用。大厅自动查找 displayNameKey 加 .subtitle 的翻译，副标题和已加入提示各自独立。

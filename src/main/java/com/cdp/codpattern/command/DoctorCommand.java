@@ -64,10 +64,8 @@ final class DoctorCommand {
             var id = mode.gameType();
             String abilities = catalog.deploymentProvider(id).map(provider -> {
                 var desc = provider.descriptor();
-                var keyboard = desc.keyboard().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
-                var bound = desc.tools().stream().flatMap(tool -> tool.access().stream()).map(Enum::name)
-                        .distinct().sorted().collect(Collectors.joining(","));
-                return "v" + desc.version() + " keyboard=[" + keyboard + "] tools=[" + bound + "]";
+                var access = desc.unifiedAccess().stream().map(Enum::name).sorted().collect(Collectors.joining(","));
+                return desc.id() + " v" + desc.version() + " unified=[" + access + "]";
             }).orElse("-");
             lines.add(line("mode", id, abilities, ServerMapStorage.inspectLocks(server, id)));
         }

@@ -4,11 +4,14 @@ import com.cdp.codpattern.app.match.ModeRoomBackedMap;
 import com.cdp.codpattern.app.match.editor.ModeMapEditorSchemas;
 import com.cdp.codpattern.app.match.editor.ModeObjectData;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.persistence.ModeMapMutationProvider;
+import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceRegistry;
 import com.cdp.codpattern.app.match.port.ModeMapEditPort;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.compat.fpsmatch.data.CodMapPersistence;
 import com.cdp.codpattern.config.storage.MapDefaultsStore;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
+import com.cdp.codpattern.config.storage.StorageFiles;
 import com.mojang.serialization.JsonOps;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
@@ -17,6 +20,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Optional;
 
 /** Configuration editing only. Runtime teleport destinations remain map-owned. */
@@ -131,15 +136,34 @@ public final class EndTeleportService {
         Settings before = read(player, room);
         if (!before.editable()) return new Result(before.reason(), before);
         if (!before.revision().equals(expectedRevision)) return new Result("stale", before);
-        if (before.point().equals(Optional.ofNullable(normalized))) return new Result("unchanged", before);
+        boolean unchanged = before.point().equals(Optional.ofNullable(normalized));
         var storage = ServerMapStorage.get(player.server);
         if (room == null) {
+            if (unchanged) return new Result("unchanged", before);
             var json = SpawnPointData.CODEC.encodeStart(JsonOps.INSTANCE, normalized).result().orElseThrow().getAsJsonObject();
             if (!storage.defaults().save(expectedRevision, json)) return new Result("stale", read(player, null));
         } else {
             BaseMap map = FPSMCore.getInstance().getMapByTypeWithName(room.gameType(), room.mapName()).orElseThrow();
             ModeMapEditPort target = port(map).orElseThrow();
+            var registration = storage.migration().registration(room.gameType());
+            var file = storage.paths().map(registration.directory(), room.mapName()).resolve("map.json");
+            final String source;
+            try {
+                StorageFiles.checkPath(file);
+                source = Files.readString(file);
+                var provider = ModeMapPersistenceRegistry.find(room.gameType()).orElseThrow();
+                if (provider instanceof ModeMapMutationProvider mutation
+                        && MapManagementService.unchangedDefinition(registration, room, map,
+                                registration.readDefinition(source), mutation.captureDefinition(map)).isEmpty())
+                    return new Result("stale", before);
+            } catch (IOException failure) {
+                return new Result("storage_unavailable", before);
+            }
+            if (!expectedRevision.equals(MapManagementService.revision(player.server, room)))
+                return new Result("stale", read(player, room));
+            if (unchanged) return new Result("unchanged", before);
             try (var reservation = storage.beginManagement(room.gameType())) {
+                reservation.expectDefinition(room.mapName(), source);
                 try {
                     write(target, normalized);
                     CodMapPersistence.saveMap(map);

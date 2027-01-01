@@ -10,6 +10,8 @@ import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.cdp.codpattern.config.storage.StorageFiles;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
+import com.cdp.codpattern.config.storage.MapStoragePaths;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -20,6 +22,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
+import java.util.List;
 import java.util.UUID;
 
 /** The host must not assume ownership when the mode has no native facility decoder. */
@@ -28,11 +31,49 @@ import java.util.UUID;
 public final class FacilityManagementGameTests {
     private FacilityManagementGameTests() {}
 
+    private static void archivePreflight(GameTestHelper h, ServerMapStorage storage) throws IOException {
+        var sandbox = storage.paths().world().resolve("guard-" + UUID.randomUUID());
+        var paths = new MapStoragePaths(sandbox, sandbox);
+        var room = RoomId.of("example", "Pending");
+        var missing = ResourceLocation.parse("example:facility");
+        var claim = new DeploymentResourcesPlan.Claim("test-1", missing + "[facing=north]", 5, 6, 7);
+        var manifest = new DeploymentResourcesPlan.Manifest(UUID.randomUUID(), room, "minecraft:overworld", List.of(claim));
+        var record = new DeploymentResourcesPlan.Record(manifest, DeploymentResourcesPlan.digest(manifest));
+        var archive = paths.metadata().resolve("trash").resolve(UUID.randomUUID().toString())
+                .resolve(MapStoragePaths.mapDirectory(room.mapName()));
+        var target = archive.resolve(DeploymentResourcesPlan.MANIFEST);
+        StorageFiles.create(target, new com.google.gson.Gson().toJson(record));
+        var op = new com.google.gson.JsonObject();
+        op.addProperty("kind", "DELETE");
+        op.addProperty("state", "COMMITTED");
+        op.addProperty("oldName", room.mapName());
+        op.add("facilities", new com.google.gson.JsonObject());
+        var receipt = new com.google.gson.JsonObject();
+        receipt.addProperty("target", archive.toString());
+        op.add("archiveReceipt", receipt);
+        var path = paths.metadata().resolve("management").resolve(UUID.randomUUID() + ".json");
+        StorageFiles.create(path, op.toString());
+        var before = StorageFiles.digest(target);
+        DeploymentWorldGuard.check(paths, Set.of(ResourceLocation.parse("other:missing")));
+        try {
+            DeploymentWorldGuard.check(paths, Set.of(missing));
+            throw new AssertionError("Pending archive lost protection");
+        } catch (IOException expected) {
+            h.assertTrue(expected.getMessage().contains("Missing facility " + missing), "Unexpected reason " + expected);
+        }
+        op.addProperty("state", "COMPLETE");
+        StorageFiles.write(path, op.toString());
+        DeploymentWorldGuard.check(paths, Set.of(missing));
+        h.assertTrue(before.equals(StorageFiles.digest(target)), "Preflight modified archived data");
+        System.out.println("PASS missing block guard distinguishes pending and completed archives");
+    }
+
     @GameTest(template = "empty", batch = "managed_facility_guard")
     public static void unapprovedFacilitiesAndChangedArchiveAreProtected(GameTestHelper helper) throws Exception {
         var level = helper.getLevel();
         var server = level.getServer();
         var storage = ServerMapStorage.get(server);
+        archivePreflight(helper, storage);
         var room = RoomId.of("frontline", "guard-" + UUID.randomUUID().toString().substring(0,8));
         var map = new CodTdmMap(level, room.mapName(), new AreaData(BlockPos.ZERO, new BlockPos(8, 4, 6)));
         EndTeleportService.registerAndSaveNew(server, map);

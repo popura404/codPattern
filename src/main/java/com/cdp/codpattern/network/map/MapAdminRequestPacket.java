@@ -2,6 +2,7 @@ package com.cdp.codpattern.network.map;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.match.deployment.DeploymentSessionService;
+import com.cdp.codpattern.app.match.management.EndTeleportService;
 import com.cdp.codpattern.app.match.management.MapManagementService;
 import com.cdp.codpattern.app.match.management.MapMutationService;
 import com.cdp.codpattern.app.match.model.RoomId;
@@ -29,6 +30,8 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
     private static final Map<net.minecraft.server.MinecraftServer, MapCatalogSnapshots> CATALOGS =
             new java.util.WeakHashMap<>();
     private static final int REQUESTS_PER_SECOND = 40;
+    // Protocol 26 has a spare text field on SAVE_END_POINT. A missing point alone must never clear data.
+    private static final String CLEAR_OVERRIDE = "clear_end_point";
     private record RequestKey(UUID player, UUID session, long id) { }
     private record Cached(MapAdminRequestPacket request, MapAdminResponsePacket response, long created) { }
     private static final Map<net.minecraft.server.MinecraftServer, java.util.LinkedHashMap<RequestKey, Cached>> RESULTS
@@ -47,6 +50,11 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
         return new MapAdminRequestPacket(operation, session, requestId, 0, 0, room, revision, "", null, point);
     }
 
+
+    public static MapAdminRequestPacket clearEndPoint(UUID session, long requestId, RoomId room, String revision) {
+        return new MapAdminRequestPacket(Operation.SAVE_END_POINT, session, requestId, 0, 0,
+                Objects.requireNonNull(room), revision, CLEAR_OVERRIDE, null, null);
+    }
 
     private record Window(long startedAt, int count) { }
 
@@ -137,7 +145,7 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
         if (!player.server.isSameThread()) throw new IllegalStateException("Administrator request requires server thread");
         MapAdminResponsePacket response;
         // session is the client's correlation ID, never an authorization token.
-        if (!player.hasPermissions(2) || !DeploymentSessionService.permits(player, operation)
+        if (!player.hasPermissions(2) || !DeploymentSessionService.permits(player, this)
                 || room != null && !DeploymentSessionService.visible(player, room.gameType())) {
             var catalog = CATALOGS.get(player.server);
             if (catalog != null) catalog.invalidate(player.getUUID());
@@ -193,14 +201,20 @@ public record MapAdminRequestPacket(Operation operation, UUID session, long requ
     private MapAdminResponsePacket execute(ServerPlayer player) {
         return switch (operation) {
             case DEFAULTS, END_POINT_DETAIL -> MapAdminResponsePacket.teleport(this, MapAdminResponsePacket.Code.OK, "",
-                    MapAdminData.TeleportSettings.from(com.cdp.codpattern.app.match.management.EndTeleportService.read(
+                    MapAdminData.TeleportSettings.from(EndTeleportService.read(
                             player, operation == Operation.DEFAULTS ? null : requireRoom())));
             case CURRENT_POSITION -> MapAdminResponsePacket.position(this,
-                    MapAdminData.EndPoint.from(com.cdp.codpattern.app.match.management.EndTeleportService.currentPosition(player)));
+                    MapAdminData.EndPoint.from(EndTeleportService.currentPosition(player)));
             case SAVE_DEFAULTS, SAVE_END_POINT -> {
-                if (endPoint == null) throw new IllegalArgumentException("End point required");
-                var result = com.cdp.codpattern.app.match.management.EndTeleportService.save(player,
-                        operation == Operation.SAVE_DEFAULTS ? null : requireRoom(), expectedRevision, endPoint.toPoint());
+                EndTeleportService.Result result;
+                if (operation == Operation.SAVE_END_POINT && CLEAR_OVERRIDE.equals(newName) && endPoint == null
+                        && offset == 0 && expectedFingerprint == 0 && generation == null && !expectedRevision.isBlank()) {
+                    result = EndTeleportService.clear(player, requireRoom(), expectedRevision);
+                } else {
+                    if (endPoint == null || !newName.isEmpty()) throw new IllegalArgumentException("Invalid end point action");
+                    result = EndTeleportService.save(player, operation == Operation.SAVE_DEFAULTS ? null : requireRoom(),
+                            expectedRevision, endPoint.toPoint());
+                }
                 var code = switch (result.code()) {
                     case "saved", "unchanged" -> MapAdminResponsePacket.Code.OK;
                     case "stale" -> MapAdminResponsePacket.Code.STALE;

@@ -1,11 +1,12 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import com.cdp.codpattern.network.map.DeploymentCommands;
 import com.cdp.codpattern.app.match.deployment.DeploymentBatch;
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking;
 import com.cdp.codpattern.app.match.deployment.DeploymentPicking.Hit;
 import com.cdp.codpattern.app.match.deployment.DeploymentRange;
 import com.cdp.codpattern.app.match.deployment.api.*;
-import com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.Feet;
+import com.cdp.codpattern.network.map.DeploymentCommands.Feet;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDelta.*;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
@@ -378,17 +379,10 @@ final class ElementDraft {
         range = new RangeSelection(original,bounds(),this::outside,saved, r -> { if (r == range) changed(); });
         version++;
     }
-    private int outside(DeploymentRange area) {
-        var a = area.first();
-        var b = area.second();
+    int outside(DeploymentRange area) {
         int count = 0;
-        for (var e : elements()) for (var p : e.anchors().values()) {
-            if (p.getX() < Math.min(a.getX(),b.getX()) || p.getX() > Math.max(a.getX(),b.getX())
-                    || p.getY() < Math.min(a.getY(),b.getY()) || p.getY() > Math.max(a.getY(),b.getY())
-                    || p.getZ() < Math.min(a.getZ(),b.getZ()) || p.getZ() > Math.max(a.getZ(),b.getZ())) {
-                count++;
-                break;
-            }
+        for (var e : elements()) {
+            if (DeploymentBatch.outsideAnchor(d, d.layer(e.layer()), e, area.first(), area.second()) != null) count++;
         }
         return count;
     }
@@ -602,7 +596,7 @@ final class ElementDraft {
     }
 
     boolean submitting(UUID op, String sum) {
-        if (op == null || !issue().isEmpty() || !DeploymentAccess.digest(delta()).equals(sum)) return false;
+        if (op == null || !issue().isEmpty() || !DeploymentCommands.digest(delta()).equals(sum)) return false;
         operation = op;
         digest = sum;
         submitting = true;

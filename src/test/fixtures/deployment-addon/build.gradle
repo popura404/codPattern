@@ -1,3 +1,7 @@
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import java.util.jar.JarFile
+
 plugins {
     id 'java'
     id 'net.minecraftforge.gradle' version '6.0.54'
@@ -5,95 +9,134 @@ plugins {
 }
 
 group = 'dev.cdp.fixture'
-version = '1'
+version = '2'
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 minecraft {
     mappings channel: 'parchment', version: '2023.09.03-1.20.1'
 }
 
 // A source checkout, test classes or an exploded dev mod must never satisfy this dependency.
-def requireDistribution = { name, path ->
-    if (!path) throw new GradleException("Supply -P${name}=<path to the CodPattern distribution JAR>")
-    File input = file(path)
-    if (!input.isFile() || !input.name.endsWith('.jar'))
-        throw new GradleException("Expected a distribution JAR for ${name}: ${input}")
-    new java.util.zip.ZipFile(input).withCloseable { zip ->
-        if (!zip.getEntry('com/cdp/codpattern/app/match/ModeModules.class')
-                || !zip.getEntry('META-INF/jarjar/metadata.json'))
-            throw new GradleException("Expected the full CodPattern distribution for ${name}: ${input}")
-    }
-    input
+if (!findProperty('mainJar')) throw new GradleException('Supply -PmainJar=<full CodPattern 1.0.1+ distribution JAR>')
+def candidate = file(property('mainJar'))
+if (!candidate.isFile() || !candidate.name.endsWith('.jar'))
+    throw new GradleException("Expected a distribution JAR: ${candidate}")
+new JarFile(candidate).withCloseable { jar ->
+    def attributes = jar.manifest?.mainAttributes
+    def release = attributes?.getValue('Implementation-Version') ?: ''
+    def match = release =~ /^(\d+)\.(\d+)\.(\d+)$/
+    def metadata = jar.getEntry('META-INF/jarjar/metadata.json')
+    def libraries = metadata ? jar.getInputStream(metadata).withCloseable { new JsonSlurper().parse(it).jars } : []
+    def ui = libraries.find { it.identifier.group == 'icyllis.modernui' && it.identifier.artifact == 'ModernUI-Forge' }
+    if (!match.matches() || match.group(1).toInteger() < 1 ||
+            (match.group(1).toInteger() == 1 && match.group(2).toInteger() == 0 && match.group(3).toInteger() < 1) ||
+            attributes.getValue('Specification-Title') != 'codpattern' ||
+            !jar.getEntry('com/cdp/codpattern/app/match/ModeModules.class') ||
+            !ui?.path || !jar.getEntry(ui.path))
+        throw new GradleException("Expected the full CodPattern 1.0.1+ distribution: ${candidate}")
 }
-def candidate = requireDistribution('mainJar', findProperty('mainJar'))
-def baseline = requireDistribution('baselineJar', findProperty('baselineJar') ?: candidate)
 
+// Map the supplied artifact for the JVM tests too. Changing its bytes must invalidate the remapping cache.
+def digest = MessageDigest.getInstance('SHA-256')
+candidate.withInputStream { input -> input.eachByte(65536) { bytes, count -> digest.update(bytes, 0, count) } }
+def pin = digest.digest().encodeHex().toString()
+repositories {
+    exclusiveContent {
+        forRepository { repositories.ivy {
+            name = 'practiceHost'
+            url = candidate.parentFile.toURI()
+            patternLayout { artifact candidate.name }
+            metadataSources { artifact() }
+        } }
+        forRepositories(fg.repository)
+        filter { includeModule 'local.deploymentfixture', 'cod-pattern' }
+    }
+}
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
-    compileOnly files(candidate)
-    testCompileOnly files(candidate)
-}
-
-// Keep the @Mod class on the *old* Java surface even when compiling a bridge against a new JAR.
-def entry = 'dev/cdp/fixture/DeploymentFixture.java'
-sourceSets.main.java.exclude(entry)
-def bootstrap = tasks.register('compileBootstrap', JavaCompile) {
-    source = fileTree('src/main/java') { include entry }
-    classpath = (sourceSets.main.compileClasspath - files(candidate)) + files(baseline)
-    destinationDirectory = layout.buildDirectory.dir('classes/java/bootstrap')
-}
-sourceSets.main.output.dir(bootstrap.map { it.destinationDirectory.get().asFile }, builtBy: bootstrap)
-tasks.named('compileJava', JavaCompile) {
-    classpath += files(bootstrap)
+    implementation fg.deobf("local.deploymentfixture:cod-pattern:${pin}")
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('processResources', ProcessResources) {
+    filteringCharset = 'UTF-8'
+    filesMatching(['**/*.json', '**/*.mcmeta', '**/*.toml']) {
+        filter(org.apache.tools.ant.filters.FixCrLfFilter, eol: org.apache.tools.ant.filters.FixCrLfFilter.CrLf.newInstance('lf'), fixlast: false)
+    }
+}
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
 tasks.named('jar') { finalizedBy 'reobfJar' }
 
-// Inspect the artifact installed on both sides, including candidate-only builds.
+['PracticeContentTest', 'PracticeEditTest', 'PracticeResourcesTest'].each { entry ->
+    def exercise = tasks.register("run${entry}", JavaExec) {
+        group = 'verification'
+        dependsOn 'testClasses'
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = "dev.cdp.fixture.v2.${entry}"
+        workingDir = layout.buildDirectory.get().asFile
+        jvmArgs '-XX:ActiveProcessorCount=2', '-Dfile.encoding=UTF-8'
+    }
+    tasks.named('check') { dependsOn exercise }
+}
+
 def packagedFixture = tasks.named('jar').flatMap { it.archiveFile }
 def verifyContents = tasks.register('verifyFixtureJar') {
     group = 'verification'
     dependsOn 'reobfJar'
     inputs.file(packagedFixture)
     doLast {
-        new java.util.zip.ZipFile(packagedFixture.get().asFile).withCloseable { zip ->
+        new JarFile(packagedFixture.get().asFile).withCloseable { jar ->
             String prefix = 'dev/cdp/fixture/'
-            String bootstrapClass = prefix + 'DeploymentFixture.class'
-            def required = [bootstrapClass, 'META-INF/mods.toml', 'pack.mcmeta']
+            def classes = [prefix + 'DeploymentFixture']
             ['PracticeModule', 'PracticeMap', 'PracticeData', 'PracticeDeployment', 'PracticeEdit',
-                    'PracticeResources', 'PracticeTool', 'GateComponent'].each {
-                required.add(prefix + 'v2/' + it + '.class')
+                    'PracticeResources', 'PracticeContent', 'PracticeDraft', 'PracticeClient', 'GateComponent'].each {
+                classes.add(prefix + 'v2/' + it)
             }
-            ['zh_cn', 'zh_tw', 'en_us', 'ja_jp'].each {
-                required.add('assets/deployment_fixture/lang/' + it + '.json')
+            def read = { name, charset = 'UTF-8' ->
+                def item = jar.getEntry(name)
+                if (!item) throw new GradleException("Missing fixture entry: ${name}")
+                jar.getInputStream(item).withCloseable { it.getText(charset) }
             }
-            required.each { name ->
-                if (!zip.getEntry(name)) throw new GradleException("Missing fixture entry: ${name}")
+            read('pack.mcmeta')
+            def dependency = read('META-INF/mods.toml').split(/\[\[dependencies\./).find { it.contains('modId="codpattern"') }
+            ['versionRange="[1.0.1,)"', 'mandatory=true', 'ordering="AFTER"', 'side="BOTH"'].each { field ->
+                if (!dependency?.contains(field)) throw new GradleException("Missing CodPattern dependency: ${field}")
             }
-            zip.entries().each { artifactEntry ->
-                String name = artifactEntry.name
-                if (name.endsWith('.jar') || (name.endsWith('.class') &&
-                        (!name.startsWith(prefix) || name.endsWith('Test.class') || name.endsWith('BootstrapCheck.class'))))
-                    throw new GradleException("Unexpected fixture entry: ${name}")
+            classes.each { read(it + '.class', 'ISO-8859-1') }
+            jar.entries().each { entry ->
+                String name = entry.name
+                if (name.endsWith('.jar')) throw new GradleException("Nested JAR in fixture: ${name}")
+                if (!name.endsWith('.class')) return
+                String owner = name.substring(0, name.length() - 6).tokenize('$').first()
+                if (!classes.contains(owner)) throw new GradleException("Unexpected fixture class: ${name}")
+                if (owner in [prefix + 'v2/PracticeClient', prefix + 'v2/GateComponent']) return
+                String body = read(name, 'ISO-8859-1')
+                for (String forbidden : ['com/cdp/codpattern/client/', 'net/minecraft/client/', 'java/lang/reflect/']) {
+                    if (body.contains(forbidden)) throw new GradleException("Unexpected dependency ${forbidden} in ${name}")
+                }
             }
-            // Reflective lookup uses a dotted string. Direct type references use internal JVM names.
-            String body = zip.getInputStream(zip.getEntry(bootstrapClass)).withCloseable { it.getText('ISO-8859-1') }
-            for (String forbidden : [prefix + 'v2/', 'com/cdp/codpattern/app/match/deployment/api/',
-                    'com/cdp/codpattern/client/', 'net/minecraft/client/']) {
-                if (body.contains(forbidden)) throw new GradleException("Eager bootstrap dependency: ${forbidden}")
+            def entryPoint = read(prefix + 'DeploymentFixture.class', 'ISO-8859-1')
+            if (!entryPoint.contains(prefix + 'v2/PracticeModule') || !entryPoint.contains('contribute'))
+                throw new GradleException('Expected direct practice module registration')
+            def languages = ['zh_cn', 'zh_tw', 'en_us', 'ja_jp'].collect { locale ->
+                String path = "assets/deployment_fixture/lang/${locale}.json"
+                def text = read(path)
+                if (text != project.file("src/main/resources/${path}").getText('UTF-8').replace('\r\n', '\n'))
+                    throw new GradleException("Translation encoding mismatch: ${locale}")
+                def strings = new JsonSlurper().parseText(text)
+                strings.collectEntries { key, value ->
+                    if (!value?.trim()) throw new GradleException("Empty translation ${locale}.${key}")
+                    [key, value.findAll(/%(?:[0-9]+\$)?[sd]/).sort()]
+                }
             }
+            if (!languages.every { it == languages.first() }) throw new GradleException('Mismatched translations')
+            ['map_notes', 'global_notes', 'gate_notes', 'pick', 'inspect'].each { id ->
+                if (!languages.first().containsKey('deployment.deployment_fixture.practice.content.' + id))
+                    throw new GradleException("Missing action translation: ${id}")
+            }
+            logger.lifecycle("Practice fixture: direct provider registration, 4 locales x ${languages.first().size()} keys")
         }
     }
 }
 tasks.named('check') { dependsOn verifyContents }
-
-if (hasProperty('baselineJar')) {
-    def verify = tasks.register('verifyBaselineBootstrap', JavaExec) {
-        group = 'verification'
-        dependsOn 'testClasses', 'reobfJar'
-        classpath = files(sourceSets.test.output, packagedFixture, baseline) +
-                (sourceSets.main.compileClasspath - files(candidate))
-        mainClass = 'dev.cdp.fixture.BaselineBootstrapCheck'
-        workingDir = layout.buildDirectory.get().asFile
-    }
-    tasks.named('check') { dependsOn verify }
-}

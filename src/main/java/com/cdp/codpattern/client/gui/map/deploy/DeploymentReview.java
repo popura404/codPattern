@@ -17,7 +17,8 @@ import static com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind.*;
 
 /** All destructive and whole-map actions review the captured target. A changed snapshot cancels review. */
 final class DeploymentReview {
-    enum Page { CHECKS, HISTORY, CLEAR, DISCARD, SUBMIT, EXIT, MERGE, CONFLICT, TEAMS, CHOOSE, MERGE_ONE, REPAIR }
+    private Runnable navigation;
+    enum Page { NAVIGATE, CHECKS, HISTORY, CLEAR, DISCARD, SUBMIT, EXIT, MERGE, CONFLICT, TEAMS, CHOOSE, MERGE_ONE, REPAIR }
     record Choice(String text, boolean active, Runnable action) {}
     private static final int ROW = 23, VISIBLE = 9, WIDTH = 458;
     private final DeploymentWorkspace workspace;
@@ -46,7 +47,12 @@ final class DeploymentReview {
 
     boolean active() { return page != null; }
     void onProblem(BiConsumer<String,String> callback) { locate = callback; }
+    void navigate(Runnable next) {
+        open(Page.NAVIGATE);
+        if (page == Page.NAVIGATE) navigation = next;
+    }
     void dismiss() {
+        navigation = null;
         page = null;
         checks = null;
         data = null;
@@ -150,6 +156,10 @@ final class DeploymentReview {
                 action(1, 3, t("discard"), false, () -> open(Page.DISCARD));
                 action(2, 3, admin("refresh"), false, workspace::refresh);
             }
+            case NAVIGATE -> {
+                summary(draft.summary(), t("navigate_note"));
+                navigationButtons();
+            }
             case EXIT, SUBMIT -> {
                 boolean exit = page == Page.EXIT;
                 summary(draft.summary(), draft.conflict() ? t("conflict_note") : t("submit_note"));
@@ -206,7 +216,7 @@ final class DeploymentReview {
                     });
                 };
             }
-            case EXIT, SUBMIT, DISCARD, CONFLICT -> entries = ElementInspection.changes(d);
+            case NAVIGATE, EXIT, SUBMIT, DISCARD, CONFLICT -> entries = ElementInspection.changes(d);
             default -> { }
         }
     }
@@ -256,16 +266,18 @@ final class DeploymentReview {
                 action(0, 2, admin("refresh"), false, () -> open(Page.CHECKS));
                 action(1, 2, admin("back"), false, this::dismiss);
             }
-            case DISCARD, CONFLICT, EXIT, SUBMIT -> {
+            case NAVIGATE, DISCARD, CONFLICT, EXIT, SUBMIT -> {
                 boolean exit = page == Page.EXIT;
-                String note = page == Page.DISCARD ? t("discard_note") : d.uncertain()
+                String note = page == Page.NAVIGATE ? t("navigate_note") : page == Page.DISCARD ? t("discard_note") : d.uncertain()
                         ? t("unknown_result") : d.conflict() ? t("stale") : t("submit_note");
                 hud.text(x, y + 43, WIDTH, note, WARNING);
                 hud.text(x, y + 61, WIDTH, d.differences(), BLUE);
                 rows(entries.size());
                 for (int i = offset; i < stop(); i++)
                     hud.text(x, rowY(i) + 3, WIDTH - 9, entries.get(i).text(), entries.get(i).active() ? GOLD : WHITE);
-                if (page == Page.DISCARD) {
+                if (page == Page.NAVIGATE) {
+                    navigationButtons();
+                } else if (page == Page.DISCARD) {
                     confirm(t("discard"), () -> workspace.discard(false));
                 } else if (page == Page.CONFLICT) {
                     action(0, 3, admin("refresh"), true, workspace::refresh);
@@ -285,6 +297,19 @@ final class DeploymentReview {
             }
             default -> dismiss();
         }
+    }
+
+    private void navigationButtons() {
+        var next = navigation;
+        String issue = workspace.saveIssue();
+        if (workspace.uncertain()) action(0, 3, admin("refresh"), true,
+                workspace.elements() == null ? workspace::refresh : workspace::verifySave);
+        else if (issue.isEmpty())
+            action(0, 3, t("submit"), true, () -> workspace.transition(true, next));
+        else hud.text(x, y + 318, WIDTH / 3 - 4, reason(issue), WARNING);
+        if (!workspace.uncertain())
+            action(1, 3, t("discard"), false, () -> workspace.transition(false, next));
+        action(2, 3, admin("cancel"), false, this::dismiss);
     }
 
     private void pageButtons() {

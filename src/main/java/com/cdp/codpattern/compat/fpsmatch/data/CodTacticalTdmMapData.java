@@ -75,6 +75,7 @@ public class CodTacticalTdmMapData {
                     level.get(),
                     commonData,
                     toPayload(data));
+            CodMapPersistence.remember(map, data);
             FpsMatchMapRegistry.register(BuiltInGameModes.TEAM_DEATHMATCH, map);
         } catch (Exception e) {
             LOGGER.error("Failed to load tactical TDM map {}", data.mapName(), e);
@@ -143,7 +144,9 @@ public class CodTacticalTdmMapData {
         @Override
         public void save(com.phasetranscrystal.fpsmatch.core.map.BaseMap map, FPSMDataManager manager) {
             CodTacticalTdmReadPort readPort = readPort(map);
-            manager.saveData(mapToData(readPort), readPort.mapName(), true);
+            var data = mapToData(readPort);
+            manager.saveData(data, readPort.mapName(), true);
+            CodMapPersistence.remember(map, data);
         }
 
         @Override
@@ -164,7 +167,9 @@ public class CodTacticalTdmMapData {
             if (!data.levelName().equals(level.dimension().location().toString())) {
                 throw new IllegalArgumentException("Map dimension changed during rename");
             }
-            return createMap(level, toCommonData(data), toPayload(data));
+            var map = createMap(level, toCommonData(data), toPayload(data));
+            CodMapPersistence.remember(map, data);
+            return map;
         }
 
         @Override

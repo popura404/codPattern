@@ -93,6 +93,14 @@ public final class TdmTeamStorageGameTests {
                 helper.assertTrue(reloaded.getPlayerLimit() == 5 && !map.getMapTeams().checkTeam("Away"),
                         "reload lost edited capacity or activated absent team");
                 reloaded.resetSpawnPointData();
+                var external = edited.deepCopy();
+                external.getAsJsonObject("teams").getAsJsonObject(KORTAC).addProperty("playerLimit", 7);
+                Files.writeString(file, external.toString());
+                helper.assertTrue(MapMutationService.rename(server, room, MapManagementService.revision(server, room), target)
+                                .outcome() == MapMutationService.Outcome.STALE
+                                && Files.readString(file).equals(external.toString()),
+                        "local spawn edits must not overwrite external team changes");
+                Files.writeString(file, edited.toString());
                 var result = MapMutationService.rename(server, room, MapManagementService.revision(server, room), target);
                 helper.assertTrue(result.outcome() == MapMutationService.Outcome.RENAMED, "extended rename " + result);
                 var replacement = core.getMapByTypeWithName(mode, target).orElseThrow();

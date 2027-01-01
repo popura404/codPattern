@@ -60,6 +60,10 @@ public record LegacyDeployment(boolean creator, String mode, String name, Hit fi
     }
 
     String fill(CreationDraft draft) {
+        var schema = com.cdp.codpattern.app.match.deployment.DeploymentSchema.find(draft.mode());
+        if (schema.isEmpty() || !schema.get().create() || !mode.isBlank()
+                && com.cdp.codpattern.app.match.deployment.DeploymentSchema.find(mode)
+                        .filter(source -> source.mode().equals(draft.mode())).isEmpty()) return "legacy_target";
         if (draft.dirty()) return "legacy_existing";
         if (!name.isBlank()) draft.name(name);
         if (first != null) draft.move(1, first);

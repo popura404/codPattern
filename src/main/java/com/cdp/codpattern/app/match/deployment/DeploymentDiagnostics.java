@@ -10,7 +10,7 @@ import java.util.Map;
 /** Server thread only. Never retain a player, token, NBT, exception or a provider-supplied message. */
 public final class DeploymentDiagnostics {
     public enum Reason {
-        REPLACED, DISCONNECTED, ITEM, TAG, TIMEOUT, DIMENSION, WORLD, PERMISSION, DEATH, SOURCE;
+        REPLACED, DISCONNECTED, ITEM, TIMEOUT, DIMENSION, WORLD, PERMISSION, DEATH, SOURCE;
         public String key() { return "expired_" + name().toLowerCase(Locale.ROOT); }
     }
     public record Snapshot(Map<Reason, Long> expired, long rejected, long oldHandleSessions,

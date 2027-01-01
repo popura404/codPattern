@@ -94,10 +94,10 @@ public final class DeploymentBaselineProbe {
         var channels = (Map<ResourceLocation, String>) versions.invoke(null);
         var old = new HashMap<>(channels);
         check("26".equals(old.get(ResourceLocation.fromNamespaceAndPath("codpattern", "main"))), "main protocol");
-        check("1".equals(old.remove(ResourceLocation.fromNamespaceAndPath("codpattern", "deployment_v2"))),
+        check("2".equals(old.remove(ResourceLocation.fromNamespaceAndPath("codpattern", "deployment_v2"))),
                 "optional protocol");
         var other = new HashMap<>(old);
-        other.put(ResourceLocation.fromNamespaceAndPath("codpattern", "deployment_v2"), "2");
+        other.put(ResourceLocation.fromNamespaceAndPath("codpattern", "deployment_v2"), "1");
         for (String name : List.of("validateClientChannels", "validateServerChannels")) {
             var validate = NetworkRegistry.class.getDeclaredMethod(name, Map.class);
             validate.setAccessible(true);
@@ -173,7 +173,7 @@ public final class DeploymentBaselineProbe {
         var append = NetworkHooks.class.getDeclaredMethod("appendConnectionData", Connection.class, Map.class, Map.class);
         append.setAccessible(true);
         for (var flow : PacketFlow.values()) {
-            for (String version : List.of("", "1", "2")) {
+            for (String version : List.of("", "1", "2", "3")) {
                 var netty = new EmbeddedChannel();
                 try {
                     var connection = new Connection(flow) {
@@ -182,7 +182,7 @@ public final class DeploymentBaselineProbe {
                     check(!DeploymentChannel.present(connection), "unnegotiated remote");
                     append.invoke(null, connection, Map.of(), version.isEmpty() ? Map.of() : Map.of(key, version));
                     boolean present = DeploymentChannel.present(connection);
-                    check(present == "1".equals(version), "wrong remote presence for " + flow);
+                    check(present == "2".equals(version), "wrong remote presence for " + flow);
                     if (!present) {
                         var frame = DeploymentFrame.split(SESSION, OPERATION, 1, "catalog", new byte[0]).get(0);
                         check(!DeploymentChannel.send(connection, frame) && netty.outboundMessages().isEmpty(),

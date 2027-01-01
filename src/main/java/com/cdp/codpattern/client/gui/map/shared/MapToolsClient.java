@@ -2,10 +2,13 @@ package com.cdp.codpattern.client.gui.map.shared;
 
 import com.cdp.codpattern.adapter.forge.network.ModNetworkChannel;
 import com.cdp.codpattern.app.match.deployment.*;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentDelta;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.client.gui.map.deploy.DeploymentScreen;
 import com.cdp.codpattern.client.gui.map.deploy.LegacyDeployment;
 import com.cdp.codpattern.client.gui.screen.MapManagementScreen;
+import com.cdp.codpattern.client.gui.map.deploy.DeploymentContentPages;
 import com.cdp.codpattern.network.map.*;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind;
 import net.minecraft.core.BlockPos;
@@ -33,28 +36,13 @@ public final class MapToolsClient {
             var mc = Minecraft.getInstance();
             if (mc.level != level || mc.player != owner || !owner.isAlive() || !connection.isConnected()
                     || owner.connection.getConnection() != connection) return false;
-            return bound != null ? owner.getItemInHand(request.source().hand()) == bound
-                    : request.source().matches(owner, request.kind());
+            return request.source().matches(owner, request.kind());
         }
     }
 
     private static Context context;
-    private static net.minecraft.world.item.ItemStack bound;
     static long next() { return ++sequence; }
 
-    /** Client hook for an addon item. The server resolves the binding and checks the actual held stack. */
-    public static boolean requestBound(net.minecraft.resources.ResourceLocation binding, net.minecraft.world.InteractionHand hand) {
-        var mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null
-                || mc.getConnection() == null || context != null || hand == null || binding == null) return false;
-        var connection = mc.getConnection().getConnection();
-        if (!com.cdp.codpattern.adapter.forge.network.DeploymentChannel.present(connection)) return false;
-        var request = new MapToolRequest(OPEN, UUID.randomUUID(), next(), ToolKind.DEPLOYMENT, ToolSource.of(hand), null);
-        bound = mc.player.getItemInHand(hand);
-        context = new Context(mc.player, mc.level, connection, request, System.nanoTime() + 10_000_000_000L, null);
-        DeploymentLink.open(connection, request, binding, hand);
-        return true;
-    }
     private static ToolGrant grant;
     private static long sequence;
     private static long binding;
@@ -86,7 +74,6 @@ public final class MapToolsClient {
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null
                 || mc.getConnection() == null || context != null || !source.matches(mc.player, kind)) return;
-        bound = null;
         var request = new MapToolRequest(OPEN, UUID.randomUUID(), ++sequence, kind, source, null);
         context = new Context(mc.player, mc.level, mc.getConnection().getConnection(), request,
                 System.nanoTime() + 10_000_000_000L, LegacyDeployment.capture(mc.player, source, clicked));
@@ -116,17 +103,26 @@ public final class MapToolsClient {
     public static boolean create(ToolGrant expected, DeploymentCreation data, Consumer<DeploymentResult> done) {
         if (!active(expected) || writing != null || !data.validate().isEmpty()) return false;
         var id = UUID.randomUUID();
-        if (DeploymentSchema.find(data.mode()).isEmpty()) {
-            if (!DeploymentLink.allows(data.mode(),
-                    com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access.CREATE)) return false;
-            return extended(expected, id, "create", DeploymentCommands.create(data), done);
-        }
+        if (DeploymentSchema.find(data.mode()).isEmpty()) return create(expected, id, data, done);
         var packet = new CreateDeployment(expected.session(), id, ++sequence,
                 new DeploymentCreation(data.mode(), data.name().trim(), data.first(), data.second(), data.minY(), data.maxY()));
         return send(id, () -> ModNetworkChannel.sendToServer(packet), done);
     }
 
-    public static boolean extended(ToolGrant expected, UUID id, String action, byte[] data, Consumer<DeploymentResult> done) {
+    public static boolean create(ToolGrant expected, UUID id, DeploymentCreation data, Consumer<DeploymentResult> done) {
+        if (id == null || !data.validate().isEmpty() || DeploymentSchema.find(data.mode()).isPresent()
+                || !DeploymentLink.allows(data.mode(), Access.CREATE)) return false;
+        return extended(expected, id, "create", DeploymentCommands.create(data), done);
+    }
+
+    public static boolean save(ToolGrant expected, UUID id, DeploymentDelta delta, Consumer<DeploymentResult> done) {
+        String mode = delta.room().gameType();
+        if (id == null || DeploymentSchema.find(mode).isPresent() || !DeploymentLink.allows(mode, Access.SAVE)
+                || delta.range() != null && !DeploymentLink.allows(mode, Access.RESIZE)) return false;
+        return extended(expected, id, "save", DeploymentDeltaWire.encode(delta), done);
+    }
+
+    private static boolean extended(ToolGrant expected, UUID id, String action, byte[] data, Consumer<DeploymentResult> done) {
         if (!active(expected) || writing != null) return false;
         long seq = ++sequence;
         var connection = context.connection();
@@ -169,12 +165,12 @@ public final class MapToolsClient {
         if (grant == null || !grant.equals(expected)) return;
         var connection = context.connection();
         DeploymentLink.clear();
-        bound = null;
         context = null;
         grant = null;
         pending = null;
         binding = 0;
         writing = null;
+        DeploymentContentPages.release(expected);
         release(connection, expected);
     }
 
@@ -193,10 +189,10 @@ public final class MapToolsClient {
         if (grant == null) {
             if (mc.screen != null || !context.valid() || context.until() < System.nanoTime()) {
                 context = null;
-                bound = null;
                 DeploymentLink.clear();
             }
-        } else if (!(mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen)) {
+        } else if (!(mc.screen instanceof MapManagementScreen || mc.screen instanceof DeploymentScreen
+                || DeploymentContentPages.owns(grant, mc.screen))) {
             close(grant);
         } else if (!context.valid()) {
             expireInvalid(grant);
@@ -261,14 +257,12 @@ public final class MapToolsClient {
             var request = context.request();
             if (!request.token().equals(response.token()) || response.sequence() != request.sequence()) return;
             if (!context.valid() || mc.screen != null || context.until() < System.nanoTime()) {
-                bound = null;
                 context = null;
                 if (offered != null) release(connection, offered);
                 return;
             }
             if (offered == null || offered.kind() != request.kind() || offered.source() != request.source()
                     || !offered.dimension().equals(mc.level.dimension().location().toString())) {
-                bound = null;
                 context = null;
                 if (offered != null) release(connection, offered);
                 String error = response.error().isBlank() ? "expired" : response.error();

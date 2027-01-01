@@ -95,32 +95,87 @@ public final class DeploymentWorkspaceTest {
         creation.register();
         check(callbacks.isEmpty() && creation.issue().equals("zero_y"), "reject same-level selection");
         draft.heights("-20", "42");
-        creation.register();
+        var transitions = new ArrayList<String>();
+        creation.transition(true, () -> transitions.add("failed"));
         creation.register();
         creation.stopCreation(true);
         check(creation.writing() && callbacks.size() == 1 && store.hasCreation(ftl.gameType()), "frozen while writing");
         callbacks.get(0).accept(DeploymentResult.fail("create_failed"));
         check(!creation.writing() && creation.creation() == draft && creation.notice().equals("create_failed"),
                 "server failure preserves the draft");
-        creation.register();
+        creation.transition(true, () -> transitions.add("unknown"));
         callbacks.get(1).accept(DeploymentResult.fail("unknown_result"));
+        creation.transition(false, () -> transitions.add("discard-unknown"));
+        creation.stopCreation(true);
+        check(creation.creation() == draft && transitions.isEmpty(), "unknown result never discards or releases navigation");
         creation.register();
         check(callbacks.size() == 2 && creation.issue().equals("unknown_result"), "refresh before retry");
         creation.refresh();
         creation.accept(MapAdminResponsePacket.list(requests.get(2), modes, List.of(), 0, 3, 0));
-        creation.register();
+        creation.transition(true, () -> transitions.add("registered"));
         var west = RoomId.of(ftl.gameType(), "West");
         callbacks.get(2).accept(new DeploymentResult(west, "revision", ""));
         check(creation.creation() == null && !store.hasCreation(ftl.gameType()) && west.equals(catalog.selected()),
                 "only a matching confirmation clears the draft");
         creation.accept(MapAdminResponsePacket.list(requests.get(3), modes,
                 List.of(new MapAdminData.MapRow(west, "ftl", "idle", true, true, "")), 1, 4, 0));
-        check(reads.size() == 5 && west.equals(reads.get(4)), "registration reads the new map once");
+        check(reads.size() == 5 && west.equals(reads.get(4)) && transitions.isEmpty() && creation.writing(),
+                "registration waits for its authoritative read");
+        check(!creation.receive(4, west, data, "") && transitions.isEmpty(), "old read never releases new navigation");
         check(creation.receive(5, west, new DeploymentSnapshot(west, "revision", dimension, data.first(), data.second(),
                 data.teams(), List.of(), "", true), ""), "new map ready");
+        check(transitions.equals(List.of("registered")) && !creation.writing(), "only matching confirmation can navigate");
         points(creation, grant, reads);
+        creationTransitions(grant, store, modes, rows, data);
         legacy(grant, modes, rows, store, data);
         System.out.println("PASS deployment workspace: isolated replies, layers, timeout, empty modes, idle traffic, creation, points, conflicts, bounds and legacy tools");
+    }
+
+    private static void creationTransitions(ToolGrant grant, DraftStore store, List<MapAdminData.ModeRow> modes,
+                                            List<MapAdminData.MapRow> rows, DeploymentSnapshot data) {
+        var requests = new ArrayList<MapAdminRequestPacket>();
+        var reads = new ArrayList<RoomId>();
+        var catalog = new MapCatalogController(new MapSelectionModel("deployment"), requests::add, false);
+        var next = new ArrayList<String>();
+        var replies = new ArrayList<Consumer<DeploymentResult>>();
+        var editor = new DeploymentWorkspace(grant, catalog, (token, room) -> {
+            reads.add(room);
+            return (long) reads.size();
+        }, () -> 0L, store, (token, packet, reply) -> replies.add(reply));
+        editor.refresh();
+        editor.accept(MapAdminResponsePacket.list(requests.get(0), modes, rows, 2, 1, 0));
+        editor.mode(data.room().gameType());
+        editor.select(data.room());
+        check(editor.receive(reads.size(), data.room(), data, ""), "prepared navigation workspace");
+        editor.layer("one", INITIAL);
+        editor.clear();
+        check(editor.dirty(), "point draft before navigation");
+        editor.transition(false, () -> next.add("points"));
+        check(next.equals(List.of("points")) && !editor.dirty() && editor.snapshot().equals(data),
+                "discard restores the current points before navigating");
+        check(editor.newMap(data.room().gameType()), "new creation for discard");
+        editor.creation().name("Discard me");
+        editor.transition(true, () -> next.add("invalid"));
+        check(next.size() == 1 && editor.creation().dirty() && replies.isEmpty(), "invalid registration keeps draft");
+        editor.transition(false, () -> { next.add("discard"); editor.mode(data.room().gameType()); });
+        check(next.equals(List.of("points", "discard")) && editor.creation() == null && editor.loading()
+                && !store.hasCreation(data.room().gameType()), "discard then load previously selected mode");
+        check(editor.receive(reads.size(), data.room(), data, ""), "after creation discard");
+        check(editor.newMap(data.room().gameType()), "new creation for stale navigation");
+        var draft = editor.creation();
+        draft.name("East");
+        draft.pick(corner(BlockPos.ZERO));
+        draft.pick(corner(new BlockPos(16, 12, 32)));
+        editor.transition(true, () -> next.add("stale"));
+        var east = RoomId.of(data.room().gameType(), "East");
+        replies.get(0).accept(new DeploymentResult(east, "east-v1", ""));
+        editor.accept(MapAdminResponsePacket.list(requests.get(1), modes,
+                List.of(new MapAdminData.MapRow(east, "tdm", "idle", true, true, "")), 1, 2, 0));
+        check(editor.receive(reads.size(), east, new DeploymentSnapshot(east, "east-v2", data.dimension(),
+                data.first(), data.second(), data.teams(), List.of(), "", true), ""), "newer map response");
+        check(next.size() == 2 && "stale".equals(editor.notice()) && !editor.writing(),
+                "a changed revision must not execute a queued action");
+        System.out.println("PASS navigation: failed, unknown, stale and late replies, discards, authoritative registration");
     }
 
     private static void legacy(ToolGrant grant, List<MapAdminData.ModeRow> modes, List<MapAdminData.MapRow> rows,

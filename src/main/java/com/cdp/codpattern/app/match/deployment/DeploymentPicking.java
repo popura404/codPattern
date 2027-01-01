@@ -79,7 +79,14 @@ public final class DeploymentPicking {
     }
 
     static String destination(ServerPlayer player, BlockPos pos, boolean mustReplace) {
-        var level = player.serverLevel();
+        return destination(player.serverLevel(), player, pos, mustReplace);
+    }
+
+    static String retained(Level level, BlockPos pos, boolean mustReplace) {
+        return destination(level, null, pos, mustReplace);
+    }
+
+    private static String destination(Level level, ServerPlayer player, BlockPos pos, boolean mustReplace) {
         if (!level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos)) return "border";
         var view = new LoadedView(level, player);
         var state = view.getBlockState(pos);

@@ -2,6 +2,8 @@ package com.cdp.codpattern.app.match.gametest;
 
 import com.cdp.codpattern.app.match.management.EndTeleportService;
 import com.cdp.codpattern.app.match.management.MapManagementService;
+import com.cdp.codpattern.app.match.management.MapMutationService;
+import com.cdp.codpattern.app.match.persistence.MapDefinitionCodec;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.compat.fpsmatch.data.CodMapPersistence;
@@ -56,7 +58,8 @@ public final class EndTeleportGameTests {
             var snapshot = EndTeleportService.read(admin, null);
             helper.assertTrue(snapshot.point().isEmpty(), "default starts unset");
             var save = MapAdminRequestPacket.teleport(MapAdminRequestPacket.Operation.SAVE_DEFAULTS,
-                    UUID.randomUUID(), 1, null, snapshot.revision(), MapAdminData.EndPoint.from(first));
+                    com.cdp.codpattern.app.match.deployment.DeploymentSessionService.authorizedSession(admin),
+                    1, null, snapshot.revision(), MapAdminData.EndPoint.from(first));
             helper.assertTrue(save.process(denied).code() == MapAdminResponsePacket.Code.DENIED, "non-admin cannot change defaults");
             var result = save.process(admin);
             helper.assertTrue(result.code() == MapAdminResponsePacket.Code.OK, "save defaults: " + result.result());
@@ -101,8 +104,9 @@ public final class EndTeleportGameTests {
             var savedMap = EndTeleportService.save(admin, room, mapSnapshot.revision(), second);
             helper.assertTrue(savedMap.code().equals("saved"), "idle map saves: " + savedMap.code());
             assertMapSaveFailureRestoresPoint(helper, admin, room, first, second);
+            assertExternalExitProtected(helper, admin, room, first, second, false);
             var invalidRequest = MapAdminRequestPacket.teleport(MapAdminRequestPacket.Operation.SAVE_END_POINT,
-                    UUID.randomUUID(), 10, room, MapManagementService.revision(server, room),
+                    save.session(), 10, room, MapManagementService.revision(server, room),
                     new MapAdminData.EndPoint(helper.getLevel().dimension().location().toString(), new BlockPos(67108864, 4096, 0), 0, 0));
             var invalidBuffer = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
             try {
@@ -129,6 +133,47 @@ public final class EndTeleportGameTests {
                     && core.getMapByTypeWithName("frontline", prefix + "-bad").isEmpty(), "bad defaults abort new creation without registration");
             helper.assertTrue(Files.readString(defaultsFile).equals("{broken"), "bad defaults not replaced");
             Files.write(defaultsFile, validDefaults);
+            String currentRevision = EndTeleportService.read(admin, room).revision();
+            var blank = MapAdminRequestPacket.teleport(MapAdminRequestPacket.Operation.SAVE_END_POINT,
+                    save.session(), 11, room, currentRevision, null);
+            var clear = MapAdminRequestPacket.clearEndPoint(save.session(), 12, room, currentRevision);
+            var globalClear = new MapAdminRequestPacket(MapAdminRequestPacket.Operation.SAVE_DEFAULTS,
+                    save.session(), 13, 0, 0, null, EndTeleportService.read(admin, null).revision(), clear.newName(), null, null);
+            var ambiguous = new MapAdminRequestPacket(MapAdminRequestPacket.Operation.SAVE_END_POINT,
+                    save.session(), 14, 0, 0, room, currentRevision, clear.newName(), null, MapAdminData.EndPoint.from(first));
+            helper.assertTrue(blank.process(admin).code() == MapAdminResponsePacket.Code.ERROR
+                    && globalClear.process(admin).code() == MapAdminResponsePacket.Code.ERROR
+                    && ambiguous.process(admin).code() == MapAdminResponsePacket.Code.ERROR, "reject implicit, global and ambiguous clear");
+            helper.assertTrue(clear.process(denied).code() == MapAdminResponsePacket.Code.DENIED
+                    && MapAdminRequestPacket.clearEndPoint(save.session(), 15, room, "old").process(admin).code()
+                    == MapAdminResponsePacket.Code.STALE, "clear checks permission and revision");
+            helper.assertTrue(EndTeleportService.read(admin, room).point().orElseThrow().equals(second), "failed clears did not write");
+            var cleared = clear.process(admin);
+            helper.assertTrue(cleared.code() == MapAdminResponsePacket.Code.OK && clear.process(admin).equals(cleared)
+                    && EndTeleportService.read(admin, room).point().isEmpty()
+                    && java.util.Arrays.equals(validDefaults, Files.readAllBytes(defaultsFile)), "clear only this map, exactly once");
+            roundTrip(helper, clear, cleared);
+            var changedBody = MapAdminRequestPacket.teleport(MapAdminRequestPacket.Operation.SAVE_END_POINT,
+                    clear.session(), clear.requestId(), room, EndTeleportService.read(admin, room).revision(), MapAdminData.EndPoint.from(first));
+            helper.assertTrue(changedBody.process(admin).code() == MapAdminResponsePacket.Code.STALE
+                    && EndTeleportService.read(admin, room).point().isEmpty(), "clear replay with a changed body");
+            assertExternalExitProtected(helper, admin, room, first, second, true);
+            var source = storage.paths().map("builtin/frontline", room.mapName()).resolve("map.json");
+            String raw = Files.readString(source);
+            try (var reservation = storage.beginManagement(room.gameType())) {
+                reservation.expectDefinition(room.mapName(), raw);
+                Files.writeString(source, raw + " ");
+                try {
+                    CodMapPersistence.saveMap(tool.map());
+                    throw new AssertionError("late external change overwritten");
+                } catch (IllegalStateException expected) {
+                    helper.assertTrue(Files.readString(source).equals(raw + " "), "keep bytes changed after preflight");
+                }
+            } finally {
+                Files.writeString(source, raw);
+            }
+            System.out.println("PASS refreshed external end point changes reject save, clear and rename");
+            System.out.println("PASS map-only clear, replay, stale, permission, malformed and global isolation");
             helper.succeed();
         } finally {
             MapToolGameTests.logout(admin);
@@ -142,6 +187,40 @@ public final class EndTeleportGameTests {
             }
             if (previous == null) Files.deleteIfExists(defaultsFile);
             else Files.write(defaultsFile, previous);
+        }
+    }
+
+    private static void assertExternalExitProtected(GameTestHelper h, ServerPlayer admin, RoomId room,
+                                                    SpawnPointData first, SpawnPointData second, boolean cleared)
+            throws Exception {
+        var server = admin.server;
+        var storage = ServerMapStorage.get(server);
+        var file = storage.paths().map("builtin/frontline", room.mapName()).resolve("map.json");
+        var original = Files.readString(file);
+        var proposed = MapDefinitionCodec.encode(SpawnPointData.CODEC, first);
+        proposed.addProperty("privateExtension", 17);
+        var destination = "stale-" + UUID.randomUUID().toString().substring(0, 8);
+        try {
+            for (boolean remove : new boolean[]{false, true}) {
+                if (remove && cleared) continue;
+                var document = com.google.gson.JsonParser.parseString(original).getAsJsonObject();
+                if (remove) document.remove("matchEndTeleportPoint");
+                else document.add("matchEndTeleportPoint", proposed);
+                String external = document.toString();
+                Files.writeString(file, external);
+                String revision = MapManagementService.detail(server, room).orElseThrow().revision();
+                var response = EndTeleportService.save(admin, room, revision, cleared ? second : first);
+                h.assertTrue("stale".equals(response.code()), "reject external end point after refresh " + response.code());
+                h.assertTrue("stale".equals(EndTeleportService.clear(admin, room, revision).code()), "no stale clear");
+                h.assertTrue(MapMutationService.rename(server, room, revision, destination).outcome()
+                        == MapMutationService.Outcome.STALE, "rename must not discard a changed map");
+                h.assertTrue(Files.readString(file).equals(external)
+                        && !Files.exists(storage.paths().map("builtin/frontline", destination))
+                        && EndTeleportService.read(admin, room).point().equals(cleared
+                        ? java.util.Optional.empty() : java.util.Optional.of(second)), "preserve source and runtime");
+            }
+        } finally {
+            Files.writeString(file, original);
         }
     }
 

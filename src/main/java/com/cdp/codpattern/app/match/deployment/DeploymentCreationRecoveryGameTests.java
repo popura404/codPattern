@@ -106,4 +106,79 @@ public final class DeploymentCreationRecoveryGameTests {
         }
         h.succeed();
     }
+
+    /** Same field order, null handling and checksum used by the pre-unification creation journal. */
+    private record Legacy(int version, UUID world, UUID player, UUID operation, UUID claim,
+                          String mode, String name, String owner, String directory, String digest,
+                          java.util.List<String> teams, java.util.Map<String,String> sealed,
+                          long closed, String revision, String error) {}
+    private record Checked(Legacy entry, String hash) {}
+
+    @GameTest(template = "empty", batch = "deployment_creation", timeoutTicks = 200)
+    public static void oldCreationPendingIsolatedButClosedResultReadable(GameTestHelper h) throws IOException {
+        var player = MapToolGameTests.player(h, true, new ArrayList<>());
+        var server = player.server;
+        var storage = ServerMapStorage.get(server);
+        var type = "frontline";
+        var registration = storage.migration().registration(type);
+        var room = RoomId.of(type, "old-create-" + UUID.randomUUID().toString().substring(0, 8));
+        var json = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
+        var digest = "8".repeat(64);
+        for (boolean closed : new boolean[]{false, true}) {
+            var op = UUID.randomUUID();
+            var value = new Legacy(1, ToolWorldIdentity.get(server), player.getUUID(), op, UUID.randomUUID(), type,
+                    room.mapName(), registration.owner(), registration.directory(), digest,
+                    java.util.List.of(), java.util.Map.of(), closed ? System.currentTimeMillis() : 0L,
+                    closed ? "9".repeat(64) : "", "");
+            var encoded = json.toJson(new Checked(value, DeploymentFrame.digest(
+                    json.toJson(value).getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+            var path = DeploymentCreationJournal.file(storage, player.getUUID(), op, closed ? ".result" : ".pending");
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, encoded, java.nio.file.StandardOpenOption.CREATE_NEW);
+            var status = DeploymentCreationJournal.status(player, room, op, digest);
+            if (!closed) {
+                h.assertTrue("recovery_required".equals(status.error()), "legacy pending must remain unresolved");
+                var intent = DeploymentCreationJournal.read(storage, path);
+                try {
+                    intent.rollback(server);
+                    throw new AssertionError("unverified old pending creation was rotated");
+                } catch (IOException incompatible) {
+                    h.assertTrue(incompatible.getMessage().contains("legacy creation")
+                            && encoded.equals(Files.readString(path)), "legacy evidence changed on recovery");
+                }
+                // Archive this synthetic fixture unchanged, outside the live scanner's directory.
+                Files.move(path, storage.paths().metadata().resolve("test-legacy-" + op + ".copy"));
+            } else {
+                h.assertTrue(status.success() && status.revision().equals(value.revision())
+                        && encoded.equals(Files.readString(path)), "closed historical receipt was altered");
+            }
+        }
+        System.out.println("PASS legacy creation pending isolated byte-for-byte, closed v1 receipt verified");
+        h.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "deployment_creation", timeoutTicks = 100)
+    public static void protectedDefinitionMetadata(GameTestHelper h) {
+        var source = com.google.gson.JsonParser.parseString("""
+                {"gameType":"a","levelName":"dimension","mapName":"legacy",
+                 "matchEndTeleportPoint":{"extra":9007199254740993},
+                 "areaData":{"Position1":[1,1,1],"Position2":[2,2,2],"unknown":"keep"}}
+                """).getAsJsonObject();
+        var copy = source.deepCopy();
+        copy.getAsJsonObject("areaData").remove("Position1");
+        h.assertTrue(!DeploymentDefinitionCommit.protectedFields(source, copy, false), "moved unowned corner");
+        copy.getAsJsonObject("areaData").add("Position1", source.getAsJsonObject("areaData").get("Position2"));
+        h.assertTrue(DeploymentDefinitionCommit.protectedFields(source, copy, true), "explicit range denied");
+        copy.getAsJsonObject("areaData").remove("unknown");
+        h.assertTrue(!DeploymentDefinitionCommit.protectedFields(source, copy, true), "lost range extensions");
+        copy = source.deepCopy();
+        copy.getAsJsonObject("matchEndTeleportPoint").addProperty("extra", 9007199254740992L);
+        h.assertTrue(!DeploymentDefinitionCommit.protectedFields(source, copy, true), "endpoint rounded silently");
+        for (var key : source.keySet()) {
+            copy = source.deepCopy();
+            copy.remove(key);
+            h.assertTrue(!DeploymentDefinitionCommit.protectedFields(source, copy, false), "lost " + key);
+        }
+        h.succeed();
+    }
 }

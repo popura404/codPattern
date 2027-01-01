@@ -1,6 +1,7 @@
 package com.phasetranscrystal.fpsmatch.common.service;
 
 import com.cdp.codpattern.app.match.GameModeRegistry;
+import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.deployment.DeploymentCreationJournal;
 import com.cdp.codpattern.app.match.management.EndTeleportService;
 import com.cdp.codpattern.app.match.management.MapDefinitionComparison;
@@ -50,6 +51,9 @@ public final class MapCreationService {
 
     public Result createMap(ServerPlayer player, String selectedType, String draftMapName, BlockPos pos1, BlockPos pos2,
                             DeploymentCreationJournal intent) {
+        if (player == null || !player.server.isSameThread() || !player.isAlive()
+                || !com.phasetranscrystal.fpsmatch.common.item.tool.ToolAccessHelper.hasAdminAccess(player))
+            return Result.failure("denied", "screen.codpattern.deploy.denied");
         String type = GameModeRegistry.canonicalize(selectedType);
         FPSMCore core = FPSMCore.getInstance();
         if (!core.checkGameType(type)) {
@@ -57,6 +61,12 @@ public final class MapCreationService {
         }
 
         String mapName = draftMapName == null ? "" : draftMapName.trim();
+        var catalog = ModeModules.catalog();
+        if (catalog.deploymentProvider(type).filter(p -> p.descriptor().create()).isEmpty())
+            return Result.failure("unsupported", "screen.codpattern.deploy.unsupported");
+        boolean extended = catalog.deployment(type).isEmpty();
+        if (extended && (intent == null || !intent.authorizes(player, type, mapName)))
+            return Result.failure("denied", "screen.codpattern.deploy.denied");
         if (mapName.isEmpty()) {
             return Result.failure("invalid_name", "message.fpsm.map_creator_tool.invalid_name");
         }
@@ -104,6 +114,8 @@ public final class MapCreationService {
                     || core.isRegistered(newMap) || !mapName.equals(newMap.getMapName()) || !area.get().equals(newMap.getMapArea()))
                 throw new IllegalStateException("Factory returned a different map");
             ownInstance = true;
+            if (extended && !intent.authorizes(player, type, mapName))
+                throw new IllegalStateException("Creation grant expired during construction");
             EndTeleportService.registerAndSaveNew(player.server, newMap);
             String revision = "";
             if (ModeMapPersistenceRegistry.find(type).orElseThrow() instanceof ModeMapMutationProvider provider) {
@@ -113,6 +125,8 @@ public final class MapCreationService {
                 var expected = registration.prepareDefinition(mapName, null, provider.captureDefinition(newMap));
                 if (!MapDefinitionComparison.compare(expected, actual).matches())
                     throw new IllegalStateException("New map definition mismatch");
+                if (extended && !intent.authorizes(player, type, mapName))
+                    throw new IllegalStateException("Creation grant expired during publication");
                 if (intent != null) intent.seal(destination);
                 revision = MapManagementService.revision(player.server, RoomId.of(type, mapName));
                 if (revision.isBlank() || revision.equals("unsupported") || revision.equals("unpersisted"))

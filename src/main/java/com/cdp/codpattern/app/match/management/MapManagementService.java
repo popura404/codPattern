@@ -16,9 +16,11 @@ import com.cdp.codpattern.app.match.runtime.termination.ForceEndCoordinator;
 import com.cdp.codpattern.app.match.runtime.termination.RoomTerminationService;
 import com.cdp.codpattern.app.match.team.TeamRegistry;
 import com.cdp.codpattern.config.storage.MapStorageRegistration;
+import com.cdp.codpattern.compat.fpsmatch.data.CodMapPersistence;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.cdp.codpattern.config.storage.StorageFiles;
 import com.mojang.logging.LogUtils;
+import com.google.gson.JsonObject;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import com.phasetranscrystal.fpsmatch.core.data.SpawnPointData;
@@ -359,6 +361,30 @@ public final class MapManagementService {
         BaseMap map = FPSMCore.getInstance().getMapByTypeWithName(room.gameType(), room.mapName())
                 .orElseThrow(() -> new IllegalArgumentException("Unknown room " + room));
         return revision(server, room, map);
+    }
+
+    /**
+     * A refreshed revision can describe a stale live instance and an externally changed document.
+     * Merge only registered extensions and historical defaults, then verify native semantics before
+     * an identity or end-point operation is allowed to replace the source.
+     */
+    static Optional<JsonObject> unchangedDefinition(MapStorageRegistration registration, RoomId room, BaseMap map,
+                                                    JsonObject previous, JsonObject captured) {
+        try {
+            var prepared = registration.prepareDefinition(room.mapName(), previous.deepCopy(), captured);
+            var manager = FPSMCore.getInstance().getFPSMDataManager();
+            if (manager.sameMapDefinition(room.gameType(), previous, prepared)) return Optional.of(prepared);
+            // Only built-in V1 has deferred team edits. Check the disk against the last confirmed
+            // team baseline and compare every other native field against the current instance.
+            if (!CodMapPersistence.unchangedTeams(map, previous)) return Optional.empty();
+            var baseline = prepared.deepCopy();
+            baseline.add("teams", previous.get("teams"));
+            return manager.sameMapDefinition(room.gameType(), previous, baseline)
+                    ? Optional.of(prepared) : Optional.empty();
+        } catch (IllegalArgumentException | IllegalStateException conflict) {
+            LOGGER.warn("Cannot reconcile map definition for {}", room, conflict);
+            return Optional.empty();
+        }
     }
 
     private static String revision(MinecraftServer server, RoomId room, BaseMap map) {

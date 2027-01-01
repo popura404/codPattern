@@ -1,7 +1,5 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
-import static com.cdp.codpattern.app.match.deployment.DeploymentBatch.supportingFloor;
-
 import com.cdp.codpattern.app.match.deployment.DeploymentBatch;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Action;
@@ -84,18 +82,9 @@ final class ElementInspection {
         var area = draft.selection() == null ? draft.bounds() : draft.selection().data();
         if (area.first() != null && area.second() != null) {
             for (var e : draft.elements()) {
-                for (var anchor : e.anchors().entrySet()) {
-                    var pos = anchor.getValue();
-                    var a = area.first();
-                    var b = area.second();
-                    if (outside(pos.getX(), a.getX(), b.getX()) || outside(pos.getY(), a.getY(), b.getY())
-                            && !supportingFloor(descriptor, descriptor.layer(e.layer()), anchor.getKey(), pos.getY(),
-                            Math.min(a.getY(), b.getY()))
-                            || outside(pos.getZ(), a.getZ(), b.getZ())) {
-                        result.add(issue(draft, e, anchor.getKey(), t("out_of_bounds"), locate));
-                        break;
-                    }
-                }
+                var anchor = DeploymentBatch.outsideAnchor(descriptor, descriptor.layer(e.layer()), e,
+                        area.first(), area.second());
+                if (anchor != null) result.add(issue(draft, e, anchor, t("out_of_bounds"), locate));
             }
         }
         for (var e : draft.elements()) {
@@ -126,8 +115,6 @@ final class ElementInspection {
         }
         return result;
     }
-
-    private static boolean outside(int n, int a, int b) { return n < Math.min(a,b) || n > Math.max(a,b); }
 
     private static Choice issue(ElementDraft draft, Element e, String field, String message,
                                 BiConsumer<String,String> locate) {

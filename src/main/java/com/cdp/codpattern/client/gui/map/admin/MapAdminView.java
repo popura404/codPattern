@@ -16,12 +16,12 @@ record MapAdminView(int width, int height, long input, RoomId room, String revis
     record Row(RoomId room, String subtitle) {}
     record Choice(String id, String name) {}
     record Form(boolean global, String title, String dimension, String x, String y, String z, String yaw,
-                String message, boolean editable, boolean canFill, boolean save, boolean busy) {}
+                String message, boolean editable, boolean canFill, boolean save, boolean canClear, boolean busy) {}
     record Prompt(Action type, String title, String description) {}
 
     enum Action {
         CHOOSE_MODE, MODE, SELECT, SEARCH, REFRESH, BACK, RENAME, NAME, FORCE, DELETE, RETRY, CANCEL_DELETE,
-        DEFAULTS, END_POINT, CURRENT, FILL, SAVE, DIMENSION, X, Y, Z, YAW, ACCEPT, KEEP, DISCARD, CANCEL
+        DEFAULTS, END_POINT, CURRENT, FILL, SAVE, CLEAR_POINT, DIMENSION, X, Y, Z, YAW, ACCEPT, KEEP, DISCARD, CANCEL
     }
 
     /** A click must still refer to the same target when it is dequeued on the game thread. */

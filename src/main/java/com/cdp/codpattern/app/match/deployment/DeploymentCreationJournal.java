@@ -1,6 +1,8 @@
 package com.cdp.codpattern.app.match.deployment;
 
+import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.model.RoomId;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
 import com.cdp.codpattern.config.storage.StorageFiles;
 import com.cdp.codpattern.network.map.DeploymentFrame;
@@ -29,19 +31,32 @@ public final class DeploymentCreationJournal {
     private static final String MARKER = ".deployment-claim";
     private static final Map<ServerMapStorage, LinkedHashMap<Path, Long>> CLOSED = new WeakHashMap<>();
     private static final class Entry {
-        int version = 1;
+        int version = 2;
         UUID world, player, operation, claim;
         String mode, name, owner, directory, digest;
         List<String> teams = new ArrayList<>();
         Map<String, String> sealed = new TreeMap<>();
         long closed;
         String revision = "", error = "";
+        // Boxed/nullable for byte-identical, read-only verification of closed v1 receipts.
+        String provider, fingerprint, dimension;
+        Integer schema;
     }
     private record Checked(Entry entry, String hash) {}
     private final ServerMapStorage storage;
     private final Entry entry;
     private final Path pending;
     private String previous;
+    // Ephemeral authority for a live factory invocation. Recovery uses only journal images.
+    private UUID grant;
+
+    public boolean authorizes(ServerPlayer player, String mode, String name) {
+        if (grant == null || !player.server.isSameThread() || !entry.player.equals(player.getUUID())
+                || !entry.mode.equals(mode) || !entry.name.equals(name)) return false;
+        var session = DeploymentSessionService.find(player);
+        return session != null && grant.equals(session.grant.session())
+                && DeploymentGateway.allowed(session, mode, DeploymentDescriptor.Access.CREATE);
+    }
 
     private DeploymentCreationJournal(ServerMapStorage storage, Entry entry) {
         this.storage = storage;
@@ -59,7 +74,7 @@ public final class DeploymentCreationJournal {
 
     private Path destination() {
         var registration = storage.migration().registration(entry.mode);
-        if (!registration.owner().equals(entry.owner) || !registration.directory().equals(entry.directory))
+        if (registration == null || !registration.owner().equals(entry.owner) || !registration.directory().equals(entry.directory))
             throw new IllegalStateException("Map storage owner changed");
         return storage.paths().map(registration.directory(), entry.name);
     }
@@ -77,7 +92,14 @@ public final class DeploymentCreationJournal {
         entry.owner = registration.owner();
         entry.directory = registration.directory();
         entry.digest = digest;
+        var descriptor = ModeModules.catalog().deploymentProvider(room.gameType()).orElseThrow().descriptor();
+        if (!room.gameType().equals(descriptor.mode())) throw new IOException("Non-canonical creation target");
+        entry.provider = descriptor.id().toString();
+        entry.schema = descriptor.version();
+        entry.fingerprint = descriptor.fingerprint();
+        entry.dimension = player.serverLevel().dimension().location().toString();
         var intent = new DeploymentCreationJournal(storage, entry);
+        intent.grant = DeploymentSessionService.authorizedSession(player);
         trim(storage, System.currentTimeMillis());
         if (!Files.notExists(intent.receipt(), NOFOLLOW_LINKS)) throw new IOException("Operation already completed");
         intent.write();
@@ -246,9 +268,12 @@ public final class DeploymentCreationJournal {
         var entry = read(storage, path).entry;
         if (!entry.world.equals(ToolWorldIdentity.get(player.server)) || !entry.player.equals(player.getUUID()))
             return DeploymentResult.fail("unknown_result");
+        if (entry.version == 2 && !player.serverLevel().dimension().location().toString().equals(entry.dimension))
+            return DeploymentResult.fail("denied");
         if (!entry.operation.equals(operation) || !entry.mode.equals(room.gameType())
                 || !entry.name.equals(room.mapName()) || !entry.digest.equals(digest)) return DeploymentResult.fail("replay");
-        if (entry.closed == 0) return DeploymentResult.fail("recovery_required");
+        if (entry.closed == 0 || path.getFileName().toString().endsWith(".pending"))
+            return DeploymentResult.fail("recovery_required");
         if (System.currentTimeMillis() - entry.closed >= RETENTION) return DeploymentResult.fail("unknown_result");
         return entry.error.isEmpty() ? new DeploymentResult(room, entry.revision, "") : DeploymentResult.fail(entry.error);
     }
@@ -279,7 +304,7 @@ public final class DeploymentCreationJournal {
         } finally { Files.deleteIfExists(temp); }
     }
 
-    private static DeploymentCreationJournal read(ServerMapStorage storage, Path file) throws IOException {
+    static DeploymentCreationJournal read(ServerMapStorage storage, Path file) throws IOException {
         StorageFiles.checkPath(file);
         if (!Files.isRegularFile(file, NOFOLLOW_LINKS) || Files.size(file) > MAX_BYTES)
             throw new IOException("Invalid creation record " + file);
@@ -287,7 +312,11 @@ public final class DeploymentCreationJournal {
         var checked = JSON.fromJson(encoded, Checked.class);
         var e = checked.entry();
         var intent = new DeploymentCreationJournal(storage, e);
-        if (e.version != 1 || !encoded.equals(JSON.toJson(checked)) || !checked.hash().equals(hash(JSON.toJson(e)))
+        if (e.version != 1 && e.version != 2
+                || e.version == 1 && (e.provider != null || e.fingerprint != null || e.dimension != null || e.schema != null)
+                || e.version == 2 && (e.provider == null || e.provider.isBlank() || e.schema == null || e.schema < 1
+                || e.dimension == null || e.dimension.isBlank() || e.fingerprint == null || !e.fingerprint.matches("[0-9a-f]{64}"))
+                || !encoded.equals(JSON.toJson(checked)) || !checked.hash().equals(hash(JSON.toJson(e)))
                 || e.player == null || e.world == null || e.operation == null || e.claim == null
                 || e.mode.isBlank() || e.name.isBlank() || e.teams.size() > 512 || e.sealed.size() > 512
                 || !e.digest.matches("[0-9a-f]{64}") || !(file.equals(intent.pending) || file.equals(intent.receipt()))
@@ -297,9 +326,22 @@ public final class DeploymentCreationJournal {
         return intent;
     }
 
+    private void validatePending(MinecraftServer server) throws IOException {
+        if (entry.version != 2) throw new IOException("Unresolved legacy creation requires its original host");
+        var descriptor = ModeModules.catalog().deploymentProvider(entry.mode)
+                .orElseThrow(() -> new IOException("Missing creation provider")).descriptor();
+        if (!entry.world.equals(ToolWorldIdentity.get(server)) || !descriptor.mode().equals(entry.mode)
+                || !descriptor.id().toString().equals(entry.provider) || descriptor.version() != entry.schema
+                || !descriptor.fingerprint().equals(entry.fingerprint)
+                || server.levelKeys().stream().noneMatch(k -> k.location().toString().equals(entry.dimension)))
+            throw new IOException("Changed creation registration, world or dimension");
+        StorageFiles.checkPath(destination());
+        if (!previous.equals(StorageFiles.digest(pending))) throw new IOException("Creation record was replaced");
+    }
+
     void rollback(MinecraftServer server) throws IOException {
         if (entry.closed != 0) throw new IOException("Creation already decided");
-        if (!entry.world.equals(ToolWorldIdentity.get(server))) throw new IOException("Creation world changed");
+        validatePending(server);
         for (String name : entry.teams) {
             // A persisted name alone cannot prove that a team still belongs to this abandoned constructor.
             if (server.getScoreboard().getPlayerTeam(name) != null)
@@ -348,11 +390,19 @@ public final class DeploymentCreationJournal {
                 if (!path.getFileName().toString().endsWith(".pending")) continue;
                 var intent = read(storage, path);
                 try {
-                    if (intent.entry.closed != 0) intent.rotate();
+                    if (intent.entry.closed != 0) {
+                        intent.validatePending(server);
+                        if (intent.entry.error.isEmpty() && (intent.entry.sealed.isEmpty()
+                                || !intent.entry.sealed.equals(manifest(intent.destination()))))
+                            throw new IOException("Committed creation files changed before recovery");
+                        intent.rotate();
+                    }
                     else intent.rollback(server);
                 } catch (Exception failure) {
                     storage.blockManagement(intent.entry.mode);
-                    LogUtils.getLogger().error("Creation {} requires ownership review at {}", intent.entry.operation, path, failure);
+                    LogUtils.getLogger().error("recovery_required: creation {}/{} ({}, {}) at {}", intent.entry.mode,
+                            intent.entry.name, intent.entry.closed == 0 ? "PREPARED" : "COMMITTED",
+                            intent.entry.operation, path, failure);
                 }
             }
         } catch (Exception failure) {

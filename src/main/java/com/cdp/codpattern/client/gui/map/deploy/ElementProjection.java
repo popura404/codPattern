@@ -32,6 +32,11 @@ final class ElementProjection {
         }
     }
 
+    static AABB box(Layer layer, BlockPos first, BlockPos second) {
+        return new AABB(first).minmax(new AABB(second))
+                .expandTowards(0, layer.boxHeight().extra(first.getY(), second.getY()), 0);
+    }
+
     static final class Node {
         final Element value;
         final Layer layer;
@@ -61,7 +66,7 @@ final class ElementProjection {
             facing = Vec3.directionFromRotation(value.pitch(), value.yaw());
             // A two-corner box includes both originals even for reversed or coplanar picks.
             // Extra object anchors are independent handles, never silently added to its extent.
-            bounds = layer.shape() == Shape.BOX ? anchors[0].box.minmax(anchors[1].box) : null;
+            bounds = layer.shape() == Shape.BOX ? box(layer, anchors[0].pos, anchors[1].pos).inflate(.008) : null;
             center = bounds == null ? anchors[0].handle : bounds.getCenter();
         }
 

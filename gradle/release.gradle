@@ -2,6 +2,8 @@ import groovy.json.JsonOutput
 import java.security.MessageDigest
 import java.util.jar.JarFile
 
+apply from: 'tools/deployment-abi.gradle'
+
 // Also normalize a working tree checked out before the .gitattributes update.
 tasks.named('processResources', ProcessResources) {
     filteringCharset = 'UTF-8'
@@ -46,12 +48,14 @@ tasks.register('writeMainCompatibilityManifest') {
         def artifact = full.get().asFile
         def commit = revision()
         if (!(commit == 'unknown' || commit ==~ /[a-f0-9]{40,64}/)) throw new GradleException('Invalid source revision')
+        project.verifyUnifiedDeployment(artifact)
+        if (protocol('DeploymentChannel', 'VERSION') != '2' || protocol('ModNetworkChannel', 'PROTOCOL_VERSION') != '26')
+            throw new GradleException('Unexpected deployment or main channel version')
         def flags = [
-            deploymentV2: 'app/match/deployment/api/DeploymentAccess',
             managedResources: 'app/match/deployment/api/DeploymentResources',
             hudLayout: 'client/extension/HudLayout'
         ]
-        def features = new JarFile(artifact).withCloseable { archive ->
+        def features = ['deploymentV2', 'unifiedDeployment'] + new JarFile(artifact).withCloseable { archive ->
             flags.findAll { name, path -> archive.getEntry("com/cdp/codpattern/${path}.class") != null }.keySet().toList()
         }
         def sha = { algorithm ->
@@ -63,7 +67,8 @@ tasks.register('writeMainCompatibilityManifest') {
                     codpattern_sha256: sha('SHA-256'), codpattern_sha512: sha('SHA-512')]
         def info = [schema: 1, modId: 'codpattern', file: artifact.name, minecraft: minecraft_version,
                     forge: forge_version, protocol: protocol('ModNetworkChannel', 'PROTOCOL_VERSION'),
-                    deploymentProtocol: protocol('DeploymentChannel', 'VERSION'), features: features, pins: pins]
+                    deploymentProtocol: protocol('DeploymentChannel', 'VERSION'), deploymentMinor: 2,
+                    features: features, pins: pins]
         def folder = target.get().asFile
         folder.mkdirs()
         new File(folder,'codpattern.json').setText(JsonOutput.prettyPrint(JsonOutput.toJson(info)) + '\n', 'UTF-8')

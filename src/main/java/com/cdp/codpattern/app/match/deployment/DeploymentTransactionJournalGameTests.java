@@ -8,6 +8,12 @@ import com.cdp.codpattern.app.match.deployment.api.DeploymentData;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentProvider;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentWriter;
 import com.cdp.codpattern.app.match.gametest.MapToolGameTests;
+import com.cdp.codpattern.app.match.gametest.DeploymentClientGameTests;
+import com.cdp.codpattern.network.map.DeploymentCommands;
+import com.phasetranscrystal.fpsmatch.core.map.BaseMap;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.app.match.persistence.ModeMapMutationProvider;
 import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceRegistry;
@@ -16,6 +22,8 @@ import com.cdp.codpattern.config.storage.StorageFiles;
 import com.cdp.codpattern.network.map.MapToolRequest;
 import com.phasetranscrystal.fpsmatch.common.service.MapCreationService;
 import com.phasetranscrystal.fpsmatch.core.FPSMCore;
+import net.minecraft.resources.ResourceLocation;
+import com.cdp.codpattern.config.storage.MapStoragePaths;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -40,20 +48,55 @@ public final class DeploymentTransactionJournalGameTests {
         return player;
     }
 
+    private static BaseMap createFixture(GameTestHelper h, RoomId room, BlockPos first, BlockPos second) {
+        var level = h.getLevel();
+        var admin = MapToolGameTests.player(h, true, new ArrayList<>());
+        var a = level.getBlockState(first);
+        var b = level.getBlockState(second);
+        h.assertTrue(a.isAir() && b.isAir(), "test corners occupied");
+        admin.setPos(Vec3.atBottomCenterOf(first.above()));
+        level.addNewPlayer(admin);
+        try (var client = new DeploymentClientGameTests(admin, ToolSource.KEY)) {
+            client.negotiate();
+            var bypass = MapCreationService.instance().createMap(admin, room.gameType(), room.mapName(), first, second);
+            h.assertTrue("denied".equals(bypass.code()), "unjournaled creation was accepted");
+            level.setBlock(first, Blocks.STONE.defaultBlockState(), 2);
+            level.setBlock(second, Blocks.STONE.defaultBlockState(), 2);
+            var down = new Vec3(0, -1, 0);
+            var request = new DeploymentCreation(room.gameType(), room.mapName(),
+                    DeploymentPicking.trace(level, first.getCenter().add(0, 1, 0), down),
+                    DeploymentPicking.trace(level, second.getCenter().add(0, 1, 0), down), null, null);
+            var id = UUID.randomUUID();
+            h.assertTrue("queued".equals(client.create(id, request).error()), "expected queued creation");
+            DeploymentSessionService.flushOne(level.getServer());
+            var created = client.status(room, id, DeploymentCommands.digest(request), true);
+            h.assertTrue(created.success(), "fixture creation " + created);
+            return FPSMCore.getInstance().getMapByTypeWithName(room.gameType(), room.mapName()).orElseThrow();
+        } finally {
+            DeploymentSessionService.logout(new PlayerEvent.PlayerLoggedOutEvent(admin));
+            level.removePlayerImmediately(admin, Entity.RemovalReason.DISCARDED);
+            level.setBlock(first, a, 2);
+            level.setBlock(second, b, 2);
+        }
+    }
+
     private static final class PowerLoss extends Error {}
 
     @GameTest(template = "empty", batch = "deployment_resources", timeoutTicks = 300)
     public static void fileAndWorldFaultsRestoreRegisteredResources(GameTestHelper h) throws IOException {
+        boolean exercised = false;
         for (var provider : ModeModules.catalog().deploymentProviders().values()) {
             var resources = provider.resources();
             if (resources.isEmpty() || !resources.get().files().containsKey("fees")
                     || !resources.get().blocks().containsKey("device")) continue;
             exerciseResources(h, provider);
+            exercised = true;
             if (Boolean.getBoolean("deployment.fixture.measure")) {
                 measureCombined(h, provider);
                 return;
             }
         }
+        h.assertTrue(exercised || !DeploymentConsumerGameTests.fixtureExpected(), "missing fixture resources");
         h.succeed();
     }
 
@@ -75,8 +118,7 @@ public final class DeploymentTransactionJournalGameTests {
         var root = storage.paths().map(registration.directory(), room.mapName());
         var definition = root.resolve("map.json");
         var core = FPSMCore.getInstance();
-        var created = MapCreationService.instance().createMap(player,mode,room.mapName(),first,second);
-        h.assertTrue(created.success(), "bulk creation failed");
+        h.assertTrue(core.isRegistered(createFixture(h, room, first, second)), "bulk creation failed");
         int tick = 0;
         for (int cells : List.of(1,64,256)) for (int i=0; i<12; i++) {
             final int iteration = i;
@@ -180,12 +222,12 @@ public final class DeploymentTransactionJournalGameTests {
         var second = cell.offset(2, 2, 2);
         var original = level.getBlockState(cell);
         h.assertTrue(original.isAir(), "occupied test cell");
-        var created = MapCreationService.instance().createMap(player, mode, room.mapName(), first, second);
-        h.assertTrue(created.success(), "multi-file fixture failed");
+        var created = createFixture(h, room, first, second);
+        h.assertTrue(core.isRegistered(created), "multi-file fixture failed");
         try {
             var view = DeploymentGateway.capture(DeploymentSessionService.find(player), room);
             String before = Files.readString(definition);
-            var runtime = codec.captureDefinition(created.map());
+            var runtime = codec.captureDefinition(created);
             var source = new DeploymentWriter.Base(room, view.revision(), view.dimension(),
                     registration.readDefinition(before), runtime, view.elements());
             var sector = new DeploymentData.Element("sec", "sector", "global", Map.of("first", first, "second", second),
@@ -222,7 +264,7 @@ public final class DeploymentTransactionJournalGameTests {
                     var operation = UUID.randomUUID();
                     try (var guard = storage.beginManagement(mode)) {
                         var result = DeploymentTransactionJournal.commit(storage, guard, player, operation, digest, view,
-                                publication, new DeploymentReplacement(created.map(), codec, publication), at -> {},
+                                publication, new DeploymentReplacement(created, codec, publication), at -> {},
                                 plan, at -> {
                                     if (at == stage && ++seen[0] == stop) {
                                         if (at == Boundary.BEFORE_DECISION) throw new IOException("rollback after transfer");
@@ -233,12 +275,16 @@ public final class DeploymentTransactionJournalGameTests {
                                 "expected resource interruption at " + stage + " " + result);
                     } catch (PowerLoss expected) {
                         h.assertTrue(seen[0] == stop, "fault not reached");
+                        if (stage == Boundary.BEFORE_FILE && number == 1) {
+                            h.assertTrue(Files.notExists(owners), "Expected only a pending after-image");
+                            missingGold(h, storage, player.getUUID(), operation);
+                        }
                     }
                     for (int i = 0; i < 2; i++)
                         h.assertTrue(DeploymentTransactionJournal.recover(server), "restart " + stage);
                     h.assertTrue(before.equals(Files.readString(definition)) && Files.notExists(attachment)
                             && Files.notExists(owners) && original.equals(level.getBlockState(cell))
-                            && core.isRegistered(created.map()) && !storage.blocked(mode)
+                            && core.isRegistered(created) && !storage.blocked(mode)
                             && "save_failed".equals(DeploymentTransactionJournal.status(player, room, operation, digest).error()),
                             "transaction not rolled back at " + stage + " #" + stop);
                 }
@@ -246,7 +292,7 @@ public final class DeploymentTransactionJournalGameTests {
             var id = UUID.randomUUID();
             try (var guard = storage.beginManagement(mode)) {
                 var result = DeploymentTransactionJournal.commit(storage, guard, player, id, digest, view, publication,
-                        new DeploymentReplacement(created.map(), codec, publication), at -> {}, plan, at -> {
+                        new DeploymentReplacement(created, codec, publication), at -> {}, plan, at -> {
                             if (at == Boundary.COMMITTED) throw new PowerLoss();
                         });
                 throw new AssertionError("did not interrupt after decision " + result);
@@ -268,14 +314,16 @@ public final class DeploymentTransactionJournalGameTests {
                     registration.readDefinition(before), runtime);
             var remove = new DeploymentResourcesPlan(paths, plan.after(), plan.before(),
                     List.of(DeploymentBlocks.prepare(level, cell, "unit", "minecraft:gold_block", "minecraft:air", false)));
+            var removal = UUID.randomUUID();
             try (var guard = storage.beginManagement(mode)) {
-                var result = DeploymentTransactionJournal.commit(storage, guard, player, UUID.randomUUID(), digest, after,
+                var result = DeploymentTransactionJournal.commit(storage, guard, player, removal, digest, after,
                         reverse, new DeploymentReplacement(current, codec, reverse), at -> {}, remove, at -> {
                             if (at == Boundary.BEFORE_CLEANUP) throw new IOException("delayed durability proof");
                         });
                 h.assertTrue(result.success() && Files.notExists(owners) && Files.notExists(attachment)
                         && original.equals(level.getBlockState(cell)), "resource removal failed " + result);
             }
+            missingGold(h, storage, player.getUUID(), removal); // only the pending before-image remains
             h.assertTrue(storage.blocked(mode) && DeploymentTransactionJournal.reserved(server, after.dimension(), cell),
                     "pending world write accepted another edit");
             var secondLock = UUID.randomUUID();
@@ -286,6 +334,9 @@ public final class DeploymentTransactionJournalGameTests {
                         "durability verification interfered with another lock");
             } finally { storage.releaseDeployment(mode, secondLock); }
             h.assertTrue(!storage.blocked(mode), "confirmed deployment still pending");
+            DeploymentWorldGuard.check(isolatedRecord(storage, player.getUUID(), removal, ".result"),
+                    Set.of(ResourceLocation.parse("minecraft:gold_block")));
+            System.out.println("PASS missing block guard checks both pending images and ignores closed receipts");
             System.out.println("PASS V2 3 files, 9 rollback points, durable commit, two recovery passes and removal");
         } finally {
             DeploymentSessionService.logout(new PlayerEvent.PlayerLoggedOutEvent(player));
@@ -294,6 +345,35 @@ public final class DeploymentTransactionJournalGameTests {
                 codec.retire(map);
             });
             level.setBlock(cell, original, 2);
+        }
+    }
+
+    // Other fixture maps in this same server legitimately own gold. Copy the exact interrupted
+    // record into its own save so the refusal can only have come from that specific operation.
+    private static MapStoragePaths isolatedRecord(
+            ServerMapStorage storage, UUID player, UUID operation, String suffix) throws IOException {
+        var sandbox = storage.paths().world().resolve("guard-" + UUID.randomUUID());
+        var paths = new MapStoragePaths(sandbox, sandbox);
+        var key = "deployment-v2/transactions/" + player + "-" + operation + suffix;
+        var source = storage.paths().metadata().resolve(key);
+        var copy = paths.metadata().resolve(key);
+        Files.createDirectories(copy.getParent());
+        Files.copy(source, copy);
+        if (Files.mismatch(source, copy) != -1) throw new IOException("Changed journal copy");
+        return paths;
+    }
+
+    private static void missingGold(GameTestHelper h, ServerMapStorage storage, UUID player, UUID operation)
+            throws IOException {
+        var isolated = isolatedRecord(storage, player, operation, ".pending");
+        DeploymentWorldGuard.check(isolated, Set.of(ResourceLocation.parse("other:missing")));
+        try {
+            DeploymentWorldGuard.check(isolated,
+                    Set.of(ResourceLocation.parse("minecraft:gold_block")));
+            throw new AssertionError("Ignored pending world change");
+        } catch (IOException expected) {
+            h.assertTrue(expected.getMessage().contains("Missing facility minecraft:gold_block")
+                    && expected.getMessage().contains(".pending"), "Wrong preflight refusal " + expected);
         }
     }
 
@@ -361,6 +441,28 @@ public final class DeploymentTransactionJournalGameTests {
                 var path = storage.paths().metadata().resolve("deployment-v2/transactions")
                         .resolve(a.getUUID() + "-" + abandoned + ".pending");
                 var valid = Files.readString(path);
+                // Detached old-provider fixture. Never rewrite a recovery record to make it eligible.
+                var legacyOp = UUID.randomUUID();
+                var fixture = com.google.gson.JsonParser.parseString(valid.substring(65)).getAsJsonObject();
+                fixture.getAsJsonObject("key").addProperty("operation", legacyOp.toString());
+                fixture.getAsJsonObject("key").addProperty("transaction", UUID.randomUUID().toString());
+                fixture.addProperty("fingerprint", "7".repeat(64));
+                var payload = new com.google.gson.GsonBuilder().disableHtmlEscaping().create().toJson(fixture);
+                var text = com.cdp.codpattern.network.map.DeploymentFrame.digest(
+                        payload.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "\n" + payload;
+                var prior = path.resolveSibling(a.getUUID() + "-" + legacyOp + ".pending");
+                Files.writeString(prior, text, java.nio.file.StandardOpenOption.CREATE_NEW);
+                try {
+                    DeploymentTransactionJournal.load(storage, prior).recoverOne(a.server);
+                    throw new AssertionError("Previous provider fingerprint accepted");
+                } catch (IOException expected) {
+                    h.assertTrue(expected.getMessage().startsWith("Changed deployment registration")
+                            && text.equals(Files.readString(prior)) && file.original().equals(Files.readString(file.path()))
+                            && !Files.exists(prior.resolveSibling(a.getUUID() + "-" + legacyOp + ".result")),
+                            "old fingerprint was rewritten, accepted or disguised as damaged data " + expected);
+                }
+                Files.move(prior, storage.paths().metadata().resolve("test-legacy-definition-" + legacyOp + ".copy"));
+                System.out.println("PASS legacy definition PREPARED rejected without changes");
                 StorageFiles.write(path, valid.substring(0, valid.length() - 1));
                 try {
                     DeploymentTransactionJournal.load(storage, path);

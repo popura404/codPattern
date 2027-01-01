@@ -132,6 +132,7 @@ public class CodTdmMapData {
                     level.get(),
                     commonData,
                     toPayload(data));
+            CodMapPersistence.remember(map, data);
             FpsMatchMapRegistry.register(BuiltInGameModes.FRONTLINE, map);
 
         } catch (Exception e) {
@@ -205,7 +206,9 @@ public class CodTdmMapData {
         @Override
         public void save(com.phasetranscrystal.fpsmatch.core.map.BaseMap map, FPSMDataManager manager) {
             CodTdmReadPort readPort = readPort(map);
-            manager.saveData(mapToData(readPort), readPort.mapName(), true);
+            var data = mapToData(readPort);
+            manager.saveData(data, readPort.mapName(), true);
+            CodMapPersistence.remember(map, data);
         }
 
         @Override
@@ -226,7 +229,9 @@ public class CodTdmMapData {
             if (!data.levelName().equals(level.dimension().location().toString())) {
                 throw new IllegalArgumentException("Map dimension changed during rename");
             }
-            return createMap(level, toCommonData(data), toPayload(data));
+            var map = createMap(level, toCommonData(data), toPayload(data));
+            CodMapPersistence.remember(map, data);
+            return map;
         }
 
         @Override

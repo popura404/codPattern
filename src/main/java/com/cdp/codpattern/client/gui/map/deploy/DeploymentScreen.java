@@ -39,7 +39,7 @@ public final class DeploymentScreen extends Screen implements MuiScreen {
     private DeploymentPanel panel;
     private Language language;
     private ElementDraft displayed;
-    private boolean closed, escapeHeld, tabHeld, saveHeld, released;
+    private boolean closed, escapeHeld, tabHeld, saveHeld, released, suspended;
     private int actionHeld = -1;
     private int canvasWidth, canvasHeight;
     private double zoom, scale, unitX, unitY;
@@ -56,6 +56,20 @@ public final class DeploymentScreen extends Screen implements MuiScreen {
                 MapToolsClient::read, System::currentTimeMillis);
         workspace.legacy(legacy);
         viewport = new DeploymentViewport(workspace);
+    }
+
+    private DeploymentScreen(DeploymentScreen previous) {
+        super(previous.getTitle());
+        grant = previous.grant;
+        workspace = previous.workspace;
+        viewport = previous.viewport;
+    }
+
+    void suspend() { suspended = true; }
+    DeploymentScreen resume() { return new DeploymentScreen(this); }
+    void abandon() {
+        workspace.close();
+        viewport.close();
     }
 
     public ToolGrant grant() { return grant; }
@@ -265,15 +279,16 @@ public final class DeploymentScreen extends Screen implements MuiScreen {
         closed = true;
         fragment.release();
         try {
-            workspace.close();
+            if (!suspended) workspace.close();
             if (panel != null) panel.close();
         } finally {
             try {
                 displayed = null;
                 DeploymentComponents.release();
-                viewport.close();
+                if (suspended) viewport.suspend();
+                else viewport.close();
             } finally {
-                MapToolsClient.close(grant);
+                if (!suspended) MapToolsClient.close(grant);
                 UIManager.getInstance().removed(this);
                 super.removed();
             }

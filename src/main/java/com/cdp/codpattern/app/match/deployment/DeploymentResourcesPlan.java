@@ -178,7 +178,20 @@ record DeploymentResourcesPlan(Map<String,String> paths, Map<String,Optional<Str
     /** Inspect only registered map-directory shapes. Include absent plugins and ignore archived maps. */
     static void checkOtherOwners(ServerMapStorage storage, Path root, UUID world, String dimension,
                                          Set<BlockPos> affected) throws IOException {
-        var maps = storage.paths().root();
+        visitManifests(storage.paths().root(), root, (dir, text) -> {
+            var other = decode(text, world);
+            if (other.dimension().equals(dimension))
+                for (var c : other.claims()) if (affected.contains(c.pos()))
+                    throw new IOException("Block owned by " + other.room());
+        });
+    }
+
+    @FunctionalInterface
+    interface ManifestReader {
+        void accept(Path directory, String text) throws IOException;
+    }
+
+    static void visitManifests(Path maps, Path excluded, ManifestReader reader) throws IOException {
         for (var parent : List.of(maps,maps.resolve("builtin"))) {
             StorageFiles.checkPath(parent);
             if (Files.notExists(parent,NOFOLLOW_LINKS)) continue;
@@ -189,13 +202,9 @@ record DeploymentResourcesPlan(Map<String,String> paths, Map<String,Optional<Str
                     if (!Files.isDirectory(mode,NOFOLLOW_LINKS)) continue;
                     try (var dirs = Files.newDirectoryStream(mode,"m-*")) {
                         for (var dir : dirs) {
-                            if (dir.equals(root)) continue;
+                            if (dir.equals(excluded)) continue;
                             var text = read(dir.resolve(MANIFEST));
-                            if (text.isEmpty()) continue;
-                            var other = decode(text.get(),world);
-                            if (other.dimension().equals(dimension))
-                                for (var c : other.claims()) if (affected.contains(c.pos()))
-                                    throw new IOException("Block owned by " + other.room());
+                            if (text.isPresent()) reader.accept(dir, text.get());
                         }
                     }
                 }

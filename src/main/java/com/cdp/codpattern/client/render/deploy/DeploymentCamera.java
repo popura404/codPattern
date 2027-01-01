@@ -34,7 +34,7 @@ public final class DeploymentCamera implements AutoCloseable {
     private Pose beforePreview, beforeTop;
     private Screen owner;
     private LocalPlayer player;
-    private boolean hudHidden;
+    private boolean hudHidden, suspended;
     private int keys;
     private double speed = 12;
     private long frameTime;
@@ -78,10 +78,25 @@ public final class DeploymentCamera implements AutoCloseable {
         // Minecraft.setScreen owns mouse capture and restores it only when returning to gameplay.
         if (mc.mouseHandler.isMouseGrabbed()) mc.mouseHandler.releaseMouse();
         active = this;
-        home();
+        if (suspended) {
+            suspended = false;
+            frameTime = 0;
+            update();
+        } else home();
+    }
+
+    public void suspend() {
+        suspended = true;
+        detach();
     }
 
     @Override public void close() {
+        suspended = false;
+        detach();
+        beforeTop = beforePreview = null;
+    }
+
+    private void detach() {
         cancel();
         if (active == this) {
             active = null;
@@ -89,7 +104,6 @@ public final class DeploymentCamera implements AutoCloseable {
         }
         player = null;
         owner = null;
-        beforeTop = beforePreview = null;
     }
 
     public void viewport(int width, int height, int left, int top, int right, int bottom) {

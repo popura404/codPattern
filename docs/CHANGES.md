@@ -486,4 +486,25 @@ For multiplayer, update both the client and the server.
 - All health bars hold the lost portion for 3 ticks and retract it over 8 ticks. Hits briefly tint the screen edges red. At or below 35% health, the screen dims gently with each breath and brightens on recovery.
 - Addons that call or inject into the removed static methods of `CombatMarkerWorldRenderer` need updates. The main and deployment protocols remain at `26` and `1` respectively.
 
+### v1.0.1
+
+#### 简体中文
+
+- 附属统一接入地图部署仪和部署按键，移除附属专用工具绑定、预览和直接部署 API。保留内置 V1 物品、管理界面和主协议 `26`。部署通道与目录次版本均升至 `2`。
+- 工作台支持受限内容页、房间和元素跳转、场景选点、独立回执和返回后重读。脚下证明限定实际采样，旧图成对区域可按声明逐项修复。
+- 顺序区域支持分区编号及同高双角的额外一格预览和边界校验。地图管理可在确认后清除单图结束点。
+- 保护外部修改过的结束点和被替换的设施。区块记录设施失效位置，拒绝用旧归属自动删除原样重放的方块。附属同步玩法状态前可核对实物，避免修改外部替换的设施。已归属的设施缺少注册时会在读档阶段提示恢复配套附属。
+- 管理操作会核对运行时与磁盘定义，避免刷新后覆盖外部修改。临时方块清理可在保留归属期间确认区块已写入。
+- 内容页只允许图内取点时，管理员点到图外会看到范围提示，可以直接重试。服务端仍会拒绝伪造的命中和已失效的授权。
+- 升级前须在原版本下处理未决事务、停服并完整备份。主包和附属同步更新，旧附属物品及其 NBT 不自动迁移。僵尸两版互斥。见[升级说明](DEPLOYMENT-RECOVERY.md)。
+
+#### English
+
+- Addons now use the shared deployment item or key. Removed dedicated addon tool bindings, preview hooks and direct deployment calls. Built-in V1 tools and map administration remain available. The main protocol stays at 26. The deployment channel and handshake minor version are both 2.
+- Added scoped content pages, server-checked picking, stable selection on return and guarded repair of paired legacy zones.
+- Map-only content picks now show a bounds error for a verified hit outside the map. Administrators can retry on the same target. The server still rejects forged hits and expired grants.
+- Ordered areas support localized numbering and an optional extra block above flat selections. Map administrators can confirm removal of a single map’s exit point.
+- Management checks the live map against the saved definition, even after a refresh. Runtime updates can check for physical replacements before changing a block, including an identical replacement. Cleanup can verify that a removed block is absent on disk before releasing its recovery record.
+- Complete pending transactions on the original release, stop the server and back up the full world before upgrading both sides together. Retired addon items and their NBT do not migrate automatically. Install only one Zombies variant.
+
 ###### _**注意：0.5.5b 与其旧版本配置文件不再适用于新版本，需要手动移除，否则有可能导致崩溃。自 0.6.5b 及以后版本起，不再需要安装 fpsmatch 模组作为前置依赖。**_

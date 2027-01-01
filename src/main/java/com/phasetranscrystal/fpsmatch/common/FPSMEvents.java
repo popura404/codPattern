@@ -1,6 +1,8 @@
 package com.phasetranscrystal.fpsmatch.common;
 
-import com.cdp.codpattern.app.match.runtime.tool.ModeHeldToolPreviewContributors;
+import com.phasetranscrystal.fpsmatch.common.item.FPSMItemRegister;
+import com.phasetranscrystal.fpsmatch.common.item.MapCreatorTool;
+import com.phasetranscrystal.fpsmatch.common.item.SpawnPointTool;
 import com.phasetranscrystal.fpsmatch.FPSMatch;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolAccessHelper;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,6 +23,16 @@ public final class FPSMEvents {
         }
 
         ItemStack stack = player.getMainHandItem();
-        ModeHeldToolPreviewContributors.route(player, stack, ToolAccessHelper.hasAdminAccess(player));
+        boolean allowed = ToolAccessHelper.hasAdminAccess(player);
+        if (allowed && stack.is(FPSMItemRegister.MAP_CREATOR_TOOL.get())) {
+            FPSMItemRegister.MAP_CREATOR_TOOL.get().syncHeldPreview(player, stack);
+            SpawnPointTool.clearHeldPreview(player);
+        } else if (allowed && stack.is(FPSMItemRegister.SPAWN_POINT_TOOL.get())) {
+            FPSMItemRegister.SPAWN_POINT_TOOL.get().syncHeldPreview(player, stack);
+            MapCreatorTool.clearHeldPreview(player);
+        } else {
+            MapCreatorTool.clearHeldPreview(player);
+            SpawnPointTool.clearHeldPreview(player);
+        }
     }
 }

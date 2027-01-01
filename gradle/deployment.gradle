@@ -17,6 +17,7 @@ def fixtureJar = tasks.register('deploymentFixtureJar', Jar) {
 if (providers.gradleProperty('withDeploymentFixture').getOrElse('false').toBoolean()) {
     tasks.matching { it.name in ['runGameTestServer','runClient','runServer'] }.configureEach { run ->
         dependsOn fixtureJar
+        if (run.name == 'runGameTestServer') systemProperty 'deployment.fixture.required', 'true'
         if (run.name == 'runGameTestServer' && project.hasProperty('measureDeploymentFixtures')) {
             systemProperty 'deployment.fixture.measure', 'true'
         }

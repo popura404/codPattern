@@ -36,7 +36,7 @@ import java.util.function.BiPredicate;
 @Mod.EventBusSubscriber(modid = "codpattern")
 public final class DeploymentChannel {
     private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath("codpattern", "deployment_v2");
-    private static final String VERSION = "1";
+    private static final String VERSION = "2";
     private static final AttributeKey<AtomicInteger> IN_FLIGHT = AttributeKey.valueOf("codpattern:deployment_in_flight");
     private static final Map<MinecraftServer, Outbox<ServerPlayer>> QUEUES = new IdentityHashMap<>();
     private static SimpleChannel channel;

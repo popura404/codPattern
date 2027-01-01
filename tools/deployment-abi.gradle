@@ -1,0 +1,69 @@
+// Inspect bytecode without resolving game classes on Gradle's class path.
+import java.util.jar.JarFile
+import java.util.spi.ToolProvider
+
+ext.verifyUnifiedDeployment = { File jar ->
+    String root = 'com.cdp.codpattern'
+    String deployment = root + '.app.match.deployment'
+    String api = deployment + '.api'
+    String pages = root + '.client.gui.map.deploy.DeploymentContentPages'
+    String location = 'net.minecraft.resources.ResourceLocation'
+    def names = [deployment + '.DeploymentFacilities', api + '.DeploymentDescriptor', api + '.DeploymentDescriptor$Layer',
+                 api + '.DeploymentDescriptor$BoxHeight', api + '.DeploymentValidator', api + '.DeploymentProvider', api + '.DeploymentAction',
+                 root + '.network.map.MapAdminRequestPacket', root + '.client.render.CombatMarkerWorldRenderer',
+                 api + '.DeploymentContentPolicy', deployment + '.DeploymentContent', pages, pages + '$Page',
+                 root + '.network.map.DeploymentHandshake', root + '.adapter.forge.network.DeploymentChannel']
+    new JarFile(jar).withCloseable { archive ->
+        ['app/match/deployment/api/DeploymentAccess', 'app/match/deployment/api/DeploymentToolBinding',
+         'app/match/extension/ModeHeldToolPreviewContributor'].each { path ->
+            if (archive.getEntry("com/cdp/codpattern/${path}.class")) throw new GradleException("Obsolete API " + path)
+        }
+        if (!archive.getEntry('META-INF/jarjar/metadata.json')) throw new GradleException('Full distribution required')
+    }
+    def bytes = new StringWriter()
+    def out = new PrintWriter(bytes)
+    def javap = ToolProvider.findFirst('javap').orElseThrow()
+    def args = ['-classpath', jar.absolutePath, '-private', '-constants'] + names
+    if (javap.run(out, out, args as String[]) != 0) throw new GradleException('Cannot read deployment API ' + bytes)
+    def abi = bytes.toString()
+    def server = 'net.minecraft.server.level.ServerPlayer'
+    def room = root + '.app.match.model.RoomId'
+    def expected = [
+        'public static void onRemoved(net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ' +
+                'net.minecraft.world.level.block.state.BlockState, net.minecraft.world.level.block.state.BlockState);',
+        'public static boolean matchesForSync(net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ' +
+                'net.minecraft.world.level.block.state.BlockState);',
+        'public static boolean confirmRemoval(net.minecraft.server.level.ServerLevel, net.minecraft.world.level.block.Block, ' +
+                'java.util.Collection<net.minecraft.core.BlockPos>) throws java.io.IOException;',
+        'public ' + api + '.DeploymentDescriptor(java.lang.String, ' + location + ', int, boolean, boolean, java.util.List<' +
+                api + '.DeploymentDescriptor$Layer>, java.util.Set<' + api + '.DeploymentDescriptor$Access>);',
+        'public java.util.Set<' + api + '.DeploymentDescriptor$Access> unifiedAccess();',
+        'public ' + api + '.DeploymentDescriptor$BoxHeight boxHeight();',
+        'public static final ' + api + '.DeploymentDescriptor$BoxHeight EXTEND_FLAT_UP;',
+        'public java.lang.String heightRepairGroup();',
+        'public static ' + root + '.network.map.MapAdminRequestPacket clearEndPoint(java.util.UUID, long, ' +
+                room + ', java.lang.String);',
+        'public void drawEnemy(org.joml.Matrix4fc, net.minecraft.world.phys.Vec3, net.minecraft.world.entity.LivingEntity);',
+        'public default java.util.List<' + api + '.DeploymentValidator$Issue> validateInput(' +
+                api + '.DeploymentWriter$Base, ' + api + '.DeploymentWriter$Candidate);',
+        'public default java.util.List<' + api + '.DeploymentAction> contentActions();',
+        'public default ' + api + '.DeploymentContentPolicy contentPolicy();',
+        'public abstract boolean allows(' + server + ', ' + api + '.DeploymentAction, ' + room + ', boolean);',
+        'public default boolean allowOutside(' + server + ', ' + api + '.DeploymentAction, ' + room + ');',
+        'public default void closed(' + server + ', ' + api + '.DeploymentContext);',
+        'public static java.util.Optional<' + api + '.DeploymentContext> authorize(' + server + ', java.util.UUID, ' +
+                location + ', ' + room + ', boolean);',
+        'public static boolean expire(' + server + ', ' + api + '.DeploymentContext);',
+        'public static boolean committed(' + server + ', ' + api + '.DeploymentContext);',
+        'public static void register(' + location + ', ' + location + ', ' + pages + '$Factory);',
+        'public void pick(' + room + ', boolean, java.util.function.Consumer<' + pages + '$Selection>);',
+        'public ' + api + '.DeploymentContext context();', 'public boolean active();',
+        'public void show(net.minecraft.client.gui.screens.Screen);', 'public void stopPicking();',
+        'public void finish();', 'int MINOR = 2;', 'java.lang.String VERSION = "2";'
+    ]
+    if (abi.contains(' tools();') || abi.contains(' keyboard();')) throw new GradleException('Obsolete deployment grants')
+    expected.each { signature ->
+        if (!abi.contains(signature)) throw new GradleException('Missing published deployment signature ' + signature)
+    }
+    logger.lifecycle("Verified unified deployment API (${expected.size()} signatures)")
+}

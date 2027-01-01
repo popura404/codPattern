@@ -325,6 +325,7 @@ public final class DeploymentTransactionJournal {
         var registration = storage.migration().registration(room.gameType());
         var descriptor = ModeModules.catalog().deploymentProvider(room.gameType()).orElseThrow().descriptor();
         if (!k.world.equals(ToolWorldIdentity.get(server)) || !intent.state.equals("PREPARED")
+                || server.levelKeys().stream().noneMatch(level -> level.location().toString().equals(k.dimension))
                 || !intent.owner.equals(registration.owner()) || !intent.directory.equals(registration.directory())
                 || !room.gameType().equals(descriptor.mode()) || !intent.provider.equals(descriptor.id().toString())
                 || intent.schema != descriptor.version() || !intent.fingerprint.equals(descriptor.fingerprint())
@@ -559,11 +560,24 @@ public final class DeploymentTransactionJournal {
         }
     }
 
+    private static Intent decodeIntent(String text, Path file) throws IOException {
+        var intent = JSON.fromJson(text.substring(65), Intent.class);
+        if (!text.equals(encode(intent, MAX_RECORD))) throw new IOException("Malformed preparation " + file);
+        return intent;
+    }
+
+    // Read-only preflight, before the server or any dimensions exist. Never replay or accept
+    // ownership from this read. Normal recovery still verifies the world, provider and paths.
+    static List<DeploymentBlocks.Change> pendingImages(Path file) throws IOException {
+        var blocks = decodeIntent(read(file, MAX_RECORD), file).blocks();
+        if (blocks.size() > MAX_BLOCKS) throw new IOException("Block limit exceeded");
+        return blocks;
+    }
+
     static DeploymentTransactionJournal load(ServerMapStorage storage, Path file) throws IOException {
         var text = read(file, MAX_RECORD);
-        var intent = JSON.fromJson(text.substring(65), Intent.class);
+        var intent = decodeIntent(text, file);
         checkKey(storage, file, intent.key, ".pending");
-        if (!text.equals(encode(intent, MAX_RECORD))) throw new IOException("Malformed preparation " + file);
         return new DeploymentTransactionJournal(storage, intent, sha(text));
     }
 

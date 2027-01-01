@@ -2,7 +2,7 @@
 
 [中文文档](docs/README.md) | [English README](docs/README.en.md) | [详细 Guide](docs/GUIDE.md) | [Q&A](docs/QANDA.md) | [更新日志](docs/CHANGES.md)
 
-> 当前主包版本为 [1.0.0](docs/CHANGES.md#v100)。联机协议为 `26`，客户端和服务端请使用同一构建。
+> 当前主包版本为 [1.0.1](docs/CHANGES.md#v101)。联机协议为 `26`，部署扩展为 `2`，客户端和服务端请使用同一构建。
 
 COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组，提供 COD 风格的背包预设、局内改枪、房间与对局流程，以及对应的服务端存储和客户端 HUD。
 
@@ -16,6 +16,12 @@ COD Pattern 是一个基于 **TaCZ + 内置 FPSM 兼容核心** 的 Forge 模组
 - 必需依赖：TaCZ `1.1.6+`。FPSM 兼容核心已内置，无需额外安装 `fpsmatch.jar`。
 - 主模组发行 JAR 内置 Forge 版 Modern UI `3.12.0.1`。客户端和服务端的 `mods/` 均安装同版 COD Pattern 和 TaCZ。构建发行 JAR 的命令见 [Guide 的本地构建说明](docs/GUIDE.md#10-本地构建与验证)。
 - 地图目录：`<世界>/serverconfig/codpattern/maps/`。旧存储通过 `/cdp map migrate check`、`/cdp map migrate confirm` 手动迁移，完成后重启服务端或重新进入单人世界。
+
+## 1.0.1 统一地图部署
+
+- 通过部署按键或双手中的地图部署仪选择内置和附属玩法，统一创建、编辑、检查和保存。管理工具仍单独负责地图维护。原有内置建图和出生点物品保留。
+- 旧附属部署接口和独立物品已移除。请先用原版本处理未决事务并完整备份，再同步更新双端。配套最低版本为爆破 0.8.0b、热点 0.2.0、僵尸主线 0.4.0b 或僵尸 67 0.4.1b。两种僵尸禁止同装。
+- [玩家操作](docs/GUIDE.md#5-创建地图与配置复活点) · [附属开发](docs/DEPLOYMENT-API.md) · [升级和恢复](docs/DEPLOYMENT-RECOVERY.md) · [依赖校验](docs/MAINTENANCE.md)
 
 ## 1.0.0 更新亮点
 

@@ -12,15 +12,16 @@ public final class DeploymentDirectory {
     private DeploymentDirectory() {}
     private record Frozen(DeploymentDescriptor descriptor, DeploymentReader reader, DeploymentPickPolicy picking,
                           Optional<DeploymentWriter> writer, Optional<DeploymentValidator> validator,
-                          Optional<DeploymentResources> resources)
+                          Optional<DeploymentResources> resources, List<DeploymentAction> contentActions,
+                          DeploymentContentPolicy contentPolicy)
             implements DeploymentProvider {}
 
     public static Map<String, DeploymentProvider> freeze(List<ModeModule> modules,
             Map<String, GameModeDefinition> definitions, Map<String, String> aliases,
             Map<String, DeploymentContributor> legacy) {
         Map<String, DeploymentProvider> result = new LinkedHashMap<>();
-        Set<ResourceLocation> ids = new HashSet<>(), tools = new HashSet<>();
-        Set<String> matches = new HashSet<>();
+        Set<ResourceLocation> ids = new HashSet<>();
+        Set<ResourceLocation> actions = new HashSet<>();
         legacy.forEach((mode, v1) -> {
             var bridge = StandardDeployments.bridge(v1, definitions.get(mode));
             if (!ids.add(bridge.descriptor().id())) fail("Duplicate legacy id " + v1.id());
@@ -39,18 +40,23 @@ public final class DeploymentDirectory {
                     if (result.containsKey(mode)) fail("Duplicate deployment " + mode);
                     if (!ids.add(d.id())) fail("Duplicate deployment id " + d.id());
                     if (!mode.equals(d.mode())) d = new DeploymentDescriptor(mode, d.id(), d.version(),
-                            d.create(), d.resize(), d.layers(), d.keyboard(), d.tools());
+                            d.create(), d.resize(), d.layers(), d.unifiedAccess());
                     var frozen = new Frozen(d, Objects.requireNonNull(source.reader(), "reader"),
                             Objects.requireNonNull(source.picking(), "picking"),
                             Objects.requireNonNull(source.writer(), "writer"),
                             Objects.requireNonNull(source.validator(), "validator"),
-                            source.resources().map(DeploymentResourcesPlan::freeze));
-                    validate(frozen, definitions.get(mode));
-                    for (var tool : d.tools()) {
-                        if (!tools.add(tool.id())) fail("Duplicate tool " + tool.id());
-                        for (var hand : tool.hands())
-                            if (!matches.add(tool.item() + "/" + hand)) fail("Duplicate binding " + tool.item());
+                            source.resources().map(DeploymentResourcesPlan::freeze),
+                            List.copyOf(source.contentActions()), Objects.requireNonNull(source.contentPolicy(), "contentPolicy"));
+                    if (frozen.contentActions().size() > 64) fail("Too many content actions " + mode);
+                    for (var action : frozen.contentActions()) {
+                        if (!actions.add(action.id())) fail("Duplicate content action " + action.id());
+                        if (!action.id().getNamespace().equals(d.id().getNamespace())
+                                || !d.unifiedAccess().contains(action.access())
+                                || action.scope() == DeploymentAction.Scope.ELEMENT
+                                && d.layers().stream().noneMatch(l -> l.id().equals(action.layer())))
+                            fail("Invalid content action " + action.id());
                     }
+                    validate(frozen, definitions.get(mode));
                     result.put(mode, frozen);
                 } catch (RuntimeException bad) {
                     throw new IllegalStateException("Deployment " + label + ": " + bad.getMessage(), bad);
@@ -71,21 +77,25 @@ public final class DeploymentDirectory {
                 || definition.persistenceProvider().filter(ModeMapMutationProvider.class::isInstance).isEmpty()))
             fail("Missing runtime or mutation codec " + d.mode());
         if (writable && p.validator().isEmpty() || !writable && d.resize()) fail("Missing writer or validator");
-        checkAccess(d.keyboard(), d, writable);
-        for (var tool : d.tools()) checkAccess(tool.access(), d, writable);
+        checkAccess(d.unifiedAccess(), d, writable);
         for (var layer : d.layers()) {
             if (!layers.add(layer.id())) fail("Duplicate layer " + layer.id());
             if (new HashSet<>(layer.keys()).size() != layer.keys().size()) fail("Duplicate scope " + layer.id());
+            if (!layer.heightRepairGroup().isEmpty() && !p.picking().floorBelow(layer))
+                fail("Height repair requires a declared supporting floor " + layer.id());
             var actions = layer.actions();
             if (!actions.isEmpty() && !writable) fail("Missing writer for " + layer.id());
             if (actions.contains(Action.REORDER) && layer.cardinality() != Cardinality.ORDERED
                     || actions.contains(Action.EDIT) && layer.fields().isEmpty()
                     || actions.contains(Action.MERGE) && layer.cardinality() == Cardinality.SINGLE)
                 fail("Invalid action in " + layer.id());
-            var path = layer.owner();
-            if (!path.isEmpty() && (owners.stream().anyMatch(k -> k.startsWith(path + ".") || path.startsWith(k + "."))
-                    || !owners.add(path)) || !actions.isEmpty() && path.isBlank())
-                fail("Overlapping or empty field ownership " + path);
+            if (layer.owner().isEmpty() && !actions.isEmpty()) fail("Missing field ownership " + layer.id());
+            if (!layer.owner().isEmpty()) for (String path : layer.owner().split(",", -1)) {
+                if (path.isBlank() || !path.equals(path.trim()) || path.startsWith(".") || path.endsWith(".")
+                        || path.contains("..") || path.codePoints().anyMatch(Character::isISOControl)
+                        || owners.stream().anyMatch(k -> k.startsWith(path + ".") || path.startsWith(k + "."))
+                        || !owners.add(path)) fail("Overlapping or empty field ownership " + path);
+            }
             var fields = new HashSet<String>();
             for (var f : layer.fields()) if (!fields.add(f.id())) fail("Duplicate field " + f.id());
             for (var f : layer.fields()) {
@@ -102,7 +112,7 @@ public final class DeploymentDirectory {
 
     private static void checkAccess(Set<Access> access, DeploymentDescriptor d, boolean writable) {
         if (!access.isEmpty() && !access.contains(Access.READ) || access.contains(Access.CREATE) && !d.create()
-                || access.contains(Access.SAVE) && !writable
+                || access.contains(Access.SAVE) && (!writable || d.layers().stream().allMatch(l -> l.actions().isEmpty()))
                 || access.contains(Access.RESIZE) && (!d.resize() || !access.contains(Access.SAVE)))
             fail("Invalid access " + access);
     }

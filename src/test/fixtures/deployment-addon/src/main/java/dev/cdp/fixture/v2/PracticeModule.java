@@ -23,27 +23,23 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.fml.DistExecutor;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/** A real map factory and storage registration. The only Forge entry point is the V1 bootstrap. */
+/** Registers the practice mode, its map factory and storage on both physical sides. */
 public final class PracticeModule implements ModeModule, GameModeRuntimeProvider, ModeMapMutationProvider {
     static final String MODE = "practice";
     static final String TITLE = "mode.deployment_fixture.practice";
 
     public PracticeModule() {
-        // Never annotate the optional bridge with @EventBusSubscriber: Forge would load it on V1.
         MinecraftForge.EVENT_BUS.addListener(this::registerStorage);
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> PracticeTool::install);
     }
 
-    @Override public ResourceLocation id() { return new ResourceLocation(DeploymentFixture.MOD_ID, "module"); }
+    @Override public ResourceLocation id() { return ResourceLocation.fromNamespaceAndPath(DeploymentFixture.MOD_ID, "module"); }
     @Override public String gameType() { return MODE; }
     @Override public List<DeploymentProvider> deploymentProviders() { return List.of(PracticeDeployment.INSTANCE); }
 

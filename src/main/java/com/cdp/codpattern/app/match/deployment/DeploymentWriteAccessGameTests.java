@@ -32,6 +32,11 @@ import static com.phasetranscrystal.fpsmatch.core.data.SpawnPointKind.INITIAL;
 @GameTestHolder("codpattern")
 @PrefixGameTestTemplate(false)
 public final class DeploymentWriteAccessGameTests {
+    private static void submit(ServerPlayer player, UUID token, UUID op, long seq, Object payload,
+                               Supplier<DeploymentResult> action) {
+        DeploymentWrites.enqueue(player, token, op, seq, payload, () -> "", action, null);
+    }
+
     @GameTest(template = "empty", batch = "deployment_sessions", timeoutTicks = 100)
     public static void legacyBindingChecksSessionHandAndIdentity(GameTestHelper helper) {
         var player = MapToolGameTests.player(helper, true, new ArrayList<>());
@@ -93,26 +98,26 @@ public final class DeploymentWriteAccessGameTests {
             var grant = open(first);
             var other = open(second);
             var id = UUID.randomUUID();
-            DeploymentWrites.submit(first, grant, id, 2, "request", operation);
-            DeploymentWrites.submit(first, grant, id, 2, "request", operation);
-            DeploymentWrites.submit(first, grant, id, 3, "tampered", operation);
-            DeploymentWrites.submit(second, grant, id, 3, "request", operation);
-            DeploymentWrites.submit(second, other, id, 2, "request", operation);
+            submit(first, grant, id, 2, "request", operation);
+            submit(first, grant, id, 2, "request", operation);
+            submit(first, grant, id, 3, "tampered", operation);
+            submit(second, grant, id, 3, "request", operation);
+            submit(second, other, id, 2, "request", operation);
             helper.assertTrue(calls.get() == 0, "writes must wait until the server tick");
             DeploymentSessionService.flushOne(first.server);
             helper.assertTrue(calls.get() == 1 && DeploymentSessionService.find(first).sequence == 2,
                     "one authorized write per tick in arrival order");
-            DeploymentWrites.submit(first, grant, id, 2, "request", operation);
-            DeploymentWrites.submit(first, grant, UUID.randomUUID(), 2, "stale", operation);
+            submit(first, grant, id, 2, "request", operation);
+            submit(first, grant, UUID.randomUUID(), 2, "stale", operation);
             DeploymentSessionService.flushOne(first.server);
             helper.assertTrue(calls.get() == 2, "second session was starved");
-            DeploymentWrites.submit(first, grant, UUID.randomUUID(), 4, "another", operation);
-            DeploymentWrites.submit(second, other, UUID.randomUUID(), 5, "logout", operation);
+            submit(first, grant, UUID.randomUUID(), 4, "another", operation);
+            submit(second, other, UUID.randomUUID(), 5, "logout", operation);
             first.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             DeploymentSessionService.logout(new PlayerEvent.PlayerLoggedOutEvent(second));
             DeploymentSessionService.flushOne(first.server);
             DeploymentSessionService.flushOne(first.server);
-            DeploymentWrites.submit(second, other, UUID.randomUUID(), 3, "late", operation);
+            submit(second, other, UUID.randomUUID(), 3, "late", operation);
             helper.assertTrue(calls.get() == 2, "hand and connection binding or session isolation failed");
             String dim = first.level().dimension().location().toString();
             var baseline = new DeploymentSnapshot(room, "1", dim, BlockPos.ZERO, new BlockPos(10, 20, 10),

@@ -179,6 +179,7 @@ public final class MapAdminFragment extends Fragment {
         message = w.block(form, w.text("", 14, GOLD), 15);
         var bottom = w.block(form, w.line(false, 0, 0), 15);
         button(bottom, SAVE, "tp.save", PRIMARY, 0, 0);
+        button(bottom, CLEAR_POINT, "tp.clear", DANGER, 0, 8);
     }
 
     private void update(MapAdminView old) {
@@ -260,6 +261,8 @@ public final class MapAdminFragment extends Fragment {
         buttons.get(CURRENT).setEnabled(value.editable());
         buttons.get(FILL).setEnabled(value.canFill());
         buttons.get(SAVE).setEnabled(value.save());
+        buttons.get(CLEAR_POINT).setVisibility(value.global() ? View.GONE : View.VISIBLE);
+        buttons.get(CLEAR_POINT).setEnabled(value.canClear());
     }
 
     private void edit(Action key, String value, boolean enabled) {

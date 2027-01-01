@@ -5,10 +5,19 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Stable local keys, never localized captions. The order of layers and anchor names is significant. */
 public record DeploymentDescriptor(String mode, ResourceLocation id, int version, boolean create, boolean resize,
-        List<Layer> layers, Set<Access> keyboard, List<DeploymentToolBinding> tools) {
+        List<Layer> layers, Set<Access> unifiedAccess) {
     public enum Scope { TEAM, ROLE, SHARED, GLOBAL }
     public enum Shape { POINT, BOX, OBJECT }
     public enum Cardinality { SINGLE, MANY, ORDERED }
+    /** Only the displayed and validated volume changes. Both original block coordinates are retained. */
+    public enum BoxHeight {
+        EXACT, EXTEND_FLAT_UP;
+
+        public int extra(int firstY, int secondY) {
+            return this == EXTEND_FLAT_UP && firstY == secondY ? 1 : 0;
+        }
+    }
+
     public enum Pick { STANDING, BLOCK, ADJACENT, ABOVE, FEET }
     public enum Action { ADD, MOVE, ROTATE, EDIT, REORDER, DELETE, CLEAR, MERGE, REPAIR }
     public enum Access { READ, CREATE, SAVE, RESIZE }
@@ -61,7 +70,21 @@ public record DeploymentDescriptor(String mode, ResourceLocation id, int version
 
     public record Layer(String section, String id, Scope scope, List<String> keys, Shape shape,
                         Cardinality cardinality, int max, Map<String, Pick> anchors, List<Field> fields,
-                        Set<Action> actions, String owner, String component) {
+                        Set<Action> actions, String owner, String component, String heightRepairGroup,
+                        BoxHeight boxHeight) {
+        public Layer(String section, String id, Scope scope, List<String> keys, Shape shape,
+                     Cardinality cardinality, int max, Map<String, Pick> anchors, List<Field> fields,
+                     Set<Action> actions, String owner, String component, String heightRepairGroup) {
+            this(section, id, scope, keys, shape, cardinality, max, anchors, fields, actions, owner, component,
+                    heightRepairGroup, BoxHeight.EXACT);
+        }
+
+        public Layer(String section, String id, Scope scope, List<String> keys, Shape shape,
+                     Cardinality cardinality, int max, Map<String, Pick> anchors, List<Field> fields,
+                     Set<Action> actions, String owner, String component) {
+            this(section, id, scope, keys, shape, cardinality, max, anchors, fields, actions, owner, component, "");
+        }
+
         public Layer {
             key(id);
             key(section);
@@ -75,6 +98,17 @@ public record DeploymentDescriptor(String mode, ResourceLocation id, int version
             actions = Set.copyOf(actions);
             anchors = Collections.unmodifiableMap(new LinkedHashMap<>(anchors));
             anchors.forEach((k,v) -> { key(k); Objects.requireNonNull(v); });
+            Objects.requireNonNull(boxHeight);
+            if (boxHeight != BoxHeight.EXACT && (shape != Shape.BOX || !heightRepairGroup.isEmpty()
+                    || anchors.values().stream().anyMatch(p -> p != Pick.BLOCK)))
+                throw new IllegalArgumentException("Invalid box height policy " + id);
+            if (!heightRepairGroup.isEmpty()) {
+                key(heightRepairGroup);
+                if (scope != Scope.GLOBAL || cardinality != Cardinality.SINGLE || shape != Shape.BOX
+                        || !actions.contains(Action.MOVE)
+                        || anchors.values().stream().anyMatch(p -> p != Pick.BLOCK))
+                    throw new IllegalArgumentException("Invalid paired height repair " + id);
+            }
             if (max < 1 || max > 8192 || cardinality == Cardinality.SINGLE && max != 1
                     || fields.size() > 32 || anchors.isEmpty() || anchors.size() > 32
                     || keys.size() > 128 || keys.stream().anyMatch(k -> k.isBlank() || k.length() > 128)
@@ -90,10 +124,14 @@ public record DeploymentDescriptor(String mode, ResourceLocation id, int version
         mode = mode.trim().toLowerCase(Locale.ROOT);
         Objects.requireNonNull(id);
         layers = List.copyOf(layers);
-        keyboard = Set.copyOf(keyboard);
-        tools = List.copyOf(tools);
-        if (version < 1 || mode.isBlank() || layers.isEmpty() || layers.size() > 64 || tools.size() > 64)
+        unifiedAccess = Set.copyOf(unifiedAccess);
+        if (version < 1 || mode.isBlank() || layers.isEmpty() || layers.size() > 64)
             throw new IllegalArgumentException("Invalid deployment descriptor " + id);
+        var pairs = new HashMap<String, Integer>();
+        for (var layer : layers) if (!layer.heightRepairGroup().isEmpty())
+            pairs.merge(layer.heightRepairGroup(), 1, Integer::sum);
+        if (pairs.values().stream().anyMatch(n -> n != 2))
+            throw new IllegalArgumentException("Height repair requires two explicitly paired layers");
     }
 
     public Layer layer(String key) {
@@ -103,14 +141,13 @@ public record DeploymentDescriptor(String mode, ResourceLocation id, int version
     /** Semantic ordering for ordered inputs. Never hash an unordered set's iteration order. */
     public String fingerprint() {
         var values = new ArrayList<Object>();
-        Collections.addAll(values, mode, id.toString(), version, create, resize, keyboard.stream().sorted().toList());
+        Collections.addAll(values, mode, id.toString(), version, create, resize, unifiedAccess.stream().sorted().toList());
         for (var layer : layers) {
             Collections.addAll(values, layer.section(), layer.id(), layer.scope(), layer.keys(), layer.shape(),
                     layer.cardinality(), layer.max(), layer.anchors(), layer.fields(),
-                    layer.actions().stream().sorted().toList(), layer.owner(), layer.component());
+                    layer.actions().stream().sorted().toList(), layer.owner(), layer.component(), layer.heightRepairGroup(),
+                    layer.boxHeight());
         }
-        for (var tool : tools) Collections.addAll(values, tool.id().toString(), tool.item().toString(),
-                tool.hands().stream().sorted().toList(), tool.access().stream().sorted().toList());
         return com.google.common.hash.Hashing.sha256().hashString(new com.google.gson.Gson().toJson(values),
                 java.nio.charset.StandardCharsets.UTF_8).toString();
     }

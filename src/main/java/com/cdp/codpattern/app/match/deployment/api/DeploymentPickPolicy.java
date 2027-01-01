@@ -11,5 +11,6 @@ public interface DeploymentPickPolicy {
     /** True only for box corners denoting the floor supporting the lowest playable layer. */
     default boolean floorBelow(Layer layer) { return false; }
 
+    /** hit is null for FEET and final checks of retained geometry. Never load a chunk here. */
     String check(Level level, Layer layer, String anchor, BlockPos target, Hit hit);
 }

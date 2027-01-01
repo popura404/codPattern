@@ -172,12 +172,15 @@ public final class CreationDraft {
     }
 
     public boolean discard() {
+        if (!slot.save(null)) return false;
+        operation = null;
+        digest = target = null;
         due = Long.MAX_VALUE;
         first = second = null;
         next = 1;
         name = low = high = "";
         version++;
         rebuild();
-        return slot.save(null);
+        return true;
     }
 }

@@ -97,15 +97,17 @@ final class MapMutationEngine {
                     // with the same spelling must never be recorded as belonging to this instance.
                     original.getMapTeams().replacementTeams();
                     var managed = DeploymentGateway.hasAssets(server, room);
-                    var definition = target != null || managed ? provider.captureDefinition(original).deepCopy() : null;
+                    var definition = provider.captureDefinition(original).deepCopy();
+                    var previous = registration.readDefinition(Files.readString(source.resolve("map.json")));
+                    var checked = MapManagementService.unchangedDefinition(registration, room, original, previous, definition);
+                    if (checked.isEmpty())
+                        return result(Outcome.STALE, room, room, "Active map differs from its saved definition");
                     var facilities = managed ? DeploymentFacilities.prepare(original.getServerLevel(), room,
                             target, source, definition) : null;
                     var approval = facilities == null ? null : facilities.approval();
                     if (target != null) {
                         var renamed = MapDefinitionCodec.withName(definition, target.mapName());
-                        var previous = registration.readDefinition(Files.readString(source.resolve("map.json")));
-                        var disk = MapDefinitionCodec.withName(
-                                registration.prepareDefinition(room.mapName(), previous, definition), target.mapName());
+                        var disk = MapDefinitionCodec.withName(checked.get(), target.mapName());
                         registration.validateMap().accept(disk.deepCopy());
                         operation = journal.prepareRename(room.gameType(), room.mapName(), target.mapName(),
                                 entries.stream().filter(Files::isRegularFile).map(p -> source.relativize(p).toString()).toList(),

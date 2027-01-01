@@ -7,6 +7,14 @@ import static com.cdp.codpattern.network.map.DeploymentPayload.*;
 /** Command bodies are canonical and independent of the connection, token and delivery attempt. */
 public final class DeploymentCommands {
     private DeploymentCommands() {}
+    public record Feet(java.util.UUID proof, net.minecraft.core.BlockPos position) {}
+    public static String digest(com.cdp.codpattern.app.match.deployment.api.DeploymentDelta delta) {
+        return DeploymentFrame.digest(DeploymentDeltaWire.encode(delta));
+    }
+    public static String digest(DeploymentCreation request) {
+        return DeploymentFrame.digest(create(request));
+    }
+
     public record Status(RoomId room, String digest, boolean creation) {}
     public record Detail(RoomId room, String revision) {}
 

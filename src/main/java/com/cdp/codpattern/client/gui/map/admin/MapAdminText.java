@@ -40,7 +40,7 @@ final class MapAdminText {
                 "delete", "retry_deletion", "cancel_deletion", "confirm", "cancel", "name", "deployment",
                 "tasks", "maintenance", "keep", "discard", "continue", "world", "rotation", "global"))
             strings.put(key, m(key));
-        for (String key : List.of("map_tab", "basic_tab", "global_note", "map_note", "current", "global", "save"))
+        for (String key : List.of("map_tab", "basic_tab", "global_note", "map_note", "current", "global", "save", "clear"))
             strings.put("tp." + key, t(key));
         labels = Map.copyOf(strings);
         previous = null;
@@ -191,7 +191,7 @@ final class MapAdminText {
             if (settings.point().isPresent()) message += "\n" + m("saved_position", position(settings.point().get()));
         }
         return new Form(global, title, tp.dimension(), tp.x(), tp.y(), tp.z(), tp.yaw(), message,
-                tp.editable(), tp.canFillDefault(), tp.canSave(), tp.busy());
+                tp.editable(), tp.canFillDefault(), tp.canSave(), tp.canClear(), tp.busy());
     }
 
     Prompt confirmation(MapAdminController admin) {

@@ -20,7 +20,7 @@ public final class DeploymentComponentTest {
                 Map.of("place",Pick.BLOCK),List.of(new Field("switch",Kind.BOOLEAN,true,"false",0,1,List.of(),""),field),
                 Set.of(Action.EDIT),"steps",id.toString());
         if (DeploymentComponents.supports(layer)) throw new AssertionError("Unregistered component");
-        var descriptor = new DeploymentDescriptor("lab",id,1,false,false,List.of(layer),Set.of(Access.READ),List.of());
+        var descriptor = new DeploymentDescriptor("lab",id,1,false,false,List.of(layer),Set.of(Access.READ));
         var source = new Element("x","steps","all",Map.of("place",BlockPos.ZERO),0,0,
                 Map.of("switch",List.of("false"),"cost",List.of("2")));
         var view = new DeploymentView(RoomId.of("lab","steps"),"revision",descriptor.fingerprint(),"minecraft:overworld",

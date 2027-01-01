@@ -1,10 +1,11 @@
 package com.cdp.codpattern.app.match.deployment;
 
 import com.cdp.codpattern.app.match.ModeModules;
-import com.cdp.codpattern.app.match.deployment.api.DeploymentAccess;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Access;
-import com.cdp.codpattern.app.match.deployment.api.DeploymentToolBinding;
 import com.cdp.codpattern.app.match.gametest.MapToolGameTests;
+import com.cdp.codpattern.app.match.gametest.DeploymentClientGameTests;
+import com.cdp.codpattern.network.map.DeploymentFrame;
+import com.cdp.codpattern.network.map.DeploymentPayload;
 import com.cdp.codpattern.app.match.management.MapManagementService;
 import com.cdp.codpattern.app.match.model.RoomId;
 import com.cdp.codpattern.network.map.MapAdminRequestPacket;
@@ -13,14 +14,12 @@ import com.cdp.codpattern.network.map.MapToolRequest;
 import com.phasetranscrystal.fpsmatch.common.item.FPSMItemRegister;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
-import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.UUID;
@@ -55,7 +54,7 @@ public final class DeploymentSourceGameTests {
                 var descriptor = entry.getValue().descriptor();
                 for (var action : Access.values())
                     helper.assertTrue(DeploymentSources.allows(key, entry.getKey(), action)
-                            == descriptor.keyboard().contains(action), "shortcut elevated " + entry.getKey() + "/" + action);
+                            == descriptor.unifiedAccess().contains(action), "shortcut elevated " + entry.getKey() + "/" + action);
             }
         } finally {
             logout(admin);
@@ -64,96 +63,94 @@ public final class DeploymentSourceGameTests {
     }
 
     @GameTest(template = "empty", batch = "deployment_sources", timeoutTicks = 100)
-    public static void boundToolsRequireOriginalItemAndTag(GameTestHelper helper) {
-        var actor = MapToolGameTests.player(helper, true, new ArrayList<>());
-        try {
-            var unknown = ResourceLocation.fromNamespaceAndPath("codpattern", "unregistered");
-            helper.assertTrue(DeploymentAccess.open(actor, unknown, InteractionHand.MAIN_HAND).isEmpty()
-                    && !DeploymentSessionService.editing(actor), "unregistered item authorized");
-        } finally {
-            logout(actor);
+    public static void unifiedSourcesRequireOriginalStackAndNeverAcceptExtensionOpen(GameTestHelper helper) {
+        int checks = 0;
+        for (var source : java.util.List.of(ToolSource.KEY, ToolSource.MAIN_HAND, ToolSource.OFF_HAND)) {
+            var admin = MapToolGameTests.player(helper, true, new ArrayList<>());
+            var denied = MapToolGameTests.player(helper, false, new ArrayList<>());
+            try {
+                if (source.hand() != null) {
+                    var stack = new ItemStack(FPSMItemRegister.MAP_DEPLOYMENT_TOOL.get());
+                    denied.setItemInHand(source.hand(), stack.copy());
+                    var other = source == ToolSource.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+                    admin.setItemInHand(other, stack);
+                    open(admin, source);
+                    helper.assertTrue(!DeploymentSessionService.editing(admin), "wrong hand authorized");
+                    admin.setItemInHand(other, ItemStack.EMPTY);
+                }
+                open(denied, source);
+                helper.assertTrue(!DeploymentSessionService.editing(denied), "non-admin grant");
+                try (var client = new DeploymentClientGameTests(admin, source)) {
+                    var s = DeploymentSessionService.find(admin);
+                    var catalog = client.negotiate();
+                    helper.assertTrue(catalog.size() >= 2 && catalog.containsKey("frontline")
+                            && catalog.containsKey("teamdeathmatch"), "missing providers");
+                    for (var entry : ModeModules.catalog().deploymentProviders().entrySet()) {
+                        var descriptor = entry.getValue().descriptor();
+                        for (var action : Access.values()) {
+                            helper.assertTrue(DeploymentSources.allows(s, entry.getKey(), action)
+                                    == descriptor.unifiedAccess().contains(action), "source elevated " + source + "/" + action);
+                            checks++;
+                        }
+                    }
+                    var previous = s.sequence;
+                    var body = DeploymentPayload.pack(512, b -> {
+                        b.writeResourceLocation(net.minecraft.resources.ResourceLocation.parse("deployment_fixture:practice_tool"));
+                        b.writeEnum(InteractionHand.MAIN_HAND);
+                    });
+                    client.submit("open", UUID.randomUUID(), body);
+                    client.submit("grant", UUID.randomUUID(), new byte[0]);
+                    var unknown = DeploymentFrame.split(UUID.randomUUID(), UUID.randomUUID(), 99, "grant", body).get(0);
+                    helper.assertTrue(!DeploymentGateway.mayDeliver(admin, unknown)
+                            && s.sequence == previous && s == DeploymentSessionService.find(admin),
+                            "obsolete action changed the grant, sequence or delivery");
+                    if (source.hand() != null) {
+                        var original = admin.getItemInHand(source.hand());
+                        admin.setItemInHand(source.hand(), original.copy());
+                        helper.assertTrue(DeploymentSessionService.find(admin) == null, "same ID replacement retained authority");
+                        admin.setItemInHand(source.hand(), original);
+                        helper.assertTrue(DeploymentSessionService.find(admin) == null, "restored stack revived grant");
+                    } else {
+                        admin.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(net.minecraft.world.item.Items.BLAZE_ROD));
+                        helper.assertTrue(DeploymentSessionService.find(admin) == s, "keyboard bound to item");
+                    }
+                }
+            } finally {
+                logout(admin);
+                logout(denied);
+            }
         }
-        // Run once per actual contributed binding, without a hard-coded addon dependency.
-        ModeModules.catalog().deploymentProviders().forEach((mode, provider) -> {
-            for (var binding : provider.descriptor().tools())
-                for (var hand : binding.hands()) checkBinding(helper, mode, binding, hand);
-        });
+        helper.assertTrue(checks >= 24, "no source checks ran");
+        System.out.println("PASS unified OPEN key/main/offhand, obsolete frames, replaced items " + checks);
         helper.succeed();
     }
 
-    private static void checkBinding(GameTestHelper helper, String mode, DeploymentToolBinding binding,
-                                     InteractionHand hand) {
-        var admin = MapToolGameTests.player(helper, true, new ArrayList<>());
-        var denied = MapToolGameTests.player(helper, false, new ArrayList<>());
-        var stack = new ItemStack(ForgeRegistries.ITEMS.getValue(binding.item()));
-        stack.getOrCreateTag().putString("Owner", "original");
-        admin.setItemInHand(hand, stack);
-        denied.setItemInHand(hand, stack.copy());
-        try {
-            var other = hand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-            helper.assertTrue(DeploymentAccess.open(denied, binding.id(), hand).isEmpty()
-                    && DeploymentAccess.open(admin, binding.id(), other).isEmpty(), "permission and hand");
-            var handle = DeploymentAccess.open(admin, binding.id(), hand).orElseThrow();
-            var available = DeploymentAccess.catalog(admin, handle);
-            helper.assertTrue(available.size() == 1 && available.get(0).mode().equals(mode)
-                    && available.get(0).access().equals(binding.access()), "dedicated action intersection");
-            var page = MapAdminRequestPacket.list(UUID.randomUUID(), 1, 0, 0).process(admin);
-            var expected = MapManagementService.listWithErrors(admin.server, mode::equals);
-            helper.assertTrue(page.modes().size() == 1 && page.modes().get(0).id().equals(mode)
-                    && page.maps().stream().allMatch(m -> m.roomId().gameType().equals(mode))
-                    && page.total() == expected.maps().size() && page.errorCount() == expected.errors().size(),
-                    "another mode leaked into the dedicated directory");
-            var s = DeploymentSessionService.find(admin);
-            DeploymentSessionService.receive(admin, new MapToolRequest(MapToolRequest.Action.READ, handle.session(), 2,
-                    ToolKind.DEPLOYMENT, ToolSource.of(hand), RoomId.of("frontline", "probe")));
-            helper.assertTrue(s.baseline == null && s.sequence == 0, "V1 read accepted a dedicated grant");
-            helper.assertTrue(DeploymentAccess.isCurrent(admin, handle), "live binding probe");
-            stack.getOrCreateTag().putString("Owner", "different");
-            helper.assertTrue(DeploymentSessionService.find(admin) == null, "changed NBT retained grant");
-            stack.getOrCreateTag().putString("Owner", "original");
-            helper.assertTrue(DeploymentSessionService.find(admin) == null, "expired grant resurrected");
-            var replacement = DeploymentAccess.open(admin, binding.id(), hand).orElseThrow();
-            helper.assertTrue(!replacement.session().equals(handle.session()), "reused grant");
-            admin.setItemInHand(hand, stack.copy());
-            helper.assertTrue(!DeploymentSessionService.editing(admin), "different stack with same item and NBT");
-            var counts = DeploymentDiagnostics.inspect(admin.server).expired();
-            helper.assertTrue(counts.containsKey(DeploymentDiagnostics.Reason.TAG)
-                    && counts.containsKey(DeploymentDiagnostics.Reason.ITEM), "binding invalidation diagnostics");
-        } finally {
-            logout(admin);
-            logout(denied);
-        }
-    }
-
     @GameTest(template = "empty", batch = "deployment_sources", timeoutTicks = 100)
-    public static void reasonAndCurrentHandleNeverRenewAGrant(GameTestHelper helper) {
+    public static void staleSessionsNeverRenewAGrant(GameTestHelper helper) {
         var actor = MapToolGameTests.player(helper, true, new ArrayList<>());
-        try {
-            open(actor, ToolSource.KEY);
+        try (var client = new DeploymentClientGameTests(actor, ToolSource.KEY)) {
             var first = DeploymentSessionService.find(actor);
-            var handle = new DeploymentAccess.Handle(first.grant.session(), first.grant.world(), first.grant.dimension());
             int tick = --first.touched;
-            helper.assertTrue(DeploymentAccess.isCurrent(actor, handle) && first.touched == tick,
+            helper.assertTrue(client.session().equals(DeploymentSessionService.authorizedSession(actor)) && first.touched == tick,
                     "probe renewed or rejected an active grant");
             open(actor, ToolSource.KEY);
             var current = DeploymentSessionService.find(actor);
-            helper.assertTrue(!DeploymentAccess.isCurrent(actor, handle), "old handle revived after replacement");
+            helper.assertTrue(!current.grant.session().equals(client.session()), "old grant revived after replacement");
             long prior = DeploymentDiagnostics.inspect(actor.server).oldHandleSessions();
             for (int i = 0; i < 2; i++) try {
-                DeploymentAccess.catalog(actor, handle);
-                helper.fail("old handle still reads catalog");
-            } catch (SecurityException expected) {
-                helper.assertTrue("expired".equals(expected.getMessage()), "old API must preserve its exception contract");
+                client.negotiate();
+                helper.fail("old grant still reads catalog");
+            } catch (IllegalStateException expected) {
+                helper.assertTrue("expired".equals(expected.getMessage()), "stale session response");
             }
             helper.assertTrue(DeploymentDiagnostics.inspect(actor.server).oldHandleSessions() == prior + 1,
-                    "duplicate rejected handles must be counted once per active grant");
+                    "duplicate rejected sessions must be counted once per active grant");
             current.touched -= 36001;
-            var now = new DeploymentAccess.Handle(current.grant.session(), current.grant.world(), current.grant.dimension());
-            helper.assertTrue(!DeploymentAccess.isCurrent(actor, now), "timed-out handle revived");
+            helper.assertTrue(DeploymentSessionService.authorizedSession(actor) == null, "timed-out session revived");
             var stats = DeploymentDiagnostics.inspect(actor.server);
             for (var reason : java.util.List.of(DeploymentDiagnostics.Reason.TIMEOUT, DeploymentDiagnostics.Reason.REPLACED))
                 helper.assertTrue(stats.expired().getOrDefault(reason, 0L) > 0L, "missing invalidation category " + reason);
-            DeploymentDiagnostics.failed(actor.server, "not-a-public-code-" + now.session());
+            DeploymentDiagnostics.failed(actor.server, "not-a-public-code-" + current.grant.session());
             helper.assertTrue("other".equals(DeploymentDiagnostics.inspect(actor.server).lastFailure()), "provider data leaked");
         } finally {
             logout(actor);
@@ -171,8 +168,6 @@ public final class DeploymentSourceGameTests {
                     DeploymentDiagnostics.Reason.DIMENSION, DeploymentDiagnostics.Reason.DISCONNECTED)) {
                 open(player, ToolSource.KEY);
                 var session = DeploymentSessionService.find(player);
-                var grant = session.grant;
-                var token = new DeploymentAccess.Handle(grant.session(), grant.world(), grant.dimension());
                 long before = DeploymentDiagnostics.inspect(player.server).expired().getOrDefault(reason, 0L);
                 sent.clear();
                 switch (reason) {
@@ -182,9 +177,9 @@ public final class DeploymentSourceGameTests {
                     case DISCONNECTED -> logout(player);
                     default -> throw new AssertionError(reason);
                 }
-                helper.assertTrue(!DeploymentAccess.isCurrent(player, token), "authority survived " + reason);
+                helper.assertTrue(DeploymentSessionService.authorizedSession(player) == null, "authority survived " + reason);
                 allowed.set(true);
-                helper.assertTrue(!DeploymentAccess.isCurrent(player, token), "authority revived " + reason);
+                helper.assertTrue(DeploymentSessionService.authorizedSession(player) == null, "authority revived " + reason);
                 helper.assertTrue(DeploymentDiagnostics.inspect(player.server).expired().getOrDefault(reason, 0L) == before + 1,
                         "duplicate invalidation " + reason);
                 helper.assertTrue(sent.isEmpty() == (reason == DeploymentDiagnostics.Reason.DISCONNECTED),

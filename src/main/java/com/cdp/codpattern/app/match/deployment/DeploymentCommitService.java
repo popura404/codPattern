@@ -2,6 +2,7 @@ package com.cdp.codpattern.app.match.deployment;
 
 import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.management.MapManagementService;
+import com.cdp.codpattern.compat.fpsmatch.data.CodMapPersistence;
 import com.cdp.codpattern.app.match.persistence.ModeMapMutationProvider;
 import com.cdp.codpattern.app.match.persistence.ModeMapPersistenceRegistry;
 import com.cdp.codpattern.config.storage.ServerMapStorage;
@@ -77,9 +78,11 @@ public final class DeploymentCommitService {
         var server = map.getServerLevel().getServer();
         DeploymentPointTransaction runtime;
         DeploymentPublication publication;
+        Runnable remember;
         try {
             runtime = new DeploymentPointTransaction(map, provider, changes);
             publication = DeploymentPublication.prepare(storage, adapter, runtime.original(), changes);
+            remember = CodMapPersistence.preparePointCommit(map, publication.expectedRuntime());
         } catch (UnsupportedOperationException unsupported) {
             return fail("unsupported");
         } catch (IOException | RuntimeException | LinkageError ex) {
@@ -87,7 +90,7 @@ public final class DeploymentCommitService {
             return fail("source_conflict");
         }
         if (!changes.revision().equals(MapManagementService.revision(server, room))) return fail("stale");
-        return DeploymentJournal.commit(storage, reservation, room, publication, () -> {
+        var result = DeploymentJournal.commit(storage, reservation, room, publication, () -> {
             runtime.apply(checkpoint);
             runtime.verify(publication.expectedRuntime());
             checkpoint.at(Stage.BEFORE_WRITE);
@@ -97,6 +100,8 @@ public final class DeploymentCommitService {
             runtime.verify(publication.expectedRuntime());
             return MapManagementService.revision(server, room);
         }, runtime::restore);
+        if (result.success()) remember.run();
+        return result;
     }
 
     private static DeploymentChangeSet differences(DeploymentSnapshot current, DeploymentChangeSet changes) {

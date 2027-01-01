@@ -5,6 +5,7 @@ import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDelta.Edit;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentWriter.*;
+import net.minecraft.core.BlockPos;
 import java.util.*;
 import static com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Action.*;
 
@@ -48,6 +49,7 @@ public final class DeploymentBatch {
                                           int y, double minimum) {
         if (y + 1d != minimum || layer.shape() != Shape.BOX || layer.anchors().get(anchor) != Pick.BLOCK)
             return false;
+        if (!layer.heightRepairGroup().isEmpty()) return true;
         try {
             var provider = com.cdp.codpattern.app.match.ModeModules.catalog().deploymentProvider(descriptor.mode());
             return provider.filter(p -> p.descriptor().equals(descriptor))
@@ -55,6 +57,30 @@ public final class DeploymentBatch {
         } catch (IllegalStateException unavailable) {
             return false;
         }
+    }
+
+    /** The range preview counts the same exclusions as the server, including the derived top of a box. */
+    public static String outsideAnchor(DeploymentDescriptor descriptor, Layer layer, Element element,
+                                       BlockPos first, BlockPos second) {
+        return outsideAnchor(descriptor, layer, element, first, second, false);
+    }
+
+    private static String outsideAnchor(DeploymentDescriptor descriptor, Layer layer, Element element,
+                                        BlockPos first, BlockPos second, boolean keepHistoricalHeight) {
+        int floor = Math.min(first.getY(), second.getY());
+        int ceiling = Math.max(first.getY(), second.getY());
+        BlockPos prior = null;
+        for (var anchor : element.anchors().entrySet()) {
+            var p = anchor.getValue();
+            if (!between(p.getX(), first.getX(), second.getX()) || !between(p.getZ(), first.getZ(), second.getZ())
+                    || !keepHistoricalHeight && (p.getY() < floor || p.getY() > ceiling)
+                    && !supportingFloor(descriptor, layer, anchor.getKey(), p.getY(), floor))
+                return anchor.getKey();
+            if (prior != null && p.getY() == ceiling && layer.boxHeight().extra(prior.getY(), p.getY()) != 0)
+                return anchor.getKey();
+            prior = p;
+        }
+        return null;
     }
 
     public static Candidate apply(DeploymentDescriptor descriptor, DeploymentView base, DeploymentDelta delta,
@@ -151,6 +177,7 @@ public final class DeploymentBatch {
         var range = delta.range();
         var first = range == null ? base.first() : range.first();
         var second = range == null ? base.second() : range.second();
+        var exemptions = range == null ? repairedPairs(descriptor, base, groups, touched) : Set.<String>of();
         var result = new ArrayList<Element>();
         for (var entry : groups.entrySet()) {
             var layer = descriptor.layer(entry.getKey().layer());
@@ -159,13 +186,8 @@ public final class DeploymentBatch {
             for (var node = g.end.next; node != g.end; node = node.next) {
                 var e = node.value;
                 anchors(layer,e);
-                for (var a : e.anchors().entrySet()) {
-                    var p = a.getValue();
-                    if (!between(p.getX(),first.getX(),second.getX()) || !between(p.getY(),first.getY(),second.getY())
-                            && !supportingFloor(descriptor, layer, a.getKey(), p.getY(), Math.min(first.getY(),second.getY()))
-                            || !between(p.getZ(),first.getZ(),second.getZ()))
-                        throw new Rejected("outside_range",e.id(),a.getKey());
-                }
+                String outside = outsideAnchor(descriptor, layer, e, first, second, exemptions.contains(e.id()));
+                if (outside != null) throw new Rejected("outside_range",e.id(),outside);
                 if (Math.abs(e.pitch()) > 90 || Math.abs(e.yaw()) > 360)
                     throw new Rejected("invalid_target",e.id(),"yaw");
                 fields(e,layer,index);
@@ -174,6 +196,41 @@ public final class DeploymentBatch {
         }
         donors.keySet().retainAll(index.keySet());
         return new Candidate(first,second,result,layers,repairs,touched,donors);
+    }
+
+    /** A historical box must be entirely above or below the playable volume.
+     * A partially intersecting box, a horizontal error, or a changed corner receives no exception. */
+    static boolean badHeight(Layer layer, Element e, net.minecraft.core.BlockPos a, net.minecraft.core.BlockPos b) {
+        if (layer.heightRepairGroup().isEmpty() || !layer.anchors().keySet().equals(e.anchors().keySet())) return false;
+        boolean below = true, above = true;
+        for (var pos : e.anchors().values()) {
+            if (!between(pos.getX(), a.getX(), b.getX()) || !between(pos.getZ(), a.getZ(), b.getZ())) return false;
+            below &= (long) pos.getY() + 1 < Math.min(a.getY(), b.getY());
+            above &= pos.getY() > Math.max(a.getY(), b.getY());
+        }
+        return below || above;
+    }
+
+    private static Set<String> repairedPairs(DeploymentDescriptor d, DeploymentView base,
+                                              Map<ScopeKey, Group> groups, Set<ScopeKey> touched) {
+        if (d.layers().stream().noneMatch(l -> !l.heightRepairGroup().isEmpty())) return Set.of();
+        var repaired = new HashSet<String>();
+        var unchanged = new HashMap<String, String>();
+        for (var old : base.elements()) {
+            var layer = d.layer(old.layer());
+            if (!badHeight(layer, old, base.first(), base.second())) continue;
+            var key = group(old);
+            var values = groups.get(key);
+            if (values == null || values.count != 1) continue;
+            var next = values.end.next.value;
+            if (!touched.contains(key) && old.equals(next)) unchanged.put(layer.heightRepairGroup(), old.id());
+            else if (!badHeight(layer, next, base.first(), base.second())) {
+                // The normal final pass still validates every anchor on the repaired side.
+                repaired.add(layer.heightRepairGroup());
+            }
+        }
+        unchanged.keySet().retainAll(repaired);
+        return Set.copyOf(unchanged.values());
     }
 
     private static boolean between(int v, int a, int b) { return v >= Math.min(a,b) && v <= Math.max(a,b); }

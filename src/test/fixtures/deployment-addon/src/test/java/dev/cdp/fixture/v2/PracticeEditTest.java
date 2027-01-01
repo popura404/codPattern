@@ -52,6 +52,7 @@ public final class PracticeEditTest {
                         "sector", List.of(oldA.id())));
         var next = new ArrayList<>(List.of(base.elements().get(1), renamed, oldA, device));
         var edit = candidate(next, LAST, "entry.attack", "sector.global", "device.global");
+        check(EDIT.validateInput(base, edit).isEmpty(), "valid input table");
         var prepared = EDIT.prepare(base, edit);
         check(json.toString().equals(untouched), "input mutation");
         check(EDIT.validate(prepared, edit, Purpose.SAVE).isEmpty(), "legal incomplete save");
@@ -96,7 +97,12 @@ public final class PracticeEditTest {
         var bad = new HashMap<>(device.fields());
         bad.put("prices", List.of("2","3","1","3"));
         next.set(3, new Element("box", "device", "global", device.anchors(), 0, 0, bad));
-        rejected(reloaded, candidate(next, LAST, "entry.defend", "device.global"), "price_table");
+        var invalid = candidate(next, LAST, "entry.defend", "device.global");
+        var errors = EDIT.validateInput(reloaded, invalid);
+        check(errors.size() == 1 && errors.get(0).code().equals("price_table")
+                && errors.get(0).field().equals("prices") && errors.get(0).element().equals("box"),
+                "table input reports element and field before conversion");
+        rejected(reloaded, invalid, "price_table");
     }
 
     private static void checkAllShapes(Base base, List<Element> entries) {

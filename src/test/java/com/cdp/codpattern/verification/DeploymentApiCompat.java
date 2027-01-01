@@ -10,7 +10,6 @@ import com.cdp.codpattern.app.match.model.GameModeDefinition;
 import com.cdp.codpattern.app.tdm.TdmModeModule;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.InteractionHand;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,8 +35,18 @@ public final class DeploymentApiCompat {
     private DeploymentApiCompat() {}
 
     public static void main(String[] args) {
+        var fields = java.util.Arrays.stream(DeploymentDescriptor.class.getRecordComponents())
+                .map(java.lang.reflect.RecordComponent::getName).toList();
+        check(fields.equals(List.of("mode", "id", "version", "create", "resize", "layers", "unifiedAccess"))
+                && DeploymentDescriptor.class.getConstructors().length == 1, "single deployment contract");
+        var gateway = com.cdp.codpattern.app.match.deployment.DeploymentGateway.class;
+        var methods = java.util.Arrays.stream(gateway.getDeclaredMethods())
+                .filter(m -> java.lang.reflect.Modifier.isPublic(m.getModifiers()))
+                .map(java.lang.reflect.Method::getName).collect(java.util.stream.Collectors.toSet());
+        check(methods.equals(Set.of("receive", "mayDeliver", "hasAssets")), "network gateway API " + methods);
         bundled();
         providers();
+        contentActions();
         valueIsolation();
         malformed();
         System.out.printf("PASS T01 / T02 deployment discovery (%d checks)%n", checks);
@@ -85,7 +94,7 @@ public final class DeploymentApiCompat {
         check(catalog.deploymentProvider(SECOND).orElseThrow().descriptor().id().equals(key("second")),
                 "layer names are local to each mode");
         check(one.descriptor().layers().get(0).keys().equals(List.of("attack", "defend")), "role keys");
-        check(one.descriptor().keyboard().equals(Set.of(Access.READ)), "read-only keyboard");
+        check(one.descriptor().unifiedAccess().equals(Set.of(Access.READ)), "read-only unified grant");
         var original = one.descriptor().fingerprint();
         check(original.length() == 64 && original.equals(readOnly(FIRST, "first",
                 List.of(layer("entry", "entries"))).descriptor().fingerprint()), "stable fingerprint");
@@ -94,6 +103,41 @@ public final class DeploymentApiCompat {
         check(one.writer().isEmpty() && one.validator().isEmpty(), "optional writer and validator");
         var alias = catalog(readOnly(" CDPTDM ", "alias", List.of(layer("entry", "entries"))));
         check(alias.deploymentProvider(FIRST).orElseThrow().descriptor().mode().equals(FIRST), "alias before freeze");
+    }
+
+    private static DeploymentProvider actions(String mode, List<DeploymentAction> actions) {
+        var base = readOnly(mode, mode, List.of(layer("entry", "primary,secondary")));
+        return new DeploymentProvider() {
+            @Override public DeploymentDescriptor descriptor() { return base.descriptor(); }
+            @Override public DeploymentReader reader() { return EMPTY; }
+            @Override public List<DeploymentAction> contentActions() { return actions; }
+        };
+    }
+
+    private static void contentActions() {
+        var element = new DeploymentAction(key("inspect"), "gui.inspect", DeploymentAction.Scope.ELEMENT,
+                Access.READ, "entry", false);
+        var map = new DeploymentAction(key("read"), "gui.read", DeploymentAction.Scope.MAP, Access.READ, "", true);
+        var input = new ArrayList<>(List.of(element, map));
+        var provider = catalog(actions(FIRST, input)).deploymentProvider(FIRST).orElseThrow();
+        input.clear();
+        check(provider.contentActions().equals(List.of(element, map)), "frozen actions");
+        check(!provider.contentPolicy().allows(null, element, null, false), "default policy must deny");
+        check(!com.cdp.codpattern.network.map.DeploymentHandshake.fingerprint(provider).equals(
+                com.cdp.codpattern.network.map.DeploymentHandshake.fingerprint(actions(FIRST, List.of(map, element)))),
+                "negotiation covers action declarations");
+        reject("duplicate action", () -> catalog(actions(FIRST, List.of(map, map))));
+        reject("duplicate across modes", () -> catalog(actions(FIRST, List.of(map)), actions(SECOND, List.of(map))));
+        reject("wrong namespace", () -> catalog(actions(FIRST, List.of(new DeploymentAction(
+                ResourceLocation.parse("other:foreign"), "gui.read", DeploymentAction.Scope.GLOBAL, Access.READ, "", false)))));
+        reject("unknown action layer", () -> catalog(actions(FIRST, List.of(new DeploymentAction(
+                key("missing"), "gui.read", DeploymentAction.Scope.ELEMENT, Access.READ, "absent", false)))));
+        reject("write through read-only", () -> catalog(actions(FIRST, List.of(new DeploymentAction(
+                key("save"), "gui.write", DeploymentAction.Scope.MAP, Access.SAVE, "", false)))));
+        reject("action elevation", () -> catalog(actions(FIRST, List.of(new DeploymentAction(key("create"), "gui.create",
+                DeploymentAction.Scope.MAP, Access.CREATE, "", false)))));
+        reject("global layer", () -> catalog(actions(FIRST, List.of(new DeploymentAction(key("global"), "gui.global",
+                DeploymentAction.Scope.GLOBAL, Access.READ, "entry", false)))));
     }
 
     private static void valueIsolation() {
@@ -118,10 +162,13 @@ public final class DeploymentApiCompat {
         reject("V1 + V2", () -> freeze(TdmModeModule.INSTANCE.deploymentContributors(), List.of(first)));
         reject("V1 ID", () -> freeze(List.of(TdmModeModule.INSTANCE.deploymentContributors().get(0)),
                 List.of(provider(new DeploymentDescriptor(SECOND, ResourceLocation.fromNamespaceAndPath("codpattern", FIRST),
-                        1, false, false, List.of(layer), Set.of(Access.READ), List.of())))));
+                        1, false, false, List.of(layer), Set.of(Access.READ))))));
         reject("duplicate layer", () -> catalog(readOnly(FIRST, "bad", List.of(layer, layer("entry", "copy")))));
         reject("duplicate owner", () -> catalog(readOnly(FIRST, "bad", List.of(layer, layer("other", "entries")))));
         reject("overlapping owners", () -> catalog(readOnly(FIRST, "bad", List.of(layer, layer("other", "entries.key")))));
+        reject("compound owner", () -> catalog(readOnly(FIRST, "bad", List.of(layer("a", "red,blue"),
+                layer("b", "blue.points")))));
+        reject("partial owner", () -> catalog(readOnly(FIRST, "bad", List.of(layer("a", "red,")))));
         var price = new Field("price", Kind.INTEGER, true, "1", 0, 999, List.of(), "");
         reject("duplicate field", () -> catalog(readOnly(FIRST, "bad", List.of(new Layer("spawn", "entry", Scope.ROLE,
                 layer.keys(), Shape.POINT, Cardinality.MANY, 32, layer.anchors(), List.of(price, price), Set.of(), "entries", "")))));
@@ -132,7 +179,7 @@ public final class DeploymentApiCompat {
                 List.of(new Field("target", Kind.REFERENCE, false, "", 0, 1, List.of(), "missing")),
                 Set.of(), "entries", "")))));
         reject("save without writer", () -> catalog(provider(new DeploymentDescriptor(FIRST, key("bad"), 1,
-                false, false, List.of(layer), Set.of(Access.READ, Access.SAVE), List.of()))));
+                false, false, List.of(layer), Set.of(Access.READ, Access.SAVE)))));
         reject("missing validator", () -> catalog(new DeploymentProvider() {
             @Override public DeploymentDescriptor descriptor() { return first.descriptor(); }
             @Override public DeploymentReader reader() { return EMPTY; }
@@ -140,18 +187,17 @@ public final class DeploymentApiCompat {
                 return Optional.of((base, result) -> { throw new AssertionError("freeze invoked writer"); });
             }
         }));
-        reject("ambiguous tool", () -> catalog(provider(new DeploymentDescriptor(FIRST, key("bad"), 1,
-                false, false, List.of(layer), Set.of(Access.READ), List.of(tool("a"), tool("b"))))));
+        for (var invalid : List.of(Set.of(Access.CREATE), Set.of(Access.SAVE),
+                Set.of(Access.READ, Access.CREATE), Set.of(Access.READ, Access.RESIZE))) {
+            reject("contradictory access " + invalid, () -> catalog(provider(new DeploymentDescriptor(
+                    FIRST, key("bad"), 1, false, false, List.of(layer), invalid))));
+        }
         reject("invalid shape", () -> catalog(readOnly(FIRST, "bad", List.of(new Layer("spawn", "area", Scope.ROLE,
                 layer.keys(), Shape.BOX, Cardinality.ORDERED, 4, layer.anchors(), List.of(), Set.of(), "areas", "")))));
         reject("non-finite field", () -> catalog(readOnly(FIRST, "bad", List.of(new Layer("spawn", "entry", Scope.ROLE,
                 layer.keys(), Shape.POINT, Cardinality.MANY, 32, layer.anchors(),
                 List.of(new Field("weight", Kind.DECIMAL, false, "1", 0, Double.NaN, List.of(), "")),
                 Set.of(), "entries", "")))));
-    }
-
-    private static DeploymentToolBinding tool(String id) {
-        return new DeploymentToolBinding(key(id), key("tool"), Set.of(InteractionHand.MAIN_HAND), Set.of(Access.READ));
     }
 
     private static ResourceLocation key(String id) { return ResourceLocation.fromNamespaceAndPath("api_test", id); }
@@ -162,7 +208,7 @@ public final class DeploymentApiCompat {
     }
 
     private static DeploymentProvider readOnly(String mode, String id, List<Layer> layers) {
-        return provider(new DeploymentDescriptor(mode, key(id), 1, false, false, layers, Set.of(Access.READ), List.of()));
+        return provider(new DeploymentDescriptor(mode, key(id), 1, false, false, layers, Set.of(Access.READ)));
     }
 
     private static DeploymentProvider provider(DeploymentDescriptor value) {

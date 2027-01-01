@@ -51,6 +51,10 @@ public final class TeleportController {
     public boolean editable() { return active() && !busy() && settings != null && settings.editable(); }
     public boolean dirty() { return active() && INPUTS.containsKey(key); }
     public boolean canSave() { return editable() && dirty() && draft.canSave(); }
+    public boolean canClear() {
+        return editable() && !dirty() && room() != null && room().equals(catalog.selected())
+                && !settings.revision().isBlank() && settings.point().isPresent();
+    }
     public boolean canFillDefault() {
         return editable() && room() != null && settings.defaultsAvailable() && settings.defaultPoint().isPresent();
     }
@@ -101,11 +105,20 @@ public final class TeleportController {
                 new BlockPos(value.x(), value.y(), value.z()), value.yaw(), 0));
     }
 
+    void clear() {
+        if (canClear()) submit(MapAdminRequestPacket.clearEndPoint(
+                catalog.session(), catalog.nextRequest(), room(), settings.revision()));
+    }
+
     private void request(Operation op, EndPoint point) {
+        submit(MapAdminRequestPacket.teleport(op, catalog.session(), catalog.nextRequest(),
+                op == DEFAULTS ? null : room(), settings == null ? "" : settings.revision(), point));
+    }
+
+    private void submit(MapAdminRequestPacket packet) {
         started = clock.getAsLong();
         status = "loading";
-        pending = MapAdminRequestPacket.teleport(op, catalog.session(), catalog.nextRequest(),
-                op == DEFAULTS ? null : room(), settings == null ? "" : settings.revision(), point);
+        pending = packet;
         send.accept(pending);
     }
 

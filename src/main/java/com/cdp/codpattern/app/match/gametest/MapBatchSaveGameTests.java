@@ -73,6 +73,19 @@ public final class MapBatchSaveGameTests {
             helper.assertTrue(manager.saveAll().failures().isEmpty(), "successful retry clears failures");
             helper.assertTrue(JsonParser.parseString(Files.readString(broken)).getAsJsonObject()
                     .has("matchEndTeleportPoint"), "B must be retryable after repair");
+            // The file is valid, so only the last successful load/save can distinguish this edit.
+            var confirmed = Files.readString(broken);
+            var external = JsonParser.parseString(confirmed).getAsJsonObject();
+            external.remove("matchEndTeleportPoint");
+            external.addProperty("future", "keep");
+            Files.writeString(broken, external.toString());
+            var changed = manager.saveAll();
+            helper.assertTrue(changed.failures().size() == 1 && changed.failures().get(0).path().equals(broken)
+                    && changed.savedMaps() >= 3 && Files.readString(broken).equals(external.toString()),
+                    "a valid external change must also survive shutdown");
+            Files.writeString(broken, confirmed);
+            helper.assertTrue(manager.saveAll().failures().isEmpty(), "restored source is writable");
+            System.out.println("PASS bulk save distinguishes deferred V1 updates from an external end point change");
             helper.succeed();
         } finally {
             for (var map : maps) {

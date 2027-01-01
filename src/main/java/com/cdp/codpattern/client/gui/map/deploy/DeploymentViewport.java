@@ -9,6 +9,7 @@ import com.cdp.codpattern.app.match.ModeModules;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentData.Element;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Action;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Pick;
+import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.Shape;
 import com.cdp.codpattern.client.render.deploy.DeploymentCamera;
 import com.phasetranscrystal.fpsmatch.core.data.AreaData;
 import net.minecraft.client.Minecraft;
@@ -63,6 +64,13 @@ public final class DeploymentViewport {
         if (opened) return;
         camera.open();
         opened = true;
+    }
+
+    void suspend() {
+        opened = false;
+        cancel();
+        overlay.clear();
+        camera.suspend();
     }
 
     public void close() {
@@ -518,9 +526,16 @@ public final class DeploymentViewport {
         } catch (RuntimeException | LinkageError invalid) { return "component_failed"; }
         var range = elements.bounds();
         var bounds = new AreaData(range.first(),range.second()).getBlockInclusiveAABB();
+        if (pos.getY() + 1 == bounds.maxY && elements.layer().shape() == Shape.BOX) {
+            var others = previewMove && elements.selected() != null ? elements.selected().anchors() : elements.pending();
+            for (var other : others.entrySet()) {
+                if (!key.equals(other.getKey()) && elements.layer().boxHeight().extra(pos.getY(), other.getValue().getY()) > 0)
+                    return "out_of_bounds";
+            }
+        }
         return bounds.contains(pos.getCenter()) || bounds.contains(pos.above().getCenter())
                 && supportingFloor(elements.descriptor(), elements.layer(), key, pos.getY(), bounds.minY)
-                ? "" : "outside_range";
+                ? "" : "out_of_bounds";
     }
 
     private BlockPos preview(BlockPos prior, Integer y) {

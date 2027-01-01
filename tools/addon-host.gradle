@@ -4,16 +4,24 @@ import java.security.MessageDigest
 import java.util.jar.JarFile
 
 def supplied = gradle.startParameter.projectProperties
-if (!supplied.cdpBundle) throw new GradleException('Supply -PcdpBundle=<folder containing codpattern.json and the main JAR>')
+if (!supplied.cdpBundle) throw new GradleException('Supply -PcdpBundle=<folder containing both manifests and the main JAR>')
 if (['testOriginal', 'sndLegacyTest', 'baselineGameTests'].any { supplied.containsKey(it) }) {
     throw new GradleException('Run original-host fixtures separately, without addon-host.gradle or -PcdpBundle.')
 }
 def folder = new File(supplied.cdpBundle).canonicalFile
 def info = new JsonSlurper().parse(new File(folder, 'codpattern.json'), 'UTF-8')
 def pins = info.pins
+def version = (pins?.codpattern_version ?: '') =~ /^(\d+)\.(\d+)\.(\d+)$/
+if (!version.matches() || version.group(1).toInteger() < 1 ||
+        version.group(1).toInteger() == 1 && version.group(2).toInteger() == 0 && version.group(3).toInteger() < 1) {
+    throw new GradleException('Unified deployment requires a CodPattern 1.0.1+ release')
+}
+def properties = new Properties()
+new File(folder, 'codpattern.properties').withInputStream { properties.load(it) }
+if (properties != pins) throw new GradleException('Inconsistent main distribution manifests')
 if (info.schema != 1 || info.modId != 'codpattern' || info.protocol != '26' ||
-        info.deploymentProtocol != '1' || !info.features.contains('deploymentV2') ||
-        !(pins.codpattern_version ==~ /[0-9][a-zA-Z0-9.\-]*/) ||
+        info.minecraft != '1.20.1' || info.forge != '47.4.0' || info.deploymentMinor != 2 ||
+        info.deploymentProtocol != '2' || !info.features.containsAll(['deploymentV2','unifiedDeployment']) ||
         info.file != "codpattern-${pins.codpattern_version}.jar" ||
         !(pins.codpattern_commit ==~ /[a-f0-9]{40,64}/)) {
     throw new GradleException("Unexpected main distribution metadata in ${folder}")
@@ -35,11 +43,18 @@ new JarFile(jar).withCloseable {
             !it.getEntry('META-INF/jarjar/metadata.json')) throw new GradleException('Expected full main distribution')
 }
 overrides.each { key, value ->
-    if (supplied.containsKey(key) && supplied[key] != value) throw new GradleException("Conflicting -P${key}")
+    if (supplied.containsKey(key)) {
+        boolean match = key == 'codpatternJar' ? new File(supplied[key]).canonicalFile == jar : supplied[key] == value
+        if (!match) throw new GradleException('Conflicting -P' + key)
+    }
 }
 // Never set codpattern_min_version, baselineJar or the runtime version range.
 gradle.beforeProject { project ->
     if (project == project.rootProject) {
+        def host = gradle.startParameter.initScripts.find { it.name == 'addon-host.gradle' }
+        if (host == null) throw new GradleException('Use -I tools/addon-host.gradle from the verified host checkout')
+        project.apply from: new File(host.parentFile, 'deployment-abi.gradle')
+        project.verifyUnifiedDeployment(jar)
         overrides.each { key, value -> project.extensions.extraProperties.set(key, value) }
         project.logger.lifecycle("Verified CodPattern " + pins.codpattern_version + " " + pins.codpattern_sha256)
     }

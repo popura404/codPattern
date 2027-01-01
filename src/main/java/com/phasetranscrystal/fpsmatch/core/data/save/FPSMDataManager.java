@@ -1,6 +1,10 @@
 package com.phasetranscrystal.fpsmatch.core.data.save;
 
 import com.cdp.codpattern.app.match.management.MapDefinitionComparison;
+import com.cdp.codpattern.compat.fpsmatch.data.CodMapPersistence;
+import com.cdp.codpattern.app.match.persistence.MapDefinitionCodec;
+import com.google.gson.JsonObject;
+import com.mojang.serialization.Codec;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.cdp.codpattern.config.storage.*;
@@ -89,6 +93,20 @@ public class FPSMDataManager {
         writeActions.add(new WriteAction(fixedFolderName, dataFolder.toPath(), false, saveHolder.writeHandler()));
     }
 
+    /** Compare native projections without constructing a replacement map or running save callbacks. */
+    public boolean sameMapDefinition(String mode, JsonObject disk, JsonObject live) {
+        for (var entry : mapTypes.entrySet()) {
+            if (!entry.getValue().equals(mode)) continue;
+            var codec = registry.get(entry.getKey()).getSecond().codec();
+            return MapDefinitionComparison.compare(projection(codec, disk), projection(codec, live)).matches();
+        }
+        throw new IllegalStateException("Missing map codec for " + mode);
+    }
+
+    private static <T> JsonObject projection(Codec<T> codec, JsonObject definition) {
+        return MapDefinitionCodec.encode(codec, MapDefinitionCodec.decode(codec, definition));
+    }
+
     public <T> void saveData(T data, String fileName, boolean overwrite) {
         Pair<String, ISavePort<?>> pair = registry.get(data.getClass());
         if (pair == null) {
@@ -104,7 +122,9 @@ public class FPSMDataManager {
                 StorageFiles.checkPath(file);
                 var registration = storage.migration().registration(mode);
                 String before = Files.notExists(file) ? null : Files.readString(file);
+                storage.requireManagementSource(mode, fileName, before);
                 var previous = before == null ? null : registration.readDefinition(before);
+                if (batch != null) CodMapPersistence.requireBatchSource(mode, fileName, previous);
                 T value = data;
                 if (previous != null && (!overwrite || !(registration.validateMap() instanceof MapStorageRegistration.DefinitionPolicy))) {
                     T old = savePort.decodeFromJson(previous.deepCopy());

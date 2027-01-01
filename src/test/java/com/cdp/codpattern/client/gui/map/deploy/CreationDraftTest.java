@@ -31,7 +31,7 @@ public final class CreationDraftTest {
             sent.pick(hit(4, 60, 4));
             sent.pick(hit(8, 65, 8));
             UUID op = UUID.randomUUID();
-            var digest = com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(sent.data());
+            var digest = com.cdp.codpattern.network.map.DeploymentCommands.digest(sent.data());
             check(sent.submitted(op, digest), "persist operation before sending");
             check(!sent.submitted(UUID.randomUUID(), digest), "pending operation cannot be replaced");
             var recovered = store(root).creation(FTL);
@@ -130,7 +130,7 @@ public final class CreationDraftTest {
         draft.name("未发送");
         draft.pick(hit(1, 60, 1));
         draft.pick(hit(5, 70, 5));
-        var digest = com.cdp.codpattern.app.match.deployment.api.DeploymentAccess.digest(draft.data());
+        var digest = com.cdp.codpattern.network.map.DeploymentCommands.digest(draft.data());
         check(!draft.submitted(UUID.randomUUID(), digest) && draft.operation() == null && draft.memoryOnly(),
                 "creation cannot be sent on local persistence failure");
         var retry = store(root).creation(FTL);

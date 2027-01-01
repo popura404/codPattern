@@ -1,5 +1,6 @@
 package com.cdp.codpattern.client.gui.map.deploy;
 
+import com.cdp.codpattern.network.map.DeploymentCommands;
 import com.cdp.codpattern.app.match.deployment.*;
 import com.cdp.codpattern.app.match.deployment.api.*;
 import com.cdp.codpattern.app.match.deployment.api.DeploymentDescriptor.*;
@@ -44,7 +45,7 @@ public final class ElementDraftTest {
                         layer("item",Cardinality.MANY,corners,List.of(link,amount,table)),
                         layer("single",Cardinality.SINGLE,Map.of("pos",ABOVE),List.of()),
                         layer("feet",Cardinality.MANY,Map.of("pos",FEET),List.of())),
-                Set.of(Access.READ,Access.SAVE,Access.RESIZE),List.of());
+                Set.of(Access.READ,Access.SAVE,Access.RESIZE));
     }
 
     private static ElementDraft open(Path root, String revision, int schema) {
@@ -67,6 +68,7 @@ public final class ElementDraftTest {
     public static void main(String[] args) throws Exception {
         var root = Files.createTempDirectory("cdp-element-draft-");
         try {
+            flatRegionInspection(root.resolve("flat-box"));
             history(root.resolve("history"));
             fields(root.resolve("fields"));
             persistence(root.resolve("persistence"));
@@ -78,6 +80,33 @@ public final class ElementDraftTest {
                 for (var p : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
             }
         }
+    }
+
+    private static void flatRegionInspection(Path root) {
+        var plain = descriptor(1).layer("box");
+        var zone = new Layer(plain.section(), plain.id(), plain.scope(), plain.keys(), plain.shape(),
+                plain.cardinality(), plain.max(), plain.anchors(), plain.fields(), plain.actions(), plain.owner(),
+                "", "", BoxHeight.EXTEND_FLAT_UP);
+        var spec = new DeploymentDescriptor("test", ResourceLocation.parse("test:flat"), 1, true, true,
+                List.of(zone), Set.of(Access.READ, Access.SAVE, Access.RESIZE));
+        var p = new BlockPos(4, 64, 5);
+        var row = new DeploymentData.Element("hill", "box", "a", Map.of("first", p, "second", p), 0, 0, Map.of());
+        var view = new DeploymentView(ROOM, "r1", spec.fingerprint(), DIMENSION,
+                new BlockPos(0, 60, 0), new BlockPos(9, 65, 9), "", List.of(row));
+        var draft = new ElementDraft(spec, view, new DraftStore(root, ACCOUNT, "test", WORLD, DIMENSION, NOW::get));
+        var targets = new ArrayList<String>();
+        check(draft.beginRange(), "open flat zone resize");
+        draft.selection().heights("60", "64");
+        var problems = ElementInspection.problems(draft, List.of(), (id, field) -> targets.add(id + "." + field));
+        check(draft.outside(draft.selection().data()) == 1 && problems.size() == 1,
+                "range form and inspection must count the same derived top");
+        problems.get(0).action().run();
+        check(targets.size() == 1 && Set.of("hill.first", "hill.second").contains(targets.get(0)),
+                "locate the excluded flat zone before applying resize");
+        draft.selection().heights("60", "65");
+        check(ElementInspection.problems(draft, List.of(), (id, field) -> {}).isEmpty(),
+                "the implicit upper block fits");
+        System.out.println("PASS flat box range inspection and focus");
     }
 
     private static void history(Path root) {
@@ -168,7 +197,7 @@ public final class ElementDraftTest {
         check(stale.conflict() && !stale.allowed(ADD) && !stale.differences().isBlank(),"stale revision");
         check(open(root,"r",2).conflict(),"descriptor change");
         var op = UUID.randomUUID();
-        String sum = DeploymentAccess.digest(draft.delta());
+        String sum = DeploymentCommands.digest(draft.delta());
         check(draft.submitting(op,sum) && !draft.allowed(ADD),"freeze");
         var reconnect = open(root,"s",1);
         check(reconnect.uncertain() && op.equals(reconnect.operation()) && sum.equals(reconnect.digest()),
@@ -178,11 +207,11 @@ public final class ElementDraftTest {
         var feet = open(root,"r",1);
         feet.layer("feet","a");
         var p = new BlockPos(2,2,2);
-        check(feet.place(null,new DeploymentAccess.Feet(UUID.randomUUID(),p),0).isEmpty(),"feet");
+        check(feet.place(null,new DeploymentCommands.Feet(UUID.randomUUID(),p),0).isEmpty(),"feet");
         feet.flush();
         var again = open(root,"r",1);
         check(again.issue().equals("feet_again"),"expired proof");
-        check(again.move(again.selected().id(),"pos",null,new DeploymentAccess.Feet(UUID.randomUUID(),p)).isEmpty()
+        check(again.move(again.selected().id(),"pos",null,new DeploymentCommands.Feet(UUID.randomUUID(),p)).isEmpty()
                 && again.issue().isEmpty(),"renew proof");
     }
 
@@ -192,7 +221,7 @@ public final class ElementDraftTest {
             var folder = root.resolve("delete-" + clear);
             var draft = open(folder,"r",1);
             draft.layer("feet","a");
-            check(draft.place(null,new DeploymentAccess.Feet(UUID.randomUUID(),position),0).isEmpty(),"feet add");
+            check(draft.place(null,new DeploymentCommands.Feet(UUID.randomUUID(),position),0).isEmpty(),"feet add");
             draft.flush();
             var offline = open(folder,"r",1);
             check((clear ? offline.clear() : offline.delete()).isEmpty() && offline.issue().isEmpty(),
@@ -206,7 +235,7 @@ public final class ElementDraftTest {
         var folder = root.resolve("chain");
         var draft = open(folder,"r",1);
         draft.layer("feet","a");
-        draft.place(null,new DeploymentAccess.Feet(UUID.randomUUID(),position),0);
+        draft.place(null,new DeploymentCommands.Feet(UUID.randomUUID(),position),0);
         var original = draft.selected().id();
         draft.layer("feet","b");
         check(draft.merge(original).isEmpty(),"first merge");
@@ -223,7 +252,7 @@ public final class ElementDraftTest {
         check(offline.issue().equals("feet_again") && offline.elements().size()==1,"surviving merged copy");
         var proof = UUID.randomUUID();
         offline.select(copy);
-        check(offline.move(copy,"pos",null,new DeploymentAccess.Feet(proof,position)).isEmpty()
+        check(offline.move(copy,"pos",null,new DeploymentCommands.Feet(proof,position)).isEmpty()
                 && offline.issue().isEmpty(),"renew merged proof " + offline.issue());
         var batch = DeploymentBatch.apply(offline.descriptor(),offline.base(),offline.delta(),(l,old,e) -> {
             check(e.key().id().equals(copy) && proof.equals(e.feet().get("pos")),"only final owner needs a proof");
@@ -231,7 +260,7 @@ public final class ElementDraftTest {
         check(batch.elements().equals(offline.elements()),"merge chain differs");
         offline.expireFeet();
         check("feet_again".equals(offline.issue()),"server expiration");
-        check(offline.move(copy,"pos",null,new DeploymentAccess.Feet(UUID.randomUUID(),position)).isEmpty()
+        check(offline.move(copy,"pos",null,new DeploymentCommands.Feet(UUID.randomUUID(),position)).isEmpty()
                 && offline.issue().isEmpty(),"refresh timed out proof at same position");
 
         var descriptor = descriptor(1);
@@ -242,7 +271,7 @@ public final class ElementDraftTest {
         var nativeStore = new DraftStore(root.resolve("native"),ACCOUNT,"test",WORLD,DIMENSION,NOW::get);
         var nativeDraft = new ElementDraft(descriptor,base,nativeStore);
         nativeDraft.select(nativeSource.id());
-        nativeDraft.move(nativeSource.id(),"pos",null,new DeploymentAccess.Feet(UUID.randomUUID(),position));
+        nativeDraft.move(nativeSource.id(),"pos",null,new DeploymentCommands.Feet(UUID.randomUUID(),position));
         nativeDraft.layer("feet","b");
         nativeDraft.merge(nativeSource.id());
         var merged = nativeDraft.selected().id();
@@ -252,7 +281,7 @@ public final class ElementDraftTest {
         var restored = new ElementDraft(descriptor,base,nativeStore);
         restored.select(merged);
         check(restored.issue().equals("feet_again") && restored.move(merged,"pos",null,
-                new DeploymentAccess.Feet(UUID.randomUUID(),position)).isEmpty() && restored.issue().isEmpty(),
+                new DeploymentCommands.Feet(UUID.randomUUID(),position)).isEmpty() && restored.issue().isEmpty(),
                 "renew native copy after deleting donor");
         var candidate = DeploymentBatch.apply(descriptor,base,restored.delta(),(l,old,e) -> {});
         check(candidate.elements().equals(restored.elements()) && candidate.donors().get(merged).equals("native"),
@@ -298,7 +327,7 @@ public final class ElementDraftTest {
                 "encoding failure must reopen the latest edit, not the old disk version");
         first.layer("feet","a");
         var proof = UUID.randomUUID();
-        check(first.place(null, new DeploymentAccess.Feet(proof, new BlockPos(23,4,1)), 0).isEmpty(),
+        check(first.place(null, new DeploymentCommands.Feet(proof, new BlockPos(23,4,1)), 0).isEmpty(),
                 "add a session-bound point");
         first.flush();
         var latest = open(root,"r",1);

@@ -49,7 +49,7 @@ public final class StandardDeployments implements DeploymentProvider, Deployment
         if (id == null || id.getPath().isEmpty() || !id.toString().equals(legacy)) {
             id = ResourceLocation.fromNamespaceAndPath("codpattern", "legacy/" + identity(legacy));
         }
-        descriptor = new DeploymentDescriptor(schema.mode(), id, 1, schema.create(), schema.resize(), layers, access, List.of());
+        descriptor = new DeploymentDescriptor(schema.mode(), id, 1, schema.create(), schema.resize(), layers, access);
     }
 
     public static DeploymentProvider bridge(DeploymentContributor contributor, GameModeDefinition definition) {

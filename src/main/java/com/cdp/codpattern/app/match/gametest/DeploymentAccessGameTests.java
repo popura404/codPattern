@@ -23,6 +23,24 @@ public final class DeploymentAccessGameTests {
     private DeploymentAccessGameTests() { }
 
     @GameTest(template = "empty", batch = "deployment_access", timeoutTicks = 100)
+    public static void staleManagementWindowCannotWrite(GameTestHelper helper) {
+        var player = MapToolGameTests.managementAdmin(helper);
+        var first = UUID.randomUUID();
+        var old = MapAdminRequestPacket.rename(first, 2,
+                com.cdp.codpattern.app.match.model.RoomId.of("frontline", "demo"), "rev", "changed");
+        try {
+            helper.assertTrue(DeploymentSessionService.permits(player, MapAdminRequestPacket.list(first, 1, 0, 0))
+                    && DeploymentSessionService.permits(player, old), "management correlation not bound");
+            DeploymentSessionService.receive(player, new MapToolRequest(MapToolRequest.Action.OPEN, UUID.randomUUID(),
+                    1, ToolKind.MANAGEMENT, ToolSource.KEY, null));
+            helper.assertTrue(!DeploymentSessionService.permits(player, old)
+                    && DeploymentSessionService.permits(player, MapAdminRequestPacket.list(UUID.randomUUID(), 1, 0, 0))
+                    && !DeploymentSessionService.permits(player, old), "old admin write survived replacement");
+        } finally { MapToolGameTests.logout(player); }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "deployment_access", timeoutTicks = 100)
     public static void sessionsRecheckPermissionHandAndTool(GameTestHelper helper) {
         var admin = MapToolGameTests.player(helper, true, new ArrayList<>());
         var denied = MapToolGameTests.player(helper, false, new ArrayList<>());
@@ -53,7 +71,10 @@ public final class DeploymentAccessGameTests {
                     DeploymentSessionService.receive(admin, open);
                     helper.assertTrue(!DeploymentSessionService.permits(denied, list)
                                     && DeploymentSessionService.permits(admin, list)
-                                    && DeploymentSessionService.permits(admin, rename) == management,
+                                    && DeploymentSessionService.permits(admin, rename) == management
+                                    && DeploymentSessionService.permits(admin, MapAdminRequestPacket.clearEndPoint(
+                                            DeploymentSessionService.authorizedSession(admin), 7,
+                                            com.cdp.codpattern.app.match.model.RoomId.of("frontline", "demo"), "old")) == management,
                             "a deployment session can read the catalog but cannot perform management writes");
                     admin.setItemInHand(hand, ItemStack.EMPTY);
                     helper.assertTrue(!DeploymentSessionService.permits(admin, list), "hand change must stop access immediately");

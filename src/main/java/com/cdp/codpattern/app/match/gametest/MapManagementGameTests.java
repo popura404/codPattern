@@ -334,6 +334,11 @@ public final class MapManagementGameTests {
                             && list.maps().isEmpty() && list.modes().isEmpty(), "unauthorized sender receives no map data");
             String revision = MapManagementService.revision(server, room);
             var request = com.cdp.codpattern.network.map.MapAdminRequestPacket.rename(session, 2, room, revision, target.mapName());
+            helper.assertTrue(request.process(administrator).code() == com.cdp.codpattern.network.map.MapAdminResponsePacket.Code.DENIED,
+                    "unbound window must not rename a map");
+            var firstWindow = MapAdminRequestPacket.list(session, 1, 0, 0).process(administrator);
+            helper.assertTrue(firstWindow.code() == com.cdp.codpattern.network.map.MapAdminResponsePacket.Code.OK,
+                    "management window needs its own initial list");
             helper.assertTrue(request.process(denied).code() == com.cdp.codpattern.network.map.MapAdminResponsePacket.Code.DENIED,
                     "unauthorized mutation is rejected");
             var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());

@@ -27,6 +27,8 @@ public final class ServerMapStorage {
     private final AtomicBoolean commandBusy = new AtomicBoolean();
     private String managementMode;
     private Thread managementOwner;
+    private record DefinitionSource(String mapName, String text) {}
+    private DefinitionSource managementSource;
     private boolean managementBlockedAll;
     private final Set<String> managementRecovery = new HashSet<>();
     private final Map<String, Set<UUID>> deploymentRecovery = new HashMap<>();
@@ -121,17 +123,33 @@ public final class ServerMapStorage {
         return new ManagementReservation(mode);
     }
 
+    /** Do not let a save callback replace data changed after the management preflight. */
+    public synchronized void requireManagementSource(String mode, String name, String text) {
+        if (managementSource != null && mode.equals(managementMode)
+                && (!managementSource.mapName.equals(name) || !managementSource.text.equals(text)))
+            throw new IllegalStateException("Management source changed: " + mode + "/" + name);
+    }
+
     public final class ManagementReservation implements AutoCloseable {
         private final String mode;
         private boolean closed;
         private boolean unresolved;
         private ManagementReservation(String mode) { this.mode = mode; }
+        public void expectDefinition(String name, String text) {
+            synchronized (ServerMapStorage.this) {
+                if (closed || managementOwner != Thread.currentThread() || managementSource != null)
+                    throw new IllegalStateException("Inactive or already bound management reservation");
+                managementSource = new DefinitionSource(Objects.requireNonNull(name), Objects.requireNonNull(text));
+            }
+        }
+
         public void unresolved() { unresolved = true; }
         @Override public void close() {
             synchronized (ServerMapStorage.this) {
                 if (closed) return;
                 closed = true;
                 if (unresolved) managementRecovery.add(mode);
+                managementSource = null;
                 managementMode = null;
                 managementOwner = null;
                 if (!unresolved) CodTdmRoomManager.getInstance().markRoomListDirty();

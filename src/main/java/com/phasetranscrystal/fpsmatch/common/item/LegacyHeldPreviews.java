@@ -1,6 +1,7 @@
 package com.phasetranscrystal.fpsmatch.common.item;
 
 import com.cdp.codpattern.app.match.deployment.DeploymentSessionService;
+import com.cdp.codpattern.app.match.deployment.DeploymentSchema;
 import com.phasetranscrystal.fpsmatch.FPSMatch;
 import com.phasetranscrystal.fpsmatch.common.item.tool.ToolAccessHelper;
 import com.phasetranscrystal.fpsmatch.common.packet.AddAreaDataS2CPacket;
@@ -85,6 +86,7 @@ public final class LegacyHeldPreviews {
         var second = MapCreatorTool.getBlockPos(stack, MapCreatorTool.BLOCK_POS_TAG_2);
         if (first == null || second == null) return null;
         String type = MapCreatorTool.getSelectedType(stack);
+        if (!type.isBlank() && !MapCreatorToolModes.supports(type)) return null;
         String name = MapCreatorTool.getDraftMapName(stack).trim();
         return new Preview(type.isBlank() ? "draft" : type, name.length() <= 64 ? name : "",
                 new AreaData(first, second), List.of(), false);
@@ -93,7 +95,8 @@ public final class LegacyHeldPreviews {
     private static Preview points(ServerPlayer player, ItemStack stack) {
         String type = SpawnPointTool.getSelectedType(stack);
         String name = SpawnPointTool.getSelectedMap(stack).trim();
-        if (type.isBlank() || name.isBlank() || SpawnPointTool.isAreaMode(stack)) return null;
+        if (type.isBlank() || name.isBlank() || DeploymentSchema.find(type).isEmpty()
+                || SpawnPointTool.isAreaMode(stack)) return null;
         var map = FPSMCore.getInstance().getMapByTypeWithName(type, name).orElse(null);
         if (map == null || map.getServerLevel() != player.serverLevel()) return null;
         String layer = SpawnPointTool.getSelectedKind(stack);

@@ -17,6 +17,19 @@ import java.util.stream.Collectors;
 enum PracticeEdit implements DeploymentWriter, DeploymentValidator {
     INSTANCE;
 
+    @Override public List<Issue> validateInput(Base base, Candidate candidate) {
+        var issues = new ArrayList<Issue>();
+        for (var element : candidate.elements()) {
+            for (var field : PracticeDeployment.INSTANCE.descriptor().layer(element.layer()).fields()) {
+                if (field.kind() != Kind.TABLE) continue;
+                var cells = element.fields().get(field.id());
+                if (cells != null && !valid(field, cells, Map.of()))
+                    issues.add(issue("price_table", element.id(), field.id()));
+            }
+        }
+        return List.copyOf(issues);
+    }
+
     @Override public Prepared prepare(Base base, Candidate result) {
         var before = group(base.elements());
         var after = group(result.elements());

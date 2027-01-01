@@ -98,7 +98,8 @@ final class DeploymentBlocks {
         return be.saveWithFullMetadata().toString();
     }
     private static boolean matches(LevelChunk chunk, BlockPos pos, String id, String entity) {
-        if (!chunk.getBlockState(pos).equals(state(id))) return false;
+        if (!chunk.getBlockState(pos).equals(state(id))
+                || !AIR.equals(id) && FacilityReplacements.invalidated(chunk, pos)) return false;
         var be = chunk.getBlockEntity(pos,LevelChunk.EntityCreationType.CHECK);
         if (be == null) return entity.isEmpty() && !BARREL.equals(id);
         return BARREL.equals(id) && be instanceof BarrelBlockEntity && be.saveWithFullMetadata().toString().equals(entity);
@@ -140,7 +141,7 @@ final class DeploymentBlocks {
             neighbours(level,pos);
             if (!matches(chunk,pos,forward ? change.before : change.after,forward ? change.beforeEntity : change.afterEntity))
                 throw new IOException("Third-party block at " + room + " " + pos);
-            if (!level.setBlock(pos,state(target),Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS)
+            if (!FacilityReplacements.replace(level, chunk, pos, state(target))
                     || !matches(chunk,pos,target,nbt)) throw new IOException("Block confirmation failed " + pos);
         }
         for (var c : changes)
@@ -173,7 +174,6 @@ final class DeploymentBlocks {
     static boolean durable(MinecraftServer server, RoomId room, List<Change> changes, boolean forward) throws IOException {
         if (changes.isEmpty()) return true;
         var level = world(server,changes.get(0).dimension);
-        var storage = level.getChunkSource().chunkMap;
         var chunks = new LinkedHashMap<ChunkPos,List<Change>>();
         for (var c : changes) {
             var chunk = chunk(level,c.pos());
@@ -181,34 +181,18 @@ final class DeploymentBlocks {
                 throw new IOException("World differs from decision " + room + " " + c.pos());
             chunks.computeIfAbsent(chunk.getPos(),k -> new ArrayList<>()).add(c);
         }
-        for (var positions : chunks.values()) {
-            var chunk = chunk(level,positions.get(0).pos());
-            if (chunk.isUnsaved() && !((ChunkMapAccessor) storage).codpattern$save(chunk)) {
-                chunk.setUnsaved(true);
+        if (!flush(level, chunks.keySet())) return false;
+        for (var entry : chunks.entrySet()) {
+            var saved = readChunk(level, entry.getKey());
+            if (saved == null) return false;
+            var current = chunk(level, entry.getValue().get(0).pos());
+            if (!FacilityReplacements.persisted(current, saved)) {
+                current.setUnsaved(true);
                 return false;
             }
-        }
-        storage.flushWorker();
-        for (var entry : chunks.entrySet()) {
-            var saved = storage.read(entry.getKey()).join().orElse(null);
-            if (saved == null || saved.getInt("xPos") != entry.getKey().x || saved.getInt("zPos") != entry.getKey().z)
-                return false;
             var sections = new HashMap<Integer,PalettedContainer<BlockState>>();
             for (var c : entry.getValue()) {
-                int y = c.y >> 4;
-                if (!sections.containsKey(y)) {
-                    for (var tag : saved.getList("sections",Tag.TAG_COMPOUND)) {
-                        var section = (CompoundTag) tag;
-                        if (section.getByte("Y") != y || !section.contains("block_states")) continue;
-                        var palette = PalettedContainer.codecRW(Block.BLOCK_STATE_REGISTRY,BlockState.CODEC,
-                                PalettedContainer.Strategy.SECTION_STATES,Blocks.AIR.defaultBlockState())
-                                .parse(NbtOps.INSTANCE,section.getCompound("block_states")).result();
-                        if (palette.isEmpty()) throw new IOException("Unreadable saved palette " + c.pos());
-                        sections.put(y,palette.get());
-                    }
-                }
-                var cells = sections.get(y);
-                var observed = cells == null ? Blocks.AIR.defaultBlockState() : cells.get(c.x&15,c.y&15,c.z&15);
+                var observed = savedState(saved, sections, c.pos());
                 String entity = "";
                 for (var tag : saved.getList("block_entities",Tag.TAG_COMPOUND)) {
                     var be = (CompoundTag) tag;
@@ -226,5 +210,88 @@ final class DeploymentBlocks {
             }
         }
         return true;
+    }
+
+    /**
+     * Temporary runtime blocks have their own owner ledger. Check its coordinates without
+     * creating a deployment transaction, claiming a block or replacing a foreign state.
+     */
+    static boolean confirmRemoval(ServerLevel level, Block removed, Collection<BlockPos> positions) throws IOException {
+        if (level == null || removed == null || removed == Blocks.AIR || positions == null
+                || world(level.getServer(), level.dimension().location().toString()) != level)
+            throw new IOException("Invalid removal confirmation");
+        var chunks = new LinkedHashMap<ChunkPos, Set<BlockPos>>();
+        int count = 0;
+        for (var input : positions) {
+            if (input == null || ++count > 2048) throw new IOException("Invalid removal coordinates");
+            var pos = input.immutable();
+            var current = chunk(level, pos);
+            if (current.getBlockState(pos).is(removed)) return false;
+            chunks.computeIfAbsent(current.getPos(), key -> new LinkedHashSet<>()).add(pos);
+        }
+        if (chunks.isEmpty()) return true;
+        if (!flush(level, chunks.keySet())) return false;
+        for (var entry : chunks.entrySet()) {
+            var saved = readChunk(level, entry.getKey());
+            if (saved == null) return false;
+            var sections = new HashMap<Integer,PalettedContainer<BlockState>>();
+            for (var pos : entry.getValue()) {
+                if (savedState(saved, sections, pos).is(removed)) {
+                    chunk(level, pos).setUnsaved(true);
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean flush(ServerLevel level, Set<ChunkPos> chunks) throws IOException {
+        var storage = level.getChunkSource().chunkMap;
+        for (var key : chunks) {
+            var current = level.getChunkSource().getChunkNow(key.x, key.z);
+            if (current == null) throw new Unavailable("Chunk unavailable " + key);
+            if (current.isUnsaved() && !((ChunkMapAccessor) storage).codpattern$save(current)) {
+                current.setUnsaved(true);
+                return false;
+            }
+        }
+        storage.flushWorker();
+        return true;
+    }
+
+    private static CompoundTag readChunk(ServerLevel level, ChunkPos key) throws IOException {
+        final CompoundTag saved;
+        try {
+            saved = level.getChunkSource().chunkMap.read(key).join().orElse(null);
+        } catch (java.util.concurrent.CompletionException failure) {
+            throw new IOException("Cannot read flushed chunk " + key, failure);
+        }
+        if (saved == null) return null;
+        if (!saved.contains("xPos", Tag.TAG_INT) || saved.getInt("xPos") != key.x
+                || !saved.contains("zPos", Tag.TAG_INT) || saved.getInt("zPos") != key.z
+                || !saved.contains("sections", Tag.TAG_LIST))
+            throw new IOException("Invalid flushed chunk " + key);
+        return saved;
+    }
+
+    private static BlockState savedState(CompoundTag saved, Map<Integer,PalettedContainer<BlockState>> sections,
+                                         BlockPos pos) throws IOException {
+        int y = pos.getY() >> 4;
+        if (!sections.containsKey(y)) {
+            for (var tag : saved.getList("sections", Tag.TAG_COMPOUND)) {
+                var section = (CompoundTag) tag;
+                if (!section.contains("Y", Tag.TAG_BYTE) || section.getByte("Y") != y) continue;
+                if (sections.containsKey(y) || !section.contains("block_states", Tag.TAG_COMPOUND))
+                    throw new IOException("Invalid saved section " + pos);
+                var palette = PalettedContainer.codecRW(Block.BLOCK_STATE_REGISTRY, BlockState.CODEC,
+                        PalettedContainer.Strategy.SECTION_STATES, Blocks.AIR.defaultBlockState())
+                        .parse(NbtOps.INSTANCE, section.getCompound("block_states")).result();
+                if (palette.isEmpty()) throw new IOException("Unreadable saved palette " + pos);
+                sections.put(y, palette.get());
+            }
+        }
+        var cells = sections.get(y);
+        if (cells == null) throw new IOException("Missing saved section " + pos);
+        return cells.get(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
     }
 }
